@@ -1,0 +1,473 @@
+{
+  "common": {
+    "unavailable": "不可用",
+    "loading": "加载中…",
+    "enabled": "已开启",
+    "disabled": "已关闭"
+  },
+  "page": {
+    "loading": "正在加载进程调度配置…"
+  },
+  "profile": {
+    "slot": "配置 {index}",
+    "renamePlaceholder": "自定义配置名称，留空显示默认编号",
+    "saveName": "保存名称",
+    "import": "导入配置",
+    "export": "导出配置",
+    "importConfirmTitle": "覆盖当前配置？",
+    "importConfirmBody": "当前配置已有规则或掩码预设，导入文件将替换当前配置中的全部内容。",
+    "importConfirm": "导入并覆盖",
+    "imported": "已导入调度配置。",
+    "exported": "已导出调度配置。",
+    "jsonFilter": "配置文件"
+  },
+  "gamemode": {
+    "on": "场景模式：开",
+    "off": "场景模式：关",
+    "statusOn": "当前处于场景模式",
+    "statusOff": "当前处于普通规则模式",
+    "hotkey": "场景模式快捷键",
+    "hotkeyDesc": "输入组合键后单击保存，例如 Ctrl+Alt+G；右侧开关控制是否启用",
+    "saveHotkey": "保存",
+    "title": "场景模式",
+    "desc": "开启后切换为场景模式规则并运行启用程序；关闭后自动恢复普通规则与原进程状态",
+    "enabled": "场景模式已开启：场景模式规则生效",
+    "enabledWithPrograms": "场景模式已开启：场景模式规则生效，已启动 {count} 个程序",
+    "disabled": "场景模式已关闭：已恢复普通规则",
+    "disabledWithPrograms": "场景模式已关闭：已恢复普通规则，已启动 {count} 个程序",
+    "launchFailed": "启动程序失败：{error}",
+    "launches": "启停伴随程序",
+    "launchesSummary": "开启时运行 {on_enable} 个程序，关闭时运行 {on_disable} 个程序",
+    "launchesTitle": "编辑场景模式启停程序",
+    "onEnable": "开启场景模式时运行",
+    "onDisable": "关闭场景模式时运行",
+    "addAction": "添加程序"
+  },
+  "rules": {
+    "ordinary": "普通规则",
+    "ordinaryDesc": "常规状态下自动匹配并应用的进程与线程调度规则",
+    "game": "场景模式规则",
+    "gameDesc": "仅在场景模式开启期间生效的专属调度规则",
+    "add": "新建规则",
+    "empty": "暂无规则",
+    "emptyDesc": "新建一条规则以在匹配进程出现时自动应用调度属性",
+    "unnamed": "未命名规则",
+    "serviceMatch": "服务：{service}",
+    "edit": "编辑",
+    "delete": "删除",
+    "deleteTitle": "删除规则？",
+    "deleteBody": "确定要删除规则“{name}”吗？已受该规则调度的进程将自动恢复原有状态。",
+    "enabled": "启用",
+    "noActions": "无调度动作",
+    "affinitySet": "亲和性 {mask}",
+    "cpuSetsSet": "已设 CPU Sets",
+    "ioPrioritySet": "I/O：{priority}",
+    "memoryPrioritySet": "内存：{priority}",
+    "boostOn": "动态提升：开",
+    "boostOff": "动态提升：关",
+    "idealSet": "已设理想核心",
+    "threadsCount": "{count} 条线程规则",
+    "launchSet": "伴随启动",
+    "efficiencyOn": "效率模式：开",
+    "efficiencyOff": "效率模式：关",
+    "statsApplied": "已应用 {count}",
+    "statsLaunched": "已启动 {count}",
+    "statsDenied": "权限不足 {count}",
+    "configurePrivilege": "配置权限",
+    "namePlaceholder": "可执行文件名，例如 chrome.exe 或 msedge*",
+    "servicePlaceholder": "服务名（可选），例如 Audiosrv",
+    "affinityPlaceholder": "十六进制掩码，例如 0xFF",
+    "cpuSetsPlaceholder": "处理器编号，逗号分隔",
+    "idealCustomPlaceholder": "核心编号",
+    "launchProgram": "程序路径",
+    "launchArgs": "命令行参数",
+    "launchCommand": "命令行",
+    "nameHint": "按可执行文件名匹配（支持 * 与 ? 通配符）；若填写服务名则改为按服务匹配",
+    "serviceHint": "适用于 svchost.exe 等共享宿主进程；填写后按宿主服务名匹配（支持 * 与 ?）",
+    "affinityHint": "十六进制第 0 组掩码；可点选预设或勾选核心，取消全部勾选即恢复为不设置",
+    "cpuSetsHint": "逗号分隔的 CPU Sets 编号；全部勾选或留空表示允许全部核心",
+    "launchProgramHint": "匹配进程启动时伴随运行的程序路径，例如 C:\\Tools\\helper.exe",
+    "launchArgsHint": "传给伴随程序的参数（可选）",
+    "launchCommandHint": "程序路径留空时执行的命令行",
+    "priorityLabel": "进程优先级",
+    "efficiency": "效率模式",
+    "ioPriority": "I/O 优先级",
+    "memoryPriority": "内存优先级",
+    "unset": "不设置",
+    "boostEnabled": "开启",
+    "boostDisabled": "关闭",
+    "editTitle": "编辑调度规则",
+    "name": "进程名称",
+    "service": "宿主服务",
+    "launch": "伴随启动程序",
+    "threadRules": "线程子规则",
+    "threadRulesHint": "按线程描述或起始模块名（支持 * 与 ? 通配符）自动调整匹配线程",
+    "addThreadRule": "添加线程规则",
+    "threadDescPlaceholder": "线程描述通配符，留空匹配全部",
+    "threadModulePlaceholder": "模块名通配符，例如 *render.dll",
+    "priority": {
+      "realtime": "实时",
+      "high": "高",
+      "aboveNormal": "高于正常",
+      "normal": "正常",
+      "belowNormal": "低于正常",
+      "idle": "空闲"
+    },
+    "ideal": {
+      "pCore": "性能核 (P)",
+      "eCore": "能效核 (E)",
+      "lpECore": "低功耗核 (LP E)",
+      "custom": "指定核心"
+    },
+    "cpuCapSet": "CPU 上限 {value}%",
+    "memoryCapSet": "内存上限 {value} MB",
+    "whenCpuSummary": "CPU > {value}%",
+    "whenMemSummary": "内存 > {value} MB",
+    "whenForSecsSummary": "触发：{cond} 持续 {secs}s",
+    "whenInstantSummary": "触发：{cond}",
+    "when": {
+      "label": "条件触发（留空则进程出现即生效）",
+      "cpuAbove": "CPU 高于 (%)",
+      "memoryAbove": "工作集高于 (MB)",
+      "forSecs": "持续时间 (秒)",
+      "invalid": "触发条件无效：CPU 须在 0.1–100 之间，内存须在 1–1048576 MB 之间，持续时间不超过 86400 秒。"
+    },
+    "jobQuota": {
+      "label": "Job 硬性资源配额（留空则不限制）"
+    },
+    "coreRule": "核心规则",
+    "coreRuleHint": "前台：该进程存活期间把其他普通进程收进隔离区；后台：仅把该进程放进隔离区。需先在下方“核心隔离”中选择隔离区核心；与显式亲和性/CPU Sets 同时设置时以显式设置为准。",
+    "timeSliceSet": "时间片：{value}",
+    "coreRuleSet": "核心规则：{rule}"
+  },
+  "coreRule": {
+    "foreground": "前台",
+    "background": "后台"
+  },
+  "coreIsolation": {
+    "title": "核心隔离",
+    "off": "未设置隔离区核心：核心规则不会生效。编辑并勾选隔离区核心后，前台规则进程使用前台区，其他普通进程被收进隔离区。",
+    "summary": "隔离区核心：CPU {cpus}（掩码 {mask}）；其余核心为前台区。仅在规则选择“前台/后台”核心规则时生效。",
+    "summaryNoCpus": "隔离区掩码 {mask}（CPU 拓扑尚未加载，无法列出具体核心）",
+    "editTitle": "选择隔离区核心",
+    "hint": "勾选作为隔离区的逻辑处理器；其余第 0 组核心组成前台区。隔离区与前台区都不能为空。",
+    "clear": "关闭"
+  },
+  "masks": {
+    "add": "新建掩码",
+    "title": "掩码预设",
+    "desc": "保存常用核心组合，供规则编辑器与进程调度对话框一键选用",
+    "empty": "暂无掩码预设",
+    "emptyDesc": "新建掩码预设以便在规则与实时调度中复用",
+    "custom": "自定义掩码 {index}",
+    "summary": "掩码 {mask} · CPU Sets：{sets}",
+    "deleteTitle": "删除掩码预设？",
+    "deleteBody": "确定要删除掩码预设“{name}”吗？",
+    "editTitle": "编辑掩码预设",
+    "selectHint": "勾选该预设要包含的逻辑处理器",
+    "cpus": "处理器核心",
+    "current": "当前掩码：{mask}",
+    "name": "预设名称"
+  },
+  "dialog": {
+    "close": "关闭",
+    "apply": "应用",
+    "process": "{name}（PID {pid}）"
+  },
+  "topology": {
+    "all": "全部",
+    "pCores": "性能核 (P)",
+    "eCores": "能效核 (E)",
+    "lpECores": "低功耗核 (LP E)",
+    "withoutSmt": "不含超线程",
+    "cluster": "缓存簇 {index}",
+    "noPresets": "暂无预设",
+    "unavailable": "CPU 拓扑不可用"
+  },
+  "scheduling": {
+    "priorities": "I/O 与内存优先级",
+    "affinity": {
+      "label": "处理器亲和性",
+      "placeholder": "输入十六进制掩码，例如 0xFF",
+      "invalid": "掩码无效，请输入非零的 64 位十六进制整数"
+    },
+    "cpuSets": {
+      "label": "CPU Sets",
+      "all": "全部核心",
+      "placeholder": "输入 CPU Sets 编号，逗号分隔",
+      "invalid": "CPU Sets 格式无效",
+      "unknown": "未知的处理器编号：{id}"
+    },
+    "ideal": {
+      "label": "理想处理器",
+      "any": "任意",
+      "placeholder": "输入处理器编号",
+      "cpuSet": "核心 {id}",
+      "invalid": "理想处理器编号无效",
+      "unknown": "未知的处理器编号：{id}"
+    },
+    "ioPriority": {
+      "label": "I/O 优先级",
+      "veryLow": "非常低",
+      "low": "低",
+      "normal": "正常",
+      "high": "高",
+      "critical": "关键（内核保留）"
+    },
+    "memoryPriority": {
+      "label": "内存优先级",
+      "veryLow": "非常低",
+      "low": "低",
+      "medium": "中",
+      "belowNormal": "低于正常",
+      "normal": "正常"
+    },
+    "priorityBoost": {
+      "label": "动态优先级提升"
+    },
+    "xlstBoundTitle": "XLST-ACE 正在接管此进程",
+    "xlstBoundBody": "当前命中规则：{summary}。自动规则已让权，手动修改可能会在下次调度周期被 XLST-ACE 覆盖。",
+    "jobQuota": {
+      "label": "Job 硬性资源限额",
+      "none": "未设硬限额",
+      "cpuReadout": "CPU 上限 {value}%",
+      "memReadout": "提交上限 {value} MB",
+      "cpuCap": "CPU 硬上限 (%)",
+      "cpuPlaceholder": "0.5–100，留空不限",
+      "memoryCap": "提交内存上限 (MB)",
+      "memoryPlaceholder": "至少 16 MB，留空不限",
+      "clear": "解除限额",
+      "hint": "通过内核 Job Object 强制限制进程处理器周期与私有提交内存峰值，并允许子进程自动脱离。",
+      "invalidCpu": "CPU 硬上限无效，请输入 0.5–100 之间的数值",
+      "invalidMemory": "提交内存上限无效，请输入 16–1048576 MB 之间的整数"
+    },
+    "timeSlice": {
+      "label": "时间片（Job 调度档）",
+      "hint": "通过 Job Object SchedulingClass 调整被调度进程的线程时间片长度（0–9 档，标准为 5）；只改每次调度允许连续运行的时间，不改优先级。高于“标准”的档位需要管理员权限。",
+      "longest": "极长",
+      "veryLong": "很长",
+      "mediumLong": "中长",
+      "slightlyLong": "略长",
+      "standard": "标准",
+      "slightlyShort": "略短",
+      "mediumShort": "中短",
+      "shorter": "较短",
+      "veryShort": "很短",
+      "shortest": "极短"
+    }
+  },
+  "threads": {
+    "searchPlaceholder": "搜索 TID、模块或线程描述",
+    "refresh": "刷新",
+    "empty": "没有线程",
+    "noMatch": "没有匹配的线程",
+    "noDescription": "无描述",
+    "select": "单击上方任意线程以查看并调整其优先级、理想核心与 CPU Sets",
+    "gone": "所选线程已退出",
+    "columns": {
+      "tid": "TID",
+      "module": "起始模块 / 地址",
+      "description": "线程描述",
+      "state": "状态",
+      "priority": "优先级",
+      "switches": "上下文切换"
+    },
+    "priority": "线程优先级",
+    "priorityLevels": {
+      "idle": "空闲 (-15)",
+      "lowest": "最低 (-2)",
+      "belowNormal": "低于正常 (-1)",
+      "normal": "正常 (0)",
+      "aboveNormal": "高于正常 (+1)",
+      "highest": "最高 (+2)",
+      "timeCritical": "时间关键 (+15)"
+    },
+    "boost": "动态优先级提升",
+    "controls": "线程调度控制",
+    "resume": "恢复",
+    "suspend": "暂停",
+    "selected": "当前选中线程 {tid}（动态 {dynamic} · 基准 {base}）",
+    "state": {
+      "suspended": "已暂停",
+      "initialized": "已初始化",
+      "ready": "就绪",
+      "running": "运行中",
+      "standby": "待命",
+      "waiting": "等待",
+      "terminated": "已终止",
+      "transition": "转换中",
+      "deferredReady": "延迟就绪",
+      "unknown": "未知"
+    },
+    "terminate": {
+      "action": "结束",
+      "title": "结束线程？",
+      "confirm": "结束线程",
+      "body": "确定要结束 {name}（PID {pid}）的线程 {tid} 吗？强制结束单个线程可能导致目标进程死锁或崩溃。"
+    }
+  },
+  "dryRun": {
+    "toggle": "仅预演模式",
+    "bannerTitle": "仅预演模式已开启",
+    "bannerDesc": "所有调度规则、内存卫士与 IFEO 程序拦截仅模拟并记录到下方治理动作日志，不会实际修改任何进程或注册表。"
+  },
+  "xlst": {
+    "title": "XLST-ACE 协同与防冲突",
+    "desc": "检测到 XLST-ACE 运行或规则生效时，ArgusX 以 XLST-ACE 为主自动让权，避免重复绑核、游戏模式抢占与内存双重清理",
+    "stateNotInstalled": "未检测到",
+    "notInstalledDesc": "当前系统未检测到 XLST-ACE 配置工具；安装或运行 XLST-ACE 后将自动启用防冲突让权与一键联动。",
+    "stateRunningDeluxe": "运行中 · 豪华版",
+    "stateRunningStd": "运行中 · 标准版",
+    "stateInstalledIdle": "已安装 · 未运行",
+    "yieldedPill": "已自动让权",
+    "rulesCount": "绑核规则 {count} 条",
+    "rulesBound": "绑核规则 {count} 条 · 接管中：{targets}",
+    "coreIsolationMask": "核心隔离：开启（保留掩码 {mask}）",
+    "coreIsolationOn": "核心隔离：开启",
+    "coreIsolationOff": "核心隔离：关闭",
+    "gamemodeActive": "游戏模式：接管 {target}",
+    "gamemodeWatch": "游戏模式：自动监控中",
+    "gamemodeIdle": "游戏模式：待命",
+    "autoCleanOn": "自动清理内存：开启（阈值 {threshold}%）",
+    "autoCleanOff": "自动清理内存：关闭",
+    "openMain": "打开 XLST-ACE",
+    "openGamemode": "游戏模式面板",
+    "cleanMemory": "联动深度清理内存",
+    "cleanTriggered": "已通知 XLST-ACE 执行深度内存清理。"
+  },
+  "block": {
+    "title": "IFEO 零开销程序拦截",
+    "desc": "通过系统映像劫持在目标程序创建初期立即退出，零后台轮询开销；仅管理 ArgusX 自建条目，绝不覆盖第三方调试器",
+    "placeholder": "输入程序名，例如 updater.exe",
+    "add": "添加拦截",
+    "empty": "当前未拦截任何程序",
+    "count": "已拦截 {count} 项",
+    "errorInvalid": "请输入有效的不含路径与通配符的 .exe 文件名。",
+    "errorProtected": "{name} 属于系统关键组件、任务管理器或协同工具，禁止拦截。"
+  },
+  "events": {
+    "title": "治理动作日志",
+    "desc": "实时记录最近 500 条规则命中、内存修剪与 XLST-ACE 防冲突让权事件",
+    "count": "{count} 条记录",
+    "searchPlaceholder": "筛选进程名、PID、动作类型或详情…",
+    "clear": "清空日志",
+    "dryRunTag": "预演",
+    "empty": "暂无治理动作记录",
+    "noMatch": "没有匹配的治理记录",
+    "kind": {
+      "ruleApplied": "规则生效",
+      "ruleRestored": "规则恢复",
+      "ruleLaunch": "伴随启动",
+      "memoryGuardTrim": "内存修剪",
+      "yieldedToXlst": "让权 XLST"
+    }
+  },
+  "inspector": {
+    "title": "进程深度检视",
+    "tab": {
+      "threads": "线程",
+      "modules": "模块",
+      "memoryMap": "内存映射",
+      "waitChain": "等待链",
+      "handles": "句柄",
+      "files": "文件"
+    },
+    "modules": {
+      "searchPlaceholder": "搜索模块名称、基址、版本、发布者或路径…",
+      "revealHint": "单击任意行可在资源管理器中定位文件",
+      "count": "显示 {shown} / 共 {total} 个已加载模块",
+      "empty": "无法读取模块列表或进程不含用户态模块",
+      "noMatch": "没有匹配的模块",
+      "col": {
+        "name": "模块名",
+        "base": "基址",
+        "size": "大小",
+        "version": "文件版本",
+        "publisher": "发布者",
+        "path": "路径"
+      }
+    },
+    "memoryMap": {
+      "searchPlaceholder": "搜索基址、区域类型、保护属性或映射文件…",
+      "privateCommitted": "私有已提交",
+      "imageCommitted": "映像已提交",
+      "mappedCommitted": "映射已提交",
+      "shareableCommitted": "可共享已提交",
+      "totalReserved": "地址空间总预留",
+      "executable": "可执行",
+      "incomplete": "虚拟地址空间较大，已达采样上限，仅展示部分区域。",
+      "truncated": "匹配区域较多，仅渲染前 {shown} 项（共 {total} 项），请通过搜索缩小范围。",
+      "empty": "暂无可读取的虚拟内存区域",
+      "noMatch": "没有匹配的内存区域",
+      "kind": {
+        "image": "映像",
+        "mapped": "映射文件",
+        "shareable": "可共享",
+        "private": "私有"
+      },
+      "col": {
+        "base": "基址",
+        "kind": "类型",
+        "committed": "已提交",
+        "reserved": "已预留",
+        "protection": "保护属性",
+        "mappedFile": "映射文件 / 说明"
+      }
+    },
+    "waitChain": {
+      "searchPlaceholder": "搜索线程号、阻塞对象类型、名称或跨进程持有者…",
+      "selfRefused": "为避免检视器自锁，不支持对 ArgusX 自身执行等待链遍历。",
+      "summary": "共 {total} 个线程 · 已分析 {analyzed} 个 · 跳过 {skipped} 个",
+      "deadlockDetected": "检测到死锁环",
+      "deadlockBadge": "死锁",
+      "busyBadge": "探针繁忙",
+      "normalBadge": "无阻塞异常",
+      "untitledWindow": "未命名窗口",
+      "hungBannerTitle": "检测到未响应顶层窗口",
+      "hungWindowItem": "线程 {tid}：{title}",
+      "threadHead": "线程 {tid}",
+      "busyNotice": "后台等待链探针正忙，请稍后单击“刷新”重试。",
+      "healthy": "所有已检视线程均正常运行，未发现同步锁等待链或跨进程阻塞。",
+      "noMatch": "没有匹配的等待链记录",
+      "object": {
+        "criticalSection": "临界区",
+        "sendMessage": "窗口消息",
+        "mutex": "互斥体",
+        "alpc": "本地过程调用",
+        "com": "组件调用",
+        "threadWait": "等待线程",
+        "processWait": "等待进程",
+        "comActivation": "组件激活",
+        "socketIo": "网络套接字",
+        "smbIo": "网络文件",
+        "unknown": "同步对象"
+      }
+    },
+    "handles": {
+      "searchPlaceholder": "搜索句柄值、类型、名称或访问权限…",
+      "count": "显示 {shown} / 共 {total} 个句柄",
+      "incomplete": "句柄表较大，已达安全上限，仅展示部分条目。",
+      "empty": "暂无可读取的句柄",
+      "noMatch": "没有匹配的句柄",
+      "col": {
+        "handle": "句柄",
+        "type": "类型",
+        "name": "名称 / 路径",
+        "access": "访问权限"
+      }
+    },
+    "files": {
+      "searchPlaceholder": "搜索句柄值、访问权限或文件路径…",
+      "revealHint": "单击任意行可在资源管理器中定位文件",
+      "count": "显示 {shown} / 共 {total} 个已打开文件",
+      "incomplete": "文件句柄扫描已达安全上限，仅展示部分条目。",
+      "empty": "没有已打开的磁盘文件",
+      "noMatch": "没有匹配的文件",
+      "col": {
+        "handle": "句柄",
+        "path": "路径",
+        "access": "访问权限"
+      }
+    }
+  }
+}

@@ -113,6 +113,16 @@
     "warnings": ["common"]
   },
   {
+    "hotkey": "Ctrl+Digit0",
+    "level": "warn",
+    "warnings": ["inApp"]
+  },
+  {
+    "hotkey": "Ctrl+Numpad0",
+    "level": "warn",
+    "warnings": ["inApp", "numpad"]
+  },
+  {
     "hotkey": "Ctrl+Digit1",
     "level": "warn",
     "warnings": ["inApp"]
@@ -121,6 +131,15 @@
     "hotkey": "Ctrl+Digit7",
     "level": "warn",
     "warnings": ["inApp"]
+  },
+  {
+    "hotkey": "Ctrl+Digit9",
+    "level": "warn",
+    "warnings": ["inApp"]
+  },
+  {
+    "hotkey": "Ctrl+Alt+KeyG",
+    "level": "ok"
   },
   {
     "hotkey": "Ctrl+Numpad3",
@@ -360,7 +379,7 @@
   {
     "hotkey": "Ctrl+Numpad8",
     "level": "warn",
-    "warnings": ["common", "numpad"]
+    "warnings": ["inApp", "numpad"]
   },
   {
     "hotkey": "Ctrl+PrintScreen",

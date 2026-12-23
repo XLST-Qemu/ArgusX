@@ -1,5 +1,5 @@
 //! Memory performance view and physical/compressed composition breakdown.
-use super::super::super::units::{ByteUnit, ByteUnitExt, GIGA, MEGA, TERA};
+use super::super::super::units::{ByteUnit, ByteUnitExt, GIGA, MEGA};
 use super::super::super::*;
 use super::{MAIN_MIN, gb, gb_symbol, missing};
 use charts::{ChartHeight, Line, Look, MetricFormat, Scale};
@@ -23,32 +23,6 @@ fn memory_composition(
     )
 }
 
-/// What the memory is, as its page's header and the device list name it:
-/// the installed capacity (what Windows can use, when the firmware does not
-/// say) and its type, e.g. "96 GB DDR5". Empty before the first sample.
-pub(super) fn memory_model(snapshot: &argus_core::Snapshot) -> String {
-    let memory = &snapshot.hardware.memory;
-    let installed = memory.installed as f64;
-    let display_bytes = if installed > 0. {
-        installed
-    } else {
-        snapshot.system.mem_total as f64
-    };
-    if display_bytes <= 0. {
-        return String::new();
-    }
-    let units = ByteUnit::current();
-    let capacity = if display_bytes >= units.multiple(TERA) {
-        units.figure(display_bytes, TERA, 1)
-    } else {
-        units.figure(display_bytes, GIGA, 0)
-    };
-    match memory.kind.as_deref() {
-        Some(kind) => format!("{capacity} {kind}"),
-        None => capacity,
-    }
-}
-
 impl Desktop {
     pub(super) fn memory_view(
         &self,
@@ -62,22 +36,16 @@ impl Desktop {
         let sys = &snapshot.system;
         let memory = &snapshot.hardware.memory;
         let total = sys.mem_total as f64;
-        let model = memory_model(snapshot);
-        let page = self.hardware_page("memoryPage");
-        let compact =
-            self.detail_width(window) < f32::from(theme::font_dimension("pageTitleSize")) * 10.;
-        let head = self.perf_head(
-            label(if compact {
-                "components.metric.memory.short"
-            } else {
-                "common.resource.memory"
-            }),
-            Some(model),
-            Some(self.hardware_tabs("memoryPage", page, cx)),
+        let installed = memory.installed as f64;
+        let model = format!(
+            "{}{}",
+            ByteUnit::current().figure(if installed > 0. { installed } else { total }, GIGA, 0),
+            memory
+                .kind
+                .as_deref()
+                .map(|kind| format!(" {kind}"))
+                .unwrap_or_default()
         );
-        if page == DevicePage::Details {
-            return vec![head, self.memory_details(memory, window, cx)];
-        }
         let (used, modified, standby, free) = memory_composition(sys);
         let compression = sys
             .memory_compression
@@ -192,7 +160,7 @@ impl Desktop {
             ));
         let units = ByteUnit::current();
         let gb_stat =
-            |key: &str, bytes: f64| self.stat(label(key), gb(bytes), Some(gb_symbol()), None);
+            |key: &str, bytes: f64| self.stat(label(key), gb(bytes), Some(gb_symbol()), None, cx);
         let in_use = if let Some((resident, stored)) = compression {
             // "39.5 GB (3.4 GB)", as Task Manager's "In use (Compressed)".
             let unit = |unit: String| {
@@ -217,8 +185,8 @@ impl Desktop {
                 .child(unit(gb_symbol()))
                 .child(div().ml(px(6.)).child(format!("({part}")))
                 .child(unit(part_unit.into()))
-                .child(")");
-            let value = left_to_right(value).into_any_element();
+                .child(")")
+                .into_any_element();
             let hint = [
                 tr!(
                     "performance.memory.legendInUse",
@@ -240,7 +208,7 @@ impl Desktop {
             self.hinted(
                 "memory-stat-in-use",
                 Some(hint),
-                self.stat_element(label("performance.memory.inUseCompressed"), value, None),
+                self.stat_element(label("performance.memory.inUseCompressed"), value, None, cx),
             )
         } else {
             gb_stat("performance.memory.inUse", used)
@@ -257,24 +225,34 @@ impl Desktop {
                 ),
                 Some(gb_symbol()),
                 None,
+                cx,
             ),
             gb_stat("performance.memory.cached", sys.cached as f64),
             self.stat_parts(
                 label("performance.memory.pagedPool"),
                 theme::memory(sys.kernel_paged as f64),
+                cx,
             ),
             self.stat_parts(
                 label("performance.memory.nonPagedPool"),
                 theme::memory(sys.kernel_nonpaged as f64),
+                cx,
             ),
         ];
         let plain = |value: String| div().child(value).into_any_element();
-        let reserved = (memory.installed as f64 - total).max(0.);
+        let reserved = (installed - total).max(0.);
         let form_factor = memory.form_factor.as_deref();
         let mut rows = vec![
             (
-                super::memory_details::speed_label(memory),
-                plain(super::memory_details::speed_summary(memory)),
+                label("performance.memory.speed"),
+                plain(
+                    memory
+                        .speed
+                        .map(f64::from)
+                        .filter(|v| *v > 0.)
+                        .map(|v| format!("{v} MT/s"))
+                        .unwrap_or_else(missing),
+                ),
             ),
             (
                 label("performance.memory.slotsUsed"),
@@ -304,7 +282,7 @@ impl Desktop {
             ));
         }
         vec![
-            head,
+            self.perf_head(label("common.resource.memory"), Some(model), None, cx),
             self.chart_view(
                 "memory-usage",
                 &[Line::new("system.memUsed", p.memory)],

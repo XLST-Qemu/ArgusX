@@ -1,7 +1,3 @@
-//! Keeping the days over time: retention limits and pruning remove whole old days, a merged
-//! minute day answers every query, an interrupted merge or folder move recovers, and recording
-//! keeps its frames through clock rollbacks and changes of the recording options.
-
 use super::*;
 
 const DAY: i64 = 20_737;
@@ -36,7 +32,7 @@ fn limits_evict_whole_oldest_days_and_protect_writer_and_today() {
                 fs::write(day_path(&dir, day).with_extension(ext), [0; 10]).unwrap();
             }
         }
-        fs::write(dir.join(crate::history::watch::FILE_NAME), [0; 5]).unwrap();
+        fs::write(dir.join(crate::watch::FILE_NAME), [0; 5]).unwrap();
         fs::write(dir.join("notes"), [0; 200]).unwrap();
         maintenance::maintain_at(
             &dir,
@@ -76,7 +72,7 @@ fn custom_storage_preserves_unowned_sidecars() {
         fs::write(p, [0, 8, 255, 3]).unwrap();
     }
     let actual = select_directory(&default, &default, Some(&picked)).unwrap();
-    assert_eq!(actual, picked.join("Argus History"));
+    assert_eq!(actual, picked.join("ArgusX History"));
     assert_eq!(prepare_directory(&default, Some(&picked)).unwrap(), actual);
     let owned_old = day_path(&actual, day - 40).with_extension("idx");
     fs::write(&owned_old, b"expired").unwrap();
@@ -234,7 +230,7 @@ fn move_validates_and_rolls_back_collisions_and_failed_settings_writes() {
         "2026-01-01.proc",
         "2026-01-01.roll",
         "2026-01-01.measure",
-        crate::history::watch::FILE_NAME,
+        crate::watch::FILE_NAME,
     ];
     for name in files {
         fs::write(old.join(name), name).unwrap();
@@ -249,16 +245,10 @@ fn move_validates_and_rolls_back_collisions_and_failed_settings_writes() {
         assert_eq!(fs::read(old.join(name)).unwrap(), name.as_bytes());
     }
     assert_eq!(fs::read_dir(&new).unwrap().count(), 1);
-    // A crash during a watch upgrade leaves a partial copy: not moved, and
-    // removed from the folder given up.
-    let upgrade_tmp = crate::history::watch::UPGRADE_TMP_NAME;
-    fs::write(old.join(upgrade_tmp), b"partial").unwrap();
     move_records(&old, &new, || Ok(())).unwrap();
     for name in files {
         assert_eq!(fs::read(new.join(name)).unwrap(), name.as_bytes());
     }
-    assert!(!new.join(upgrade_tmp).exists());
-    assert!(!old.join(upgrade_tmp).exists());
     assert_eq!(fs::read_dir(&old).unwrap().count(), 2);
     fs::remove_dir_all(new).unwrap();
     fs::remove_dir_all(root).unwrap();
@@ -390,9 +380,9 @@ fn rollback_during_recording_and_after_restart_keeps_sorted_frames() {
     let idx = index(&day_path(&dir, DAY)).unwrap();
     assert!(!idx.disordered);
     assert_eq!(
-        (0..idx.frame_len())
-            .filter_map(|i| idx.frame_day_ms(i))
-            .map(i64::from)
+        idx.frames
+            .iter()
+            .map(|f| i64::from(f.0))
             .collect::<Vec<_>>(),
         [3, 4, 5, 6].map(|n| n * FRAME_MS)
     );
@@ -408,7 +398,6 @@ fn rollback_during_recording_and_after_restart_keeps_sorted_frames() {
 #[test]
 fn legacy_disordered_day_queries_and_merges_past_the_overlap() {
     let dir = temp_dir("rollback-existing");
-    fs::write(day_path(&dir, DAY), V3_MAGIC).unwrap();
     sample_day(&dir, DAY);
     let path = day_path(&dir, DAY);
     let mut bytes = fs::read(&path).unwrap();

@@ -127,8 +127,7 @@ impl Inner {
         }
         self.hidden = is_hidden;
         if is_hidden {
-            let flyout_open = crate::shell::flyout_open();
-            self.enforce_budget(MAX_DECODED_HIDDEN, !flyout_open, window, cx);
+            self.enforce_budget(MAX_DECODED_HIDDEN, true, window, cx);
             crate::memory_pressure::decommit_unused_heaps();
         } else if std::mem::take(&mut self.dropped_atlas_while_hidden) {
             window.invalidate_render_cache();
@@ -193,8 +192,7 @@ impl ProcessIcons {
         if visible {
             inner.enforce_budget(MAX_DECODED_VISIBLE, false, window, cx);
         } else {
-            let flyout_open = crate::shell::flyout_open();
-            inner.enforce_budget(MAX_DECODED_HIDDEN, !flyout_open, window, cx);
+            inner.enforce_budget(MAX_DECODED_HIDDEN, true, window, cx);
         }
         let reserve = inner.entries.len() + 64;
         if inner.entries.capacity() > reserve * 2 {
@@ -268,22 +266,6 @@ impl ProcessIcons {
 
     pub fn len(&self) -> usize {
         self.inner.borrow().entries.len()
-    }
-
-    pub(super) fn retained(&self) -> argus_core::diagnostics::memory::Estimate {
-        use argus_core::diagnostics::memory::Estimate;
-        let inner = self.inner.borrow();
-        let mut size = Estimate::map(&inner.entries);
-        size.bytes +=
-            Estimate::map(&inner.shared_images).bytes + Estimate::map(&inner.image_refs).bytes;
-        size.bytes += inner.entries.values().map(|e| e.png.len()).sum::<usize>()
-            + inner
-                .shared_images
-                .values()
-                .filter_map(Weak::upgrade)
-                .map(|i| i.bytes.len())
-                .sum::<usize>();
-        size
     }
 
     pub(super) fn memory_snapshot(&self, cx: &App) -> serde_json::Value {

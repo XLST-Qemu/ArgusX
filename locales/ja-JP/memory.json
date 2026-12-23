@@ -1,0 +1,147 @@
+{
+  "loading": "メモリ設定を読み込み中…",
+  "lastClean": "前回のクリーンアップ：{time}",
+  "neverCleaned": "クリーンアップ履歴なし",
+  "overview": {
+    "title": "メモリ概要",
+    "desc": "物理メモリの構成と回収可能なキャッシュ",
+    "summary": "使用率 {percent}%",
+    "used": "使用中",
+    "usedValue": "{used} / {total}",
+    "percentNote": "物理メモリの {percent}%",
+    "reclaimable": "回収可能",
+    "reclaimableNote": "スタンバイ リスト + 変更済みページ",
+    "cached": "キャッシュ",
+    "commit": "コミット済み",
+    "commitNote": "上限 {limit}",
+    "kernel": "カーネル プール",
+    "kernelNote": "ページ プール / 非ページ プール",
+    "compressed": "圧縮メモリ",
+    "compressedNote": "圧縮ストア {stored}"
+  },
+  "composition": {
+    "used": "使用中",
+    "modified": "変更済み",
+    "standby": "スタンバイ",
+    "free": "空き"
+  },
+  "cleaner": {
+    "title": "メモリ クリーンアップ",
+    "desc": "必要に応じてプロセスのワーキング セットをトリムし、回収可能なカーネル キャッシュを解放します"
+  },
+  "preset": {
+    "gentle": "軽量",
+    "gentleDesc": "プロセスのワーキング セットのみをトリムし、スタンバイ リストとファイル キャッシュは維持してアプリの応答性を保ちます",
+    "deep": "詳細",
+    "deepDesc": "ワーキング セットをトリムし、スタンバイ リスト、低優先度スタンバイ、変更済みページ リスト、システム ファイル キャッシュを解放します",
+    "workingSets": "ワーキング セットのみ",
+    "workingSetsDesc": "プロセスのワーキング セットの未使用ページのみを解放し、システム キャッシュは解放しません",
+    "custom": "カスタム",
+    "customDesc": "下で解放する項目を個別に選択します"
+  },
+  "actions": {
+    "cleaning": "クリーンアップ中…",
+    "cleanNow": "今すぐクリーンアップ",
+    "targetSummary": "{preset} · {count} 項目",
+    "adminHint": "一部の項目には管理者権限が必要です",
+    "apply": "適用",
+    "save": "保存"
+  },
+  "targets": {
+    "title": "クリーンアップ項目",
+    "hint": "項目をクリックして切り替えます。変更するとプリセットはカスタムになります。特権サービスなしでスタンバイ リストとファイル キャッシュを解放するには管理者権限が必要です。",
+    "workingSets": {
+      "name": "プロセスのワーキング セット",
+      "desc": "バックグラウンド プロセスが保持する未使用の物理ページを解放します（前面、ゲーム、音声、保護対象プロセスは除外）"
+    },
+    "lowPriorityStandby": {
+      "name": "低優先度スタンバイ リスト",
+      "desc": "低優先度としてマークされたキャッシュ ページを優先的に破棄します。アクティブなアプリへの影響は小さいです"
+    },
+    "standbyList": {
+      "name": "スタンバイ リスト",
+      "desc": "スタンバイ キャッシュ ページをすべて解放します。その後アプリがファイルをディスクから再読み込みする場合があります"
+    },
+    "systemFileCache": {
+      "name": "システム ファイル キャッシュ",
+      "desc": "カーネルのファイル キャッシュ ワーキング セットを縮小します"
+    },
+    "modifiedPageList": {
+      "name": "変更済みページ リスト",
+      "desc": "ダーティ ページをディスクに書き戻してから回収します"
+    },
+    "combinePages": {
+      "name": "メモリ ページを結合",
+      "desc": "カーネルに同一ページの結合とメモリの重複排除を要求します"
+    }
+  },
+  "risk": {
+    "low": "影響小",
+    "medium": "カクつきの可能性"
+  },
+  "result": {
+    "summary": "{freed} 解放 · {before}% → {after}%"
+  },
+  "guard": {
+    "title": "メモリ ガード",
+    "desc": "物理メモリ逼迫が継続した際、非アクティブな高メモリ使用プロセスのワーキング セットを自動トリムします（前面、ゲーム、音声、保護対象を除外）",
+    "enabled": "自動トリムを有効化",
+    "highPercent": "開始しきい値 (%)",
+    "sustainSecs": "継続秒数",
+    "minWorkingSetMb": "最小対象 (MB)",
+    "cooldownSecs": "クールダウン (秒)",
+    "stats": "トリム {count} 回 · 解放累計 {reclaimed}",
+    "invalid": "無効な値です：しきい値は 50–99、最小対象は 32 MB 以上を指定してください。",
+    "yieldedBadge": "XLST-ACE 自動解放に委譲中",
+    "apply": "適用"
+  },
+  "auto": {
+    "title": "自動クリーンアップ",
+    "desc": "メモリ使用率の上昇時または一定間隔でバックグラウンドから実行します。トレイに最小化しても動作します",
+    "summary": "しきい値 {threshold}% · {interval} 分ごと · クールダウン {cooldown} 秒",
+    "threshold": "メモリ使用率が高いときに実行",
+    "thresholdDesc": "物理メモリ使用率がしきい値に達したときにクリーンアップを実行します",
+    "thresholdPercent": "開始しきい値 (%)",
+    "interval": "定期的に実行",
+    "intervalDesc": "設定した間隔が経過したときにクリーンアップを実行します",
+    "intervalMinutes": "間隔 (分)",
+    "cooldown": "クールダウン (秒)",
+    "invalid": "無効な値です：しきい値は 50–95、間隔は 5–1440 分、クールダウンは 10–3600 秒で指定してください。",
+    "nextHint": "クールダウンは連続するスナップショットによる重複実行を防ぎます。"
+  },
+  "hotkey": {
+    "title": "クリーンアップ ショートカット",
+    "desc": "ArgusX を開かずに現在のプリセットを実行するグローバル ショートカット",
+    "placeholder": "例：Ctrl+Alt+M",
+    "enabled": "ショートカットを有効化",
+    "note": "組み合わせを入力してから保存をクリックしてください。クリーンアップはバックグラウンドで実行され、通知で結果を報告します。",
+    "error": {
+      "taken": "このショートカットは他のアプリで使用されています。",
+      "conflict": "このショートカットは ArgusX の別のショートカットと競合しています。",
+      "invalid": "ショートカットの組み合わせが無効です。",
+      "failed": "ショートカットを登録できませんでした。",
+      "saveFailed": "ショートカットを保存できませんでした。"
+    }
+  },
+  "history": {
+    "title": "クリーンアップ履歴",
+    "desc": "最近のクリーンアップ、解放メモリ、管理者権限が不足していたかどうか",
+    "summary": "{count} 件 · 累計解放 {freed}",
+    "empty": "クリーンアップ履歴はありません",
+    "totalNote": "最近の履歴の累計解放：{freed}",
+    "triggers": {
+      "manual": "手動",
+      "threshold": "しきい値",
+      "interval": "定期",
+      "hotkey": "ショートカット"
+    },
+    "delta": "{before}% → {after}%",
+    "duration": "{ms} ms",
+    "admin": "権限不足"
+  },
+  "toast": {
+    "freed": "{freed} 解放 · メモリ {before}% → {after}%",
+    "admin": "{freed} 解放 · メモリ {before}% → {after}%（一部の項目には管理者権限が必要です）",
+    "failed": "メモリのクリーンアップに失敗しました：{error}"
+  }
+}

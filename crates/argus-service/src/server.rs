@@ -81,24 +81,21 @@ unsafe extern "system" fn main(_: u32, _: *mut PWSTR) {
     let result = (|| {
         let stop = Arc::new(crate::pipe::event()?);
         let _ = STOP.set(stop.clone());
-        let dir = crate::layout::root()?;
+        let dir = crate::install::directory()?;
         let _parent = crate::security::protect_directory(dir.parent().ok_or(87u32)?, &dir)?;
         let _guard = crate::security::protect_directory(&dir, &dir)?;
         let owner = crate::install::owner(&dir)?;
         // A recovery conflict must not take the unrelated broker offline.
         let _ = crate::taskmgr::reconcile(&dir);
         crate::security::allow_process_query(&owner)?;
-        argus_core::privilege::raise_self_priority();
-        argus_core::privilege::enable_debug_privilege();
+        argus_core::privilege::enable_elevated_privileges();
         // ETW sessions survive crashes; this build owns only this service name.
         argus_core::net_process::stop_session(crate::network::SESSION);
-        let serve_result = crate::pipe_server::serve(crate::PIPE_NAME, owner, stop, || {
+        argus_core::dpc::cleanup_orphaned_sessions();
+        let serve_result = crate::pipe::serve(crate::PIPE_NAME, owner, stop, || {
             report(handle, SERVICE_RUNNING, 0)
         });
-        // Ensure the kernel ETW session is stopped even if a detached IPC worker
-        // still holds `Arc<Context>` when reporting SERVICE_STOPPED.
-        argus_core::net_process::stop_session(crate::network::SESSION);
-        // A stop, also at shutdown, clears the hardware probes still settling.
+        argus_core::dpc::cleanup_orphaned_sessions();
         crate::sensors::guard::stopped();
         serve_result
     })();

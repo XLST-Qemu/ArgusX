@@ -3,11 +3,16 @@
 use std::path::Path;
 
 use argus_core::ProcessBirthMs;
-use argus_core::actions::{ActionError, CpuSets, IoPriority, MemoryPriority, Priority};
+use argus_core::actions::{ActionError, IoPriority, MemoryPriority, Priority};
+use argus_core::dpc::{DpcModule, DpcSnapshot, DpcThresholds};
+use argus_core::dpc_tweaks::{DpcTweakReport, DpcTweakState, DpcTweakTargets};
 use argus_core::handles::HandleReport;
+use argus_core::inspect::{MemoryMapReport, ProcessModule, WaitChainReport};
+use argus_core::memory::{MemoryCleanPreset, MemoryCleanReport, MemoryCleanTargets};
+use argus_core::scheduling::{SchedulingChange, SchedulingState, ThreadAction, ThreadRow};
 use argus_core::services::{ServiceAction, StartType};
 
-use crate::settings::{SelectedAdapter, Settings, TaskbarMonitor, Theme};
+use crate::settings::{SelectedAdapter, Settings, Theme};
 
 /// Visual tone & button layout for modal confirmation dialogs requested by
 /// pre-window application flows (such as installer preflight prompts).
@@ -40,7 +45,6 @@ pub trait ShellPort: Send + Sync {
     fn apply_language(&self);
     fn apply_theme(&self, theme: Theme);
     fn apply_tray(&self, settings: &Settings);
-    fn apply_taskbar_monitor(&self, monitor: &TaskbarMonitor);
     fn show_main(&self);
     fn quit(&self);
     fn windows_system_pointer_ignored(&self) -> bool;
@@ -48,7 +52,7 @@ pub trait ShellPort: Send + Sync {
 
 /// Operations that may be routed to the privileged background service when the
 /// current process lacks administrator rights.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum PrivilegedOperation {
     Terminate {
         pid: u32,
@@ -74,16 +78,81 @@ pub enum PrivilegedOperation {
         create_time: ProcessBirthMs,
         priority: MemoryPriority,
     },
-    CpuSets {
-        pid: u32,
-        create_time: ProcessBirthMs,
-        sets: CpuSets,
-    },
     Suspend {
         pid: u32,
         create_time: ProcessBirthMs,
         suspend: bool,
     },
+    SchedulingState {
+        pid: u32,
+        create_time: ProcessBirthMs,
+    },
+    SetScheduling {
+        pid: u32,
+        create_time: ProcessBirthMs,
+        change: SchedulingChange,
+    },
+    SuspendProcess {
+        pid: u32,
+        create_time: ProcessBirthMs,
+        resume: bool,
+        tree: bool,
+    },
+    ProcessThreads {
+        pid: u32,
+        create_time: ProcessBirthMs,
+    },
+    WaitChains {
+        pid: u32,
+        create_time: ProcessBirthMs,
+    },
+    ProcessModules {
+        pid: u32,
+        create_time: ProcessBirthMs,
+    },
+    ProcessMemoryMap {
+        pid: u32,
+        create_time: ProcessBirthMs,
+    },
+    TrimWorkingSet {
+        pid: u32,
+        create_time: ProcessBirthMs,
+    },
+    CleanMemory {
+        preset: MemoryCleanPreset,
+        targets: MemoryCleanTargets,
+    },
+    SyncBlockedPrograms {
+        blocked: Vec<String>,
+        active: bool,
+    },
+    ThreadCpuSets {
+        pid: u32,
+        create_time: ProcessBirthMs,
+        tid: u32,
+    },
+    ThreadAction {
+        pid: u32,
+        create_time: ProcessBirthMs,
+        tid: u32,
+        action: ThreadAction,
+    },
+    DpcStart {
+        thresholds: DpcThresholds,
+        background: bool,
+    },
+    DpcStop,
+    DpcSetThresholds {
+        thresholds: DpcThresholds,
+    },
+    DpcClearEvents,
+    DpcPoll,
+    DpcModules,
+    DpcTweaksStatus,
+    ApplyDpcTweaks {
+        targets: DpcTweakTargets,
+    },
+    RevertDpcTweaks,
     ControlService {
         name: String,
         action: ServiceAction,
@@ -105,6 +174,13 @@ pub enum PrivilegedOperation {
         remote_address: String,
         remote_port: u16,
     },
+    SetStartupEnabled {
+        id: String,
+        enabled: bool,
+    },
+    DeleteStartupItem {
+        id: String,
+    },
 }
 
 /// Reply returned by a privileged service execution.
@@ -112,32 +188,19 @@ pub enum PrivilegedOperation {
 pub enum PrivilegedReply {
     Done,
     Priority(Priority),
+    Scheduling(Box<SchedulingState>),
+    Threads(Vec<ThreadRow>),
+    WaitChains(Box<WaitChainReport>),
+    ProcessModules(Vec<ProcessModule>),
+    MemoryMap(Box<MemoryMapReport>),
+    ReclaimedBytes(u64),
+    MemoryClean(Box<MemoryCleanReport>),
+    CpuSets(Vec<u32>),
+    DpcSnapshot(Box<DpcSnapshot>),
+    DpcModules(Vec<DpcModule>),
+    DpcTweaks(Vec<DpcTweakState>),
+    DpcTweakReport(Box<DpcTweakReport>),
     Error(ActionError),
-}
-
-/// Why the kernel sensors could not be prepared.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KernelSensorError {
-    pub message: String,
-    /// Setup stopped for a Windows restart. Only explicit user action can resume it.
-    pub reboot_required: bool,
-    /// Other software registered the shared driver outside its official
-    /// folders: asked first, the official setup may replace it.
-    pub replaceable: bool,
-    /// The name the interface gives the guide's section that tells how to
-    /// resolve the error, where there is one.
-    pub help: Option<&'static str>,
-}
-
-impl From<String> for KernelSensorError {
-    fn from(message: String) -> Self {
-        Self {
-            message,
-            reboot_required: false,
-            replaceable: false,
-            help: None,
-        }
-    }
 }
 
 /// Routing outcome returned by [`PrivilegeRouter::route`].
@@ -154,9 +217,7 @@ pub trait PrivilegeRouter: Send + Sync {
     fn is_own_service(&self, name: &str) -> bool;
     fn validate_operation(&self, op: &PrivilegedOperation) -> Result<(), ActionError>;
     fn route(&self, op: &PrivilegedOperation) -> Result<PrivilegedRoute, String>;
-    /// `replace` only after the user agreed to replace what a replaceable
-    /// [`KernelSensorError`] reported.
-    fn ensure_kernel_sensors_ready(&self, replace: bool) -> Result<(), KernelSensorError>;
+    fn ensure_kernel_sensors_ready(&self) -> Result<(), String>;
     fn kernel_sensors_diagnostic_status(&self) -> String;
     fn find_handle_lockers(&self, paths: Vec<String>) -> HandleReport;
 }

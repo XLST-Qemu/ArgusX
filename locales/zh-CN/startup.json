@@ -9,7 +9,10 @@
     "userTask": "计划任务（当前用户）",
     "commonTask": "计划任务（所有用户）",
     "systemTask": "计划任务（SYSTEM）",
-    "otherTask": "计划任务（其他用户）"
+    "otherTask": "计划任务（其他用户）",
+    "hkcuRun32": "注册表（当前用户，32 位）",
+    "service": "服务",
+    "task": "计划任务"
   },
   "menu": {
     "copyCommand": "复制命令"
@@ -22,11 +25,9 @@
     "task": "将从任务计划程序中删除计划任务“{entry}”，此操作无法撤销；程序本身保留。",
     "done": "已删除启动项 {name}。",
     "error": {
-      "accessDenied": "没有权限删除启动项 {name}。“所有用户”的项需要以管理员身份运行 Argus；其他项可能受文件或注册表权限保护。",
-      "taskAccessDenied": "没有权限删除计划任务 {name}。可以管理员身份运行 Argus 后重试。",
-      "taskAccessDeniedElevated": "没有权限删除计划任务 {name}，以管理员身份运行时同样被拒绝。",
+      "accessDenied": "没有权限删除启动项 {name}。“所有用户”的项需要以管理员身份运行 ArgusX；其他项可能受文件或注册表权限保护。",
       "notFound": "找不到启动项 {name}。",
-      "refused": "不能删除启动项 {name}。应用包的启动任务只能禁用。",
+      "refused": "不能删除启动项 {name}。应用包与服务的启动项只能禁用。",
       "generic": "无法删除启动项 {name}：{error}"
     },
     "disableOnly": "仅可禁用"
@@ -34,11 +35,11 @@
   "copied": {
     "command": "命令"
   },
-  "search": "搜索名称、发布者或命令",
+  "search": "搜索名称、发布者、命令或路径",
   "column": {
     "publisher": "发布者",
     "location": "位置",
-    "trigger": "触发器"
+    "triggers": "触发器"
   },
   "missing": {
     "label": "文件不存在",
@@ -48,26 +49,35 @@
     "enable": "启用 {name}",
     "disable": "禁用 {name}",
     "error": {
-      "accessDenied": "没有权限更改启动项 {name}。“所有用户”、其他账户或 SYSTEM 的启动项与计划任务需要以管理员身份运行 Argus。",
-      "taskAccessDenied": "没有权限更改计划任务 {name}。可以管理员身份运行 Argus 后重试。",
-      "taskAccessDeniedElevated": "没有权限更改计划任务 {name}，以管理员身份运行时同样被拒绝。",
+      "accessDenied": "没有权限更改启动项 {name}。“所有用户”、其他账户或 SYSTEM 的启动项与计划任务需要以管理员身份运行 ArgusX。",
       "notFound": "找不到启动项 {name}。",
       "refused": "不能更改启动项 {name}。"
     }
   },
   "blocked": {
+    "managed": "此应用不允许手动更改该启动任务。",
     "unavailable": "暂时无法读取此启动项的状态，未进行更改。"
   },
   "stateUnavailable": "无法读取",
   "loading": "正在读取启动项…",
   "noMatch": "没有匹配的启动项",
   "summary": "已启用 {enabled} / 共 {total} 项",
-  "note": "禁用后可重新启用。更改“所有用户”的启动项需要管理员权限。",
+  "note": "服务与计划任务默认仅列出第三方软件创建的项目，选择“全部”可显示系统自带项。禁用项可随时重新启用；服务禁用后重新启用将恢复原启动类型；更改所有用户的启动项需要管理员权限或特权服务。",
   "locationFilter": {
     "all": "全部",
     "registry": "注册表",
     "folder": "启动文件夹",
     "package": "应用包",
+    "service": "服务",
+    "task": "计划任务"
+  },
+  "filter": {
+    "thirdParty": "第三方",
+    "all": "全部"
+  },
+  "section": {
+    "login": "登录项",
+    "service": "服务",
     "task": "计划任务"
   },
   "trigger": {

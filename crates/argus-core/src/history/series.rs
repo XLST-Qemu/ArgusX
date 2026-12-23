@@ -2,21 +2,13 @@
 //! absolute time, and the gaps between recordings.
 use super::*;
 
-/// Bucket widths accepted by the history reader, in ascending milliseconds.
-pub const SERIES_BUCKETS_MS: [i64; 16] = [
-    1_000, 2_000, 5_000, 10_000, 15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000,
-    1_800_000, 3_600_000, 7_200_000, 10_800_000, 21_600_000,
-];
-
-#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Column {
     pub mean: Vec<Option<f64>>,
     pub low: Vec<Option<f64>>,
     pub high: Vec<Option<f64>>,
 }
-#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct HistorySeries {
     /// UTC midnight of each sealed day contributing to this query, independent of bucket width.
     #[serde(rename = "mergedDays")]
@@ -62,23 +54,6 @@ impl Band {
             self.high = self.high.max(v);
         }
     }
-    fn merge(&mut self, other: &Band) {
-        self.n = self.n.saturating_add(other.n);
-        self.sum += other.sum;
-        self.low = self.low.min(other.low);
-        self.high = self.high.max(other.high);
-    }
-    /// The mean as one value: `-inf` when the channel was not recorded,
-    /// NaN when it was but had no finite value.
-    pub(super) fn value(&self) -> f64 {
-        if self.n > 0 {
-            self.sum / f64::from(self.n)
-        } else if self.low == f64::NEG_INFINITY {
-            f64::NEG_INFINITY
-        } else {
-            f64::NAN
-        }
-    }
 }
 struct Bucket {
     ts: i64,
@@ -114,15 +89,6 @@ impl Bucket {
             b.add(v);
         }
     }
-    /// Adds a merged minute's bands of channels `ids`.
-    fn add_minute(&mut self, ts: i64, peak: f64, bands: &[Band], ids: &[usize]) {
-        self.update(ts, peak, std::iter::empty());
-        for (b, &j) in self.bands.iter_mut().zip(ids) {
-            if let Some(v) = bands.get(j).filter(|b| b.n > 0) {
-                b.merge(v);
-            }
-        }
-    }
     fn emit(self, out: &mut HistorySeries) {
         // Raw samples and clock changes can produce more timestamps than aligned bins.
         if out.ts.len() >= MAX_BUCKETS || (out.ts.len() + 1) * self.bands.len() > MAX_QUERY_CELLS {
@@ -148,6 +114,9 @@ impl Bucket {
             }
         }
     }
+}
+
+impl Bucket {
     fn fold_roll(&mut self, r: &RollRef, ids: &[usize]) {
         if self.frame == 0 {
             self.frame = r.start_ts;
@@ -158,34 +127,11 @@ impl Bucket {
         }
         for (band, &id) in self.bands.iter_mut().zip(ids) {
             if let Some(b) = r.bands.get(id) {
-                band.merge(&b);
+                band.n = band.n.saturating_add(b.n);
+                band.sum += b.sum;
+                band.low = band.low.min(b.low);
+                band.high = band.high.max(b.high);
             }
-        }
-    }
-}
-
-/// Buckets of `bucket` ms aligned to `origin`, of `bands` channels.
-#[derive(Clone, Copy)]
-struct Grid {
-    bucket: i64,
-    origin: i64,
-    bands: usize,
-}
-impl Grid {
-    /// The bucket of a frame or minute of `resolution` ms at `ts`: its own
-    /// when buckets are finer than that.
-    fn bin<'a>(
-        self,
-        acc: &'a mut Option<Bucket>,
-        out: &mut HistorySeries,
-        ts: i64,
-        resolution: i64,
-    ) -> &'a mut Bucket {
-        if self.bucket < resolution {
-            bucket_at(acc, out, ts, resolution, self.bands)
-        } else {
-            let ts = align(ts, self.origin, self.bucket);
-            bucket_at(acc, out, ts, self.bucket, self.bands)
         }
     }
 }
@@ -209,7 +155,6 @@ pub(super) fn align(ts: i64, origin: i64, bucket: i64) -> i64 {
     ts.saturating_sub((ts.rem_euclid(bucket) - origin.rem_euclid(bucket)).rem_euclid(bucket))
 }
 
-#[cfg(test)]
 pub(super) fn gaps(dir: &Path, from: i64, to: i64) -> Vec<Gap> {
     let mut out = Vec::new();
     visit_gaps(dir, &days(dir), from, to, |g| {
@@ -218,7 +163,6 @@ pub(super) fn gaps(dir: &Path, from: i64, to: i64) -> Vec<Gap> {
     });
     out
 }
-
 pub(super) fn visit_gaps(
     dir: &Path,
     all: &[i64],
@@ -228,96 +172,19 @@ pub(super) fn visit_gaps(
 ) {
     let first = all.partition_point(|&d| d < from.div_euclid(DAY_MS));
     let end = all.partition_point(|&d| d <= to.div_euclid(DAY_MS));
-    let in_range: Vec<(i64, PathBuf, Arc<Index>)> = all
-        .get(first..end)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|&d| {
-            let p = day_path(dir, d);
-            Some((d, p.clone(), index(&p)?))
-        })
-        .collect();
     let older = || {
         all[..first]
             .iter()
             .rev()
             .find_map(|&d| index(&day_path(dir, d))?.gap_end())
     };
-    let newer = || {
-        all[end..]
-            .iter()
-            .find_map(|&d| index(&day_path(dir, d))?.gap_start())
-    };
-    visit_gaps_core(dir, &in_range, older, newer, from, to, &mut visit);
-}
-
-/// Visits the gaps from `from` to `to`. `loaded` holds the days of the
-/// range already loaded, in order; the folder is listed into `entries` (at
-/// most once) only for the days they leave out and for the neighbouring
-/// days.
-fn visit_gaps_loaded(
-    dir: &Path,
-    entries: &std::cell::OnceCell<Vec<DayEntry>>,
-    loaded: &[(i64, PathBuf, Arc<Index>)],
-    from: i64,
-    to: i64,
-    visit: impl FnMut(Gap) -> bool,
-) {
-    let lo_day = from.div_euclid(DAY_MS);
-    let hi_day = to.div_euclid(DAY_MS);
-    let listed = || entries.get_or_init(|| day_entries_in(dir, i64::MIN, i64::MAX));
-    let within = loaded.first().is_some_and(|x| x.0 >= lo_day)
-        && loaded.last().is_some_and(|x| x.0 <= hi_day);
-    let has = |day| loaded.binary_search_by_key(&day, |x| x.0).is_ok();
-    let reloaded: Vec<(i64, PathBuf, Arc<Index>)>;
-    let in_range = if within && hi_day.saturating_sub(lo_day) <= 1 && (lo_day..=hi_day).all(has) {
-        loaded
-    } else {
-        let all = listed();
-        let first = all.partition_point(|e| e.day < lo_day);
-        let end = all.partition_point(|e| e.day <= hi_day);
-        if within && all[first..end].iter().all(|e| has(e.day)) {
-            loaded
-        } else {
-            reloaded = all[first..end]
-                .iter()
-                .filter_map(|e| match loaded.binary_search_by_key(&e.day, |x| x.0) {
-                    Ok(pos) => Some(loaded[pos].clone()),
-                    Err(_) => Some((e.day, e.path.clone(), index_entry(e)?)),
-                })
-                .collect();
-            &reloaded
-        }
-    };
-    let older = || {
-        let all = listed();
-        all[..all.partition_point(|e| e.day < lo_day)]
-            .iter()
-            .rev()
-            .find_map(|e| index_entry(e)?.gap_end())
-    };
-    let newer = || {
-        let all = listed();
-        all[all.partition_point(|e| e.day <= hi_day)..]
-            .iter()
-            .find_map(|e| index_entry(e)?.gap_start())
-    };
-    visit_gaps_core(dir, in_range, older, newer, from, to, visit);
-}
-
-fn visit_gaps_core(
-    dir: &Path,
-    in_range: &[(i64, PathBuf, Arc<Index>)],
-    older: impl Fn() -> Option<Stamp>,
-    newer: impl FnOnce() -> Option<Stamp>,
-    from: i64,
-    to: i64,
-    mut visit: impl FnMut(Gap) -> bool,
-) {
     let mut prev = None;
     let crossing =
         |a: Option<Stamp>, b: Option<Stamp>| gap(a?, b?).filter(|g| g.from <= to && g.to >= from);
-    for (_, _, idx) in in_range {
+    for &day in all.get(first..end).unwrap_or_default() {
+        let Some(idx) = index(&day_path(dir, day)) else {
+            continue;
+        };
         if let Some(s) = idx.gap_start() {
             if prev.is_none() && s.ts >= from {
                 prev = older();
@@ -336,8 +203,10 @@ fn visit_gaps_core(
             }
         }
     }
-    if let Some(a) = prev.or_else(&older).filter(|s| s.ts + s.span <= to) {
-        let next = newer();
+    if let Some(a) = prev.or_else(older).filter(|s| s.ts + s.span <= to) {
+        let next = all[end..]
+            .iter()
+            .find_map(|&d| index(&day_path(dir, d))?.gap_start());
         let session = live(dir).first.filter(|s| s.ts > a.ts);
         let next = session
             .filter(|s| next.is_none_or(|b| s.ts < b.ts))
@@ -382,7 +251,27 @@ pub fn series(
             .collect(),
         ..Default::default()
     };
-    if to < from || !SERIES_BUCKETS_MS.contains(&bucket) {
+    if to < from
+        || !matches!(
+            bucket,
+            1_000
+                | 2_000
+                | 5_000
+                | 10_000
+                | 15_000
+                | 30_000
+                | 60_000
+                | 120_000
+                | 300_000
+                | 600_000
+                | 900_000
+                | 1_800_000
+                | 3_600_000
+                | 7_200_000
+                | 10_800_000
+                | 21_600_000
+        )
+    {
         return out;
     }
     let first = align(from, origin, bucket);
@@ -406,37 +295,7 @@ pub fn series(
             align(s.ts.saturating_add(width - 1), origin, width)
         })
         .unwrap_or(i64::MAX);
-    let need_gaps = !live.samples.front().is_some_and(|s| s.ts < from);
-    // Windows of up to two days (an hour, a day) load those days by name:
-    // the folder, with up to months of days, is listed only when the gaps
-    // need the days around them.
-    let lazy_entries: std::cell::OnceCell<Vec<DayEntry>> = std::cell::OnceCell::new();
-    let range_days: Vec<(i64, PathBuf, Arc<Index>)> = if first < cut {
-        let limit = to.min(cut.saturating_sub(1));
-        let lo_day = first.div_euclid(DAY_MS);
-        let hi_day = limit.div_euclid(DAY_MS);
-        if hi_day.saturating_sub(lo_day) <= 1
-            && let Some(warm) = try_load_warm_sealed_days(dir, lo_day, hi_day)
-        {
-            warm
-        } else if need_gaps || hi_day.saturating_sub(lo_day) <= 1 {
-            let entries = lazy_entries.get_or_init(|| day_entries_in(dir, i64::MIN, i64::MAX));
-            let s = entries.partition_point(|e| e.day < lo_day);
-            let e = entries.partition_point(|e| e.day <= hi_day);
-            load_day_entries(&entries[s..e])
-        } else {
-            indexes_in(dir, lo_day, hi_day)
-        }
-    } else {
-        Vec::new()
-    };
-
     let keys: Vec<_> = out.series.keys().cloned().collect();
-    let grid = Grid {
-        bucket,
-        origin,
-        bands: keys.len(),
-    };
     let mut acc: Option<Bucket> = None;
     let indices = |catalog: &Catalog| {
         keys.iter()
@@ -445,10 +304,13 @@ pub fn series(
     };
     if first < cut {
         let limit = to.min(cut.saturating_sub(1));
-        for (day, path, idx) in &range_days {
-            let day = *day;
-            let sealed = idx.is_sealed();
-            let first_ts = if sealed && bucket < MINUTE_MS {
+        for day in days(dir)
+            .into_iter()
+            .filter(|&day| day >= first.div_euclid(DAY_MS) && day <= limit.div_euclid(DAY_MS))
+        {
+            let path = day_path(dir, day);
+            let Some(idx) = index(&path) else { continue };
+            let first_ts = if idx.version == MINUTE_VERSION && bucket < MINUTE_MS {
                 align(first, 0, MINUTE_MS)
             } else {
                 first
@@ -457,7 +319,7 @@ pub fn series(
             if range.is_empty() {
                 continue;
             }
-            if sealed {
+            if idx.version == MINUTE_VERSION {
                 out.merged_days.push(day * DAY_MS);
             }
             let ids = indices(&idx.catalog);
@@ -467,54 +329,41 @@ pub fn series(
                 .get("cpuPeak")
                 .copied()
                 .unwrap_or(usize::MAX);
-            // Raw frames' values come in this order: the keys, then the peak.
-            let want: Vec<usize> = ids.iter().copied().chain([peak]).collect();
             let raw_frames = |range: std::ops::Range<usize>,
                               acc: &mut Option<Bucket>,
                               out: &mut HistorySeries| {
-                let read = || DayRead::by_frames(path, idx.clone(), range.clone(), false);
-                if idx.version == VERSION {
-                    let mut visit = |ts, values: &[f64]| {
-                        if bucket < FRAME_MS && ts < from {
-                            return;
-                        }
-                        let (vals, pk) = values.split_at(ids.len());
-                        let bin = grid.bin(acc, out, ts, FRAME_MS);
-                        bin.update(ts, pk[0], vals.iter().copied());
-                    };
-                    if !idx.try_visit_cached_v5_system_frames(range.clone(), &want, &mut visit)
-                        && let Some(d) = read()
-                    {
-                        d.visit_v5_system_frames(&want, visit);
-                    }
-                    return;
-                }
-                if idx.version == MINUTE_VERSION {
-                    let mut visit = |ts, bands: &[Band]| {
-                        let pk = bands.get(peak).map_or(f64::NEG_INFINITY, Band::value);
-                        grid.bin(acc, out, ts, MINUTE_MS)
-                            .add_minute(ts, pk, bands, &ids);
-                    };
-                    if !idx.try_visit_cached_v6_system_minutes(range.clone(), &mut visit)
-                        && let Some(d) = read()
-                    {
-                        d.visit_v6_system_minutes(visit);
-                    }
-                    return;
-                }
-                let Some(d) = read() else {
+                let Some(d) = DayRead::by_frames(&path, idx.clone(), range, false) else {
                     return;
                 };
-                let resolution = if sealed { MINUTE_MS } else { FRAME_MS };
                 for i in d.range.clone() {
                     let Some(r) = d.row(i) else { continue };
                     let ts = r.ts();
-                    if bucket < resolution && ts < from && !sealed {
+                    let resolution = if idx.version == MINUTE_VERSION {
+                        MINUTE_MS
+                    } else {
+                        FRAME_MS
+                    };
+                    let raw = bucket < resolution;
+                    if raw && ts < from && idx.version != MINUTE_VERSION {
                         continue;
                     }
-                    let bin = grid.bin(acc, out, ts, resolution);
+                    let bin = bucket_at(
+                        acc,
+                        out,
+                        if raw { ts } else { align(ts, origin, bucket) },
+                        if raw { resolution } else { bucket },
+                        keys.len(),
+                    );
                     if let Reading::Minute(_, bands) = &r {
-                        bin.add_minute(ts, r.get(peak), bands, &ids);
+                        bin.update(ts, r.get(peak), std::iter::empty());
+                        for (b, j) in bin.bands.iter_mut().zip(&ids) {
+                            if let Some(v) = bands.get(*j).filter(|b| b.n > 0) {
+                                b.n = b.n.saturating_add(v.n);
+                                b.sum += v.sum;
+                                b.low = b.low.min(v.low);
+                                b.high = b.high.max(v.high);
+                            }
+                        }
                     } else {
                         bin.update(ts, r.get(peak), ids.iter().map(|&j| r.get(j)));
                     }
@@ -549,7 +398,7 @@ pub fn series(
         if bucket == 1000 && s.ts < from {
             continue;
         }
-        if last_catalog.is_none_or(|c| !Arc::ptr_eq(c, s.catalog)) {
+        if last_catalog.is_none_or(|c| !Arc::ptr_eq(c, &s.catalog)) {
             let lookup = |key: &str| {
                 s.catalog
                     .iter()
@@ -558,7 +407,7 @@ pub fn series(
             };
             ids = keys.iter().map(|k| lookup(k)).collect();
             peak = lookup("cpuPeak");
-            last_catalog = Some(s.catalog);
+            last_catalog = Some(&s.catalog);
         }
         let raw = bucket == 1000;
         let frame = if live.frames.binary_search(&s.slot).is_ok() {
@@ -566,7 +415,7 @@ pub fn series(
         } else {
             0
         };
-        let get = |i| s.get(i).unwrap_or(f64::NAN);
+        let get = |i| s.values.get(i).copied().unwrap_or(f64::NAN);
         let bin = bucket_at(
             &mut acc,
             &mut out,
@@ -584,12 +433,11 @@ pub fn series(
     if let Some(b) = acc {
         b.emit(&mut out);
     }
-    if need_gaps {
-        visit_gaps_loaded(dir, &lazy_entries, &range_days, from, to, |g| {
-            out.gaps.push(g);
-            out.gaps.len() < MAX_BUCKETS
-        });
-    }
+    out.gaps = if live.samples.front().is_some_and(|s| s.ts < from) {
+        Vec::new()
+    } else {
+        gaps(dir, from, to)
+    };
     for g in live.gaps.iter().filter(|g| g.from <= to && g.to >= from) {
         if out.gaps.last().is_none_or(|last| last.to < g.to) {
             out.gaps.push(*g);

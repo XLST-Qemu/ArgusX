@@ -1,7 +1,7 @@
 //! Isolated VM smoke fixture for the administrator startup transport.
 //! Never run management modes on a developer's desktop.
 //! Build with `--release`; development hosts cannot register persistent grants.
-const ID: &str = "dev.argus.admin-transport-test";
+const ID: &str = "dev.argusx.admin-transport-test";
 fn main() {
     argus_service::admin::configure_support(!cfg!(debug_assertions));
     if let Some(code) = argus_service::admin::run_mode(ID) {

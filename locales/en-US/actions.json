@@ -3,12 +3,7 @@
   "end": {
     "title": "End {name}?",
     "body": "PID {pid}. Unsaved data will be lost.",
-    "done": "Ended {name}.",
-    "failed": "Couldn't end {name}. {error}",
-    "error": {
-      "critical": "This is a critical system process. Ending it would crash Windows, so the action was blocked.",
-      "criticalityUnknown": "Argus couldn't check whether this is a critical system process, so the action was blocked."
-    }
+    "done": "Ended {name}."
   },
   "endGroup": {
     "body": {
@@ -36,14 +31,22 @@
       "one": "Ended {count} process; {failed} couldn't be ended (access denied or already exited).",
       "other": "Ended {count} processes; {failed} couldn't be ended (access denied or already exited)."
     },
-    "unchecked": "Ended {count} processes; {failed} were not ended, including {unchecked} whose criticality could not be checked.",
-    "failed": "Couldn't end the process tree of {name}. {error}"
+    "unchecked": "Ended {count} processes; {failed} were not ended, including {unchecked} whose criticality could not be checked."
+  },
+  "error": {
+    "accessDenied": "Couldn't end {name}: access denied. Turn on the privileged service in Settings, or run ArgusX as administrator. Protected processes may still not end.",
+    "notFound": "{name} has already exited.",
+    "critical": "{name} is a critical system process. Ending it would crash Windows, so the action was blocked.",
+    "refused": "{name} can't be ended.",
+    "serviceOutdated": "Couldn't end {name}: access denied. The privileged service version is incompatible; update the service and try again.",
+    "generic": "Couldn't end {name}: {error}",
+    "criticalityUnknown": "Could not check whether {name} is a critical system process. Termination was blocked."
   },
   "priority": {
     "confirmTitle": "Set {name} to Realtime priority?",
     "confirmBody": "Realtime processes run ahead of system tasks. If one uses all processor time, the mouse and keyboard may stop responding.",
     "confirm": "Set to Realtime",
-    "failed": "Couldn't change the priority of {name}. {error}",
+    "failed": "Couldn't change the priority of {name}",
     "downgraded": "Realtime priority needs administrator rights, so High was set instead.",
     "partial": {
       "one": "Changed the priority of {count} process; {failed} couldn't be changed (access denied or already exited).",
@@ -53,6 +56,12 @@
   },
   "ioPriority": {
     "failed": "Couldn't change the I/O priority of {name}. {error}",
+    "error": {
+      "accessDenied": "Access denied. Turn on the privileged service in Settings, or run ArgusX as administrator. Protected processes may still prevent changes to their I/O priority.",
+      "refused": "The I/O priority of {name} can't be changed.",
+      "serviceOutdated": "Access denied. The privileged service version is incompatible; update the service and try again.",
+      "notFound": "{name} has already exited."
+    },
     "partial": {
       "one": "Changed the I/O priority of {count} process; {failed} couldn't be changed: {error}",
       "other": "Changed the I/O priority of {count} processes; {failed} couldn't be changed: {error}"
@@ -61,23 +70,21 @@
   },
   "memoryPriority": {
     "failed": "Couldn't change the memory priority of {name}. {error}",
+    "error": {
+      "accessDenied": "Access denied. Turn on the privileged service in Settings, or run ArgusX as administrator; protected processes may still be out of reach.",
+      "refused": "The memory priority of {name} can't be changed.",
+      "serviceOutdated": "Access denied. The privileged service version is incompatible; update the service and try again.",
+      "notFound": "{name} has already exited."
+    },
     "partial": {
       "one": "Changed the memory priority of {count} process; {failed} couldn't be changed: {error}",
       "other": "Changed the memory priority of {count} processes; {failed} couldn't be changed: {error}"
     },
     "done": "The memory priority of {name} has been set to “{priority}”."
   },
-  "cpuSets": {
-    "failed": "Couldn't change the cores {name} runs on. {error}",
-    "partial": {
-      "one": "Changed the cores of {count} process; {failed} couldn't be changed: {error}",
-      "other": "Changed the cores of {count} processes; {failed} couldn't be changed: {error}"
-    },
-    "done": "The default cores of {name} have been set to “{priority}”."
-  },
   "efficiency": {
     "on": {
-      "failed": "Couldn't turn on Efficiency mode for {name}. {error}",
+      "failed": "Couldn't turn on Efficiency mode for {name}",
       "partial": {
         "one": "Turned on Efficiency mode for {count} process; {failed} couldn't be changed (access denied or already exited).",
         "other": "Turned on Efficiency mode for {count} processes; {failed} couldn't be changed (access denied or already exited)."
@@ -85,7 +92,7 @@
       "done": "Turned on Efficiency mode for {name}."
     },
     "off": {
-      "failed": "Couldn't turn off Efficiency mode for {name}. {error}",
+      "failed": "Couldn't turn off Efficiency mode for {name}",
       "partial": {
         "one": "Turned off Efficiency mode for {count} process; {failed} couldn't be changed (access denied or already exited).",
         "other": "Turned off Efficiency mode for {count} processes; {failed} couldn't be changed (access denied or already exited)."
@@ -95,19 +102,21 @@
   },
   "suspend": {
     "title": "Suspend {name}?",
-    "body": "PID {pid} will stop running until resumed; its windows will stop responding and network connections may drop.",
+    "body": "All threads of PID {pid} will stop until it is resumed. Its windows stop responding and network connections may time out; some programs (games, apps with anti-cheat or self-protection) may fail.",
     "bodyGroup": {
-      "one": "{count} process of {name} will stop running until resumed; its windows will stop responding and network connections may drop.",
-      "other": "All {count} processes of {name} will stop running until resumed; their windows will stop responding and network connections may drop."
+      "one": "{count} process of {name} will stop until it is resumed. Its windows stop responding and network connections may time out; some programs (games, apps with anti-cheat or self-protection) may fail.",
+      "other": "All {count} processes of {name} will stop until they are resumed. Their windows stop responding and network connections may time out; some programs (games, apps with anti-cheat or self-protection) may fail."
     },
     "confirm": "Suspend",
     "error": {
-      "refused": "It is a system process, frozen by Windows, or one whose suspension would stop the screen or Argus from responding.",
+      "accessDenied": "Access denied. Turn on the privileged service in Settings, or run ArgusX as administrator; protected processes may still be out of reach.",
+      "refused": "{name} can't be suspended or resumed.",
+      "serviceOutdated": "Access denied. The privileged service version is incompatible; update the service and try again.",
       "critical": "{name} is a critical system process. Suspending it would make Windows stop responding, so the action was blocked.",
       "stillSuspended": "{name} may still be suspended: some threads couldn't be resumed, or their state couldn't be read. Try again."
     },
     "on": {
-      "failed": "Couldn't suspend {name}. {error}",
+      "failed": "Couldn't suspend {name}",
       "partial": {
         "one": "Suspended {count} process; {failed} couldn't be suspended: {error}",
         "other": "Suspended {count} processes; {failed} couldn't be suspended: {error}"
@@ -115,7 +124,7 @@
       "done": "Suspended {name}."
     },
     "off": {
-      "failed": "Couldn't resume {name}. {error}",
+      "failed": "Couldn't resume {name}",
       "partial": {
         "one": "Resumed {count} process; {failed} couldn't be resumed: {error}",
         "other": "Resumed {count} processes; {failed} couldn't be resumed: {error}"
@@ -133,7 +142,6 @@
   "copyWhat": {
     "path": "path",
     "name": "name",
-    "windowTitle": "window title",
     "imageName": "image name",
     "commandLine": "command line",
     "details": "details",
@@ -144,8 +152,9 @@
     "done": "Memory dump file of {name} created",
     "failed": "Couldn't create a memory dump file of {name}. {error}",
     "error": {
-      "accessDenied": "Access to {name} was denied. Run Argus as administrator to create its memory dump file.",
+      "accessDenied": "Access to {name} was denied. Run ArgusX as administrator to create its memory dump file; protected processes can't be dumped.",
       "accessDeniedPrivileged": "{name} is protected by Windows, so its memory dump file can't be created.",
+      "notFound": "{name} has already exited.",
       "refused": "A memory dump file can't be created for {name}."
     }
   },
@@ -155,9 +164,10 @@
     "started": "Started {debugger} for {name}.",
     "failed": "Couldn't debug {name}. {error}",
     "error": {
-      "accessDenied": "Access to {name} was denied. Run Argus as administrator to debug it.",
+      "accessDenied": "Access to {name} was denied. Run ArgusX as administrator to debug it; protected processes can't be debugged.",
       "accessDeniedPrivileged": "{name} is protected by Windows and can't be debugged.",
-      "refused": "{name} can't be debugged: while it is paused, the screen or Argus stops responding.",
+      "notFound": "{name} has already exited.",
+      "refused": "{name} can't be debugged: while it is paused, the screen or ArgusX stops responding.",
       "critical": "{name} is a critical system process. If it exits when debugging ends, Windows crashes, so the action was blocked.",
       "criticalityUnknown": "Could not check whether {name} is a critical system process. Debugging was blocked."
     }
@@ -179,16 +189,16 @@
         "one": "Suspend {count} selected process?",
         "other": "Suspend {count} selected processes?"
       },
-      "body": "Including {names}. These processes will stop running until resumed; their windows will stop responding and network connections may drop.",
+      "body": "Includes {names}. They stop until they are resumed. Their windows stop responding and network connections may time out; some programs (games, apps with anti-cheat or self-protection) may fail.",
       "on": {
-        "failed": "Couldn't suspend the selected processes. {error}",
+        "failed": "Couldn't suspend the selected processes",
         "done": {
           "one": "Suspended {count} process.",
           "other": "Suspended {count} processes."
         }
       },
       "off": {
-        "failed": "Couldn't resume the selected processes. {error}",
+        "failed": "Couldn't resume the selected processes",
         "done": {
           "one": "Resumed {count} process.",
           "other": "Resumed {count} processes."
@@ -200,7 +210,7 @@
         "one": "Set {count} selected process to Realtime priority?",
         "other": "Set {count} selected processes to Realtime priority?"
       },
-      "failed": "Couldn't change the priority of the selected processes. {error}",
+      "failed": "Couldn't change the priority of the selected processes",
       "done": {
         "one": "The priority of {count} process has been set to “{priority}”.",
         "other": "The priority of {count} processes has been set to “{priority}”."
@@ -220,23 +230,16 @@
         "other": "The memory priority of {count} processes has been set to “{priority}”."
       }
     },
-    "cpuSets": {
-      "failed": "Couldn't change the cores the selected processes run on. {error}",
-      "done": {
-        "one": "The default cores of {count} process have been set to “{priority}”.",
-        "other": "The default cores of {count} processes have been set to “{priority}”."
-      }
-    },
     "efficiency": {
       "on": {
-        "failed": "Couldn't turn on Efficiency mode for the selected processes. {error}",
+        "failed": "Couldn't turn on Efficiency mode for the selected processes",
         "done": {
           "one": "Turned on Efficiency mode for {count} process.",
           "other": "Turned on Efficiency mode for {count} processes."
         }
       },
       "off": {
-        "failed": "Couldn't turn off Efficiency mode for the selected processes. {error}",
+        "failed": "Couldn't turn off Efficiency mode for the selected processes",
         "done": {
           "one": "Turned off Efficiency mode for {count} process.",
           "other": "Turned off Efficiency mode for {count} processes."
@@ -245,21 +248,26 @@
     }
   },
   "window": {
-    "failed": "Couldn't control the window of {name}. {error}",
     "error": {
-      "accessDenied": "Access denied. Run Argus as administrator and try again.",
-      "accessDeniedPrivileged": "The window refused the operation, even with administrator rights.",
-      "windowRejected": "The window refused the operation.",
-      "notFound": "The window has closed or the process has exited.",
-      "refused": "Argus doesn't allow controlling this window."
+      "accessDenied": "Access to the window of {name} was denied. Run ArgusX as administrator and try again.",
+      "accessDeniedPrivileged": "Couldn't control the window of {name}: the window refused the operation.",
+      "notFound": "The window of {name} has closed or the process has exited.",
+      "refused": "The window of {name} can't be controlled."
+    },
+    "done": {
+      "topmost": "Toggled always-on-top for {name}'s window.",
+      "center": "Centered {name}'s window on screen."
     }
   },
-  "error": {
-    "accessDenied": "Access denied. Turn on the privileged service in Settings, or run Argus as administrator.",
-    "accessDeniedPrivileged": "Windows denied the operation, even with administrator rights. Windows or security software may protect this process.",
-    "serviceOutdated": "Access denied. The privileged service version is incompatible; update the service and try again.",
-    "refused": "Argus doesn't allow this operation on this process.",
-    "notFound": "The process has already exited.",
-    "notFoundNamed": "{name} has already exited."
+  "suspendTree": {
+    "title": "Suspend process tree of {name}?",
+    "body": "All threads of PID {pid} and its {count} child process(es) will stop running until resumed.",
+    "bodyAlone": "PID {pid} has no child processes; only this process will be suspended.",
+    "confirm": "Suspend tree",
+    "done": "Suspended process tree of {name}.",
+    "resumed": "Resumed process tree of {name}."
+  },
+  "trimMemory": {
+    "done": "Trimmed working set of {name}, reclaiming {size}."
   }
 }

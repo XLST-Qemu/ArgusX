@@ -28,7 +28,6 @@ pub(crate) fn ignores_pointer(message: u32) -> bool {
             WM_MOUSEACTIVATE
                 | WM_MOUSEMOVE
                 | windows::Win32::UI::Controls::WM_MOUSELEAVE
-                | windows::Win32::UI::Controls::WM_MOUSEHOVER
                 | WM_LBUTTONDOWN
                 | WM_LBUTTONUP
                 | WM_LBUTTONDBLCLK
@@ -41,16 +40,6 @@ pub(crate) fn ignores_pointer(message: u32) -> bool {
                 | WM_MOUSEHWHEEL
                 | WM_CONTEXTMENU
         )
-}
-
-/// The answer to a message [`ignores_pointer`] leaves out: no activation and
-/// the click dropped, nothing for the rest.
-pub(crate) fn ignored_pointer(message: u32) -> LRESULT {
-    LRESULT(if message == WM_MOUSEACTIVATE {
-        MA_NOACTIVATEANDEAT as isize
-    } else {
-        0
-    })
 }
 
 /// Opens a web address in the default browser, from a command thread. The
@@ -76,8 +65,7 @@ pub fn open_url(url: &str) -> Result<(), String> {
         nShow: SW_SHOWNORMAL.0,
         ..Default::default()
     };
-    let opened = unsafe { ShellExecuteExW(&mut info) }
-        .map_err(|e| argus_core::os_message::hresult_text(e.code().0 as u32));
+    let opened = unsafe { ShellExecuteExW(&mut info) }.map_err(|e| e.to_string());
     if com.is_ok() {
         unsafe { CoUninitialize() };
     }
@@ -85,38 +73,21 @@ pub fn open_url(url: &str) -> Result<(), String> {
 }
 
 pub fn show_main(app: &Host) {
-    show_with(app, crate::window_motion::show);
-}
-
-/// Shows the window for a Task Manager entry: at once, or with a fade in
-/// when `fade` (the `motion.taskManager` preference) asks for one.
-pub(crate) fn show_task_manager(app: &Host, fade: bool) {
-    show_with(
-        app,
-        if fade {
-            crate::window_motion::show_guarded
-        } else {
-            crate::window_motion::show_immediately
-        },
-    );
-}
-
-fn show_with(app: &Host, show: fn(HWND)) {
     if let Some(window) = app.get_window("main") {
         if let Ok(hwnd) = window.hwnd() {
             crate::window_state::prepare_show(hwnd);
-            show(hwnd);
+            crate::window_motion::show(hwnd);
         }
         let _ = window.set_focus();
     }
-    super::hotkey::retry_failed(app);
+    crate::hotkey::retry_failed(app);
 }
 
 pub fn hide_main(window: &NativeWindow) {
     if let Ok(hwnd) = window.hwnd() {
         crate::window_motion::hide(hwnd);
     }
-    super::hotkey::resume_if_suspended(window.app_handle());
+    crate::hotkey::resume_if_suspended(window.app_handle());
 }
 
 /// The hotkey: hides the window when it is the one in use, or else shows
@@ -235,19 +206,6 @@ pub(super) fn unhook_foreground() {
         }
     }
     RUNTIME.watching_active_app.store(false, Ordering::Relaxed);
-    dismiss_on_foreground(None);
-}
-
-pub(super) fn dismiss_if_matching(flyout_hwnd: isize) {
-    use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, UnhookWinEvent};
-    let mut dismiss = RUNTIME.dismiss.lock().unwrap();
-    if dismiss.is_some_and(|(_, watched, _)| watched == flyout_hwnd)
-        && let Some((hook, ..)) = dismiss.take()
-    {
-        unsafe {
-            let _ = UnhookWinEvent(HWINEVENTHOOK(hook as _));
-        }
-    }
 }
 
 unsafe extern "system" fn active_app_changed(
@@ -279,7 +237,6 @@ pub fn window_state(hwnd: HWND) -> WindowState {
 }
 
 pub fn started_hidden(shown_when_ready: bool) {
-    crate::sampler::begin_away(WindowState::Hidden);
     *RUNTIME.away.lock().unwrap() = Some((true, (!shown_when_ready).then(Instant::now)));
 }
 
@@ -289,15 +246,13 @@ pub fn resync_visibility(hwnd: HWND) {
     if before == next as u8 {
         return;
     }
-    crate::memory_report::window(next);
     if next == WindowState::Shown {
         let first_show = !RUNTIME.has_shown.swap(true, Ordering::Relaxed);
         if let Some(app) = RUNTIME.host.get() {
             let away = RUNTIME.away.lock().unwrap().take();
-            let background_interval_ms = crate::sampler::end_away();
             app.app().sampler.send(Control::Refresh);
+            app.emit(HostEvent::WindowActive(true));
             app.emit(HostEvent::Restored(RestoredInfo {
-                background_interval_ms,
                 from: if away.is_some_and(|a| a.0) {
                     "tray".into()
                 } else {
@@ -310,30 +265,17 @@ pub fn resync_visibility(hwnd: HWND) {
             }));
         }
     } else {
-        crate::sampler::begin_away(next);
         *RUNTIME.away.lock().unwrap() = Some((next == WindowState::Hidden, Some(Instant::now())));
+        if (before == WindowState::Shown as u8)
+            && let Some(app) = RUNTIME.host.get()
+        {
+            app.emit(HostEvent::WindowActive(false));
+        }
         // Coalesce and decommit freed heap segments immediately on hide/minimize;
         // the flyout window is warmed only once the pointer approaches the tray
         // icon or taskbar monitor (`warm_flyouts(true)`), avoiding a second
         // SwapChain/DirectXRenderer/Atlas sitting in background tray sessions.
         crate::memory_pressure::decommit_unused_heaps();
-    }
-}
-
-/// Asks the interface to make the tray's flyout window ahead of use: `soon`
-/// when one may be asked for in a moment (the pointer reached the icon),
-/// otherwise once it is idle. A pointer moving over the icon asks at most
-/// once a second; the interface ignores the request once the window exists.
-pub(super) fn warm_flyouts(soon: bool) {
-    if soon {
-        let mut warmed = RUNTIME.warmed.lock().unwrap();
-        if warmed.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(1)) {
-            return;
-        }
-        *warmed = Some(Instant::now());
-    }
-    if let Some(app) = RUNTIME.host.get() {
-        app.emit(HostEvent::TrayWarm { soon });
     }
 }
 
@@ -343,68 +285,15 @@ pub fn follow_visibility(window: &NativeWindow) {
     };
     let _ = RUNTIME.host.set(window.app_handle().clone());
     watch_active_app();
-    let installed = unsafe { SetWindowSubclass(hwnd, Some(procedure), 0x415247, 0) };
-    let state = window_state(hwnd);
-    if installed.as_bool() {
-        crate::memory_report::follow(hwnd, state);
+    crate::power_pause::follow(hwnd);
+    unsafe {
+        let _ = SetWindowSubclass(hwnd, Some(procedure), 0x415247, 0);
     }
+    let state = window_state(hwnd);
     RUNTIME.view.store(state as u8, Ordering::Relaxed);
     RUNTIME
         .has_shown
         .store(state == WindowState::Shown, Ordering::Relaxed);
-}
-
-/// While `watch` holds a flyout and the window it opened from, another
-/// window taking the foreground asks the interface to close the flyout
-/// (`argus-tray-dismiss`): it did not take the foreground itself, so it
-/// sees no deactivation. None stops watching.
-pub fn dismiss_on_foreground(watch: Option<(isize, isize)>) {
-    use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
-    let mut dismiss = RUNTIME.dismiss.lock().unwrap();
-    if let Some((hook, ..)) = dismiss.take() {
-        unsafe {
-            let _ = UnhookWinEvent(HWINEVENTHOOK(hook as _));
-        }
-    }
-    let Some((flyout, opener)) = watch else {
-        return;
-    };
-    let hook = unsafe {
-        SetWinEventHook(
-            EVENT_SYSTEM_FOREGROUND,
-            EVENT_SYSTEM_FOREGROUND,
-            None,
-            Some(foreground_changed),
-            0,
-            0,
-            WINEVENT_OUTOFCONTEXT,
-        )
-    };
-    if !hook.is_invalid() {
-        *dismiss = Some((hook.0 as isize, flyout, opener));
-    }
-}
-
-unsafe extern "system" fn foreground_changed(
-    _hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
-    _event: u32,
-    window: HWND,
-    _object: i32,
-    _child: i32,
-    _thread: u32,
-    _time: u32,
-) {
-    let Some((_, flyout, opener)) = *RUNTIME.dismiss.lock().unwrap() else {
-        return;
-    };
-    let root = unsafe { GetAncestor(window, GA_ROOT) };
-    let root = if root.is_invalid() { window } else { root };
-    if root.0 as isize != flyout
-        && root.0 as isize != opener
-        && let Some(app) = RUNTIME.host.get()
-    {
-        app.emit(HostEvent::TrayDismiss);
-    }
 }
 
 #[cfg(test)]

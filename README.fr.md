@@ -1,0 +1,180 @@
+<div align="center">
+
+<img src="resources/logo.svg" width="112" height="112" alt="Logo d’ArgusX">
+
+# ArgusX
+
+**Un gestionnaire de tâches rapide, moderne et riche en informations pour Windows**
+
+[简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Français** · [Русский](README.ru.md)
+
+[![Plateforme](https://img.shields.io/static/v1?label=Plateforme&message=Windows+10+%2F+11+(x64+%C2%B7+ARM64)&color=0078D4)](#system-requirements)
+[![Licence](https://img.shields.io/static/v1?label=Licence&message=AGPL-3.0-or-later&color=A42E2B&logo=gnu&logoColor=white)](LICENSE)
+
+[Fonctionnalités](#features) · [Téléchargement](#download) · [Compilation depuis les sources](#build-from-source) · [Raccourcis clavier](#keyboard-shortcuts) · [Documentation](#documentation)
+
+</div>
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-en-dark.png">
+  <img src="docs/images/screenshot-en-light.png" alt="La page Processus d’ArgusX, avec les applications triées par nom et leur consommation de ressources. Les graphiques affichent la dernière minute d’activité du processeur, de la mémoire, du disque, du réseau et du GPU.">
+</picture>
+
+<sub>© 2026 ArgusX contributors · Basé sur <a href="https://github.com/Ray-lea/Argus">Argus</a> (© 2026 Argus contributors, AGPL-3.0-or-later)</sub>
+
+<br>
+
+ArgusX interroge directement les API natives de Windows en Rust. Son interface repose sur les composants natifs de GPUI Kit, avec des graphiques qui défilent à la fréquence de rafraîchissement de l’écran. Le projet tient son nom d’Argos Panoptès, le géant aux cent yeux de la mythologie grecque.
+
+<a id="star-history"></a>
+
+<a id="features"></a>
+
+## ✨ Fonctionnalités
+
+<table>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/processes-fr-dark.svg"><img src="docs/images/features/processes-fr-light.svg" width="390" alt="La page Processus passe de l’affichage par application à l’arborescence, puis une recherche de code ne garde que Visual Studio Code et ses processus enfants"></picture><br><b>Processus</b> : affichage par application, arborescence ou liste ; rechercher, trier et terminer une arborescence entière</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/performance-fr-dark.svg"><img src="docs/images/features/performance-fr-light.svg" width="390" alt="La page Performances affiche l’utilisation, la vitesse, la température et la puissance du CPU, avec un graphique par cœur P et E"></picture><br><b>Performances</b> : charge par cœur, vitesse, température et puissance du CPU, ainsi que mémoire, disques, réseau et GPU</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/history-fr-dark.svg"><img src="docs/images/features/history-fr-light.svg" width="390" alt="Sur la page Historique, la plage 3 jours est choisie dans la liste, puis deux périodes du graphique sont sélectionnées tour à tour ; les processus les plus chargés de chacune s’affichent dessous"></picture><br><b>Historique</b> : après le choix d’une plage, un clic sur un instant du graphique affiche les processus les plus chargés à ce moment-là</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/files-fr-dark.svg"><img src="docs/images/features/files-fr-light.svg" width="390" alt="Après le dépôt d’un classeur sur la fenêtre, une boîte de dialogue indique qu’Excel et l’Explorateur Windows l’utilisent, et l’un d’eux est terminé"></picture><br><b>Fichiers utilisés</b> : déposer un fichier ou un dossier sur la fenêtre affiche les processus qui l’utilisent</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/rules-fr-dark.svg"><img src="docs/images/features/rules-fr-light.svg" width="390" alt="Un clic droit sur HandBrake règle sa priorité sur Basse, puis active le mode d’efficacité"></picture><br><b>Menu contextuel</b> : définir la priorité, activer le mode d’efficacité ou ajouter une règle appliquée à chaque démarrage</td>
+<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/ports-fr-dark.svg"><img src="docs/images/features/ports-fr-light.svg" width="390" alt="Une recherche de 8080 dans la page Connexions trouve le processus à l’écoute sur ce port et celui qui y est connecté, puis la connexion est fermée"></picture><br><b>Connexions et ports</b> : trouver les connexions et leurs processus par port, et les fermer</td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="50%" valign="top"><b>Services et applications au démarrage</b><br>Démarrer, arrêter ou supprimer les services, modifier leur type de démarrage, activer, désactiver ou supprimer les applications au démarrage</td>
+<td width="50%" valign="top"><b>Zone de notification et moniteurs</b><br>L’icône de la zone de notification affiche l’utilisation du CPU en direct, les moniteurs de bureau et de barre des tâches gardent les mesures à l’écran ; <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Esc</kbd> affiche ou masque la fenêtre</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Remplacement du Gestionnaire des tâches</b><br>Peut <a href="docs/architecture/task-manager.md">remplacer le Gestionnaire des tâches Windows</a> —documentation en chinois— et s’ouvrir avec <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd> ; lance de nouvelles tâches et redémarre l’Explorateur Windows</td>
+<td width="50%" valign="top"><b>Aspect et langues</b><br>Arrière-plan Mica, couleur d’accentuation et thème clair ou sombre selon Windows ; 9 langues d’interface</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Mises à jour intégrées</b><br>Canaux Stable et Bêta, téléchargement en arrière-plan et notes de version dans l’application</td>
+<td width="50%" valign="top"><b>Autorisations</b><br>Tous les processus sont visibles avec des droits standard ; le service privilégié et le lancement administrateur sont facultatifs</td>
+</tr>
+</table>
+
+<sub>En raison des contraintes de place et de format d’image d’un README, les démonstrations ci-dessus sont des reproductions simplifiées de l’interface d’ArgusX, avec des processus et des données d’exemple. Elles sont fournies à titre indicatif ; l’application elle-même fait foi.</sub>
+
+<a id="download"></a>
+
+## 📦 Téléchargement
+
+[GitHub Releases](https://github.com/XLST-Qemu/ArgusX/releases).
+
+| Fichier | Description |
+| --- | --- |
+| `ArgusX_<version>_x64-setup.exe` / `ArgusX_<version>_arm64-setup.exe` | **Installateur, recommandé.** Installe pour tous les utilisateurs dans `Program Files`. L’installation et les mises à jour nécessitent une autorisation d’administrateur. Prend en charge les mises à jour intégrées. |
+| `ArgusX_<version>_x64.exe` / `ArgusX_<version>_arm64.exe` | **Version portable.** Exécutable autonome qui partage les paramètres et l’historique avec la version installée. Les mises à jour automatiques ne sont pas prises en charge. |
+| `SHA256SUMS.txt` | Sommes de contrôle SHA-256 des fichiers de la version. |
+
+[Politique de signature du code](#code-signing-policy) · [Politique de confidentialité en anglais](PRIVACY.md#english)
+
+<a id="system-requirements"></a>
+
+## 💻 Configuration requise
+
+- **Système** : Windows 10 22H2, build 19045, ou version ultérieure, y compris Windows 11 ; architectures x64 et ARM64.
+- **Graphiques** : périphérique graphique et pilote compatibles avec DirectX 11.
+
+Les versions de Windows vérifiées, les différences fonctionnelles et les autorisations nécessaires sont décrites dans la [documentation de compatibilité](docs/guide/hardware-data.md#系统兼容范围), en chinois.
+
+<a id="build-from-source"></a>
+
+## 🔧 Compilation depuis les sources
+
+Prérequis :
+
+- Chaîne d’outils Rust `stable-x86_64-pc-windows-msvc` ou `stable-aarch64-pc-windows-msvc`, version 1.100.0 ou ultérieure.
+- Node.js 26.x à partir de 26.13.1, ou 24.x LTS à partir de 24.22.3, et pnpm 12.18.0.
+- Visual Studio Build Tools avec la charge de travail « Développement Desktop en C++ ».
+
+Exécuter dans PowerShell à la racine du dépôt :
+
+```powershell
+.\start.bat           # Développement : recompile et redémarre après modification de Rust ou des ressources ; conserve l’instance actuelle en cas d’échec
+.\start.bat build     # Compilation de distribution : produit target\release\argusx.exe
+```
+
+Le [guide de développement](docs/development/README.md), en chinois, détaille les vérifications du code, la création de l’installateur et le nettoyage des caches.
+
+<a id="keyboard-shortcuts"></a>
+
+## 🔑 Raccourcis clavier
+
+| Action | Touches |
+| --- | --- |
+| Changer de page | <kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>Ctrl</kbd>+<kbd>8</kbd> |
+| Page suivante / précédente | <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> |
+| Rechercher des processus | <kbd>Ctrl</kbd>+<kbd>F</kbd> |
+| Suspendre temporairement l’actualisation | Maintenir <kbd>Ctrl</kbd>, puis relâcher pour reprendre, sur les pages Processus et Performances |
+| Ouvrir les détails | <kbd>Enter</kbd> |
+| Terminer une tâche | <kbd>Alt</kbd>+<kbd>E</kbd> ou <kbd>Delete</kbd> ; <kbd>Shift</kbd>+<kbd>Delete</kbd> ignore la confirmation |
+| Afficher ou masquer la fenêtre, globalement | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Esc</kbd> |
+
+La liste complète se trouve dans **Paramètres → Raccourcis clavier → Voir les raccourcis**. Le [guide d’utilisation](docs/guide/README.md), en chinois, fournit d’autres explications.
+
+<a id="documentation"></a>
+
+## 📚 Documentation
+
+| Document | Contenu |
+| --- | --- |
+| [Prise en main](docs/start/quick-start.md) | Démarrage rapide, présentation d’ArgusX, installation et mises à jour, comparaison avec le Gestionnaire des tâches Windows |
+| [Guide d’utilisation](docs/guide/README.md) | Interface et opérations, zone de notification et raccourcis, paramètres, sources et limites des données matérielles |
+| [Guide de développement](docs/development/README.md) | Environnement et commandes, compilation et caches, références et mesures de performances |
+| [Architecture](docs/architecture/README.md) | Couches du système, flux de données, technologies et responsabilités des modules |
+| [Conception](docs/design/README.md) | Principes de conception, animations des graphiques, apparence et matériaux des fenêtres |
+| [Problèmes connus](docs/known-issues.md) | Limites de la version actuelle |
+| [Journal des modifications](changelog/fr-FR.md) | Détail des changements de chaque version |
+
+## 🤝 Contribuer
+
+Les signalements de problèmes et les pull requests sont les bienvenus. Consulter d’abord le [guide de contribution](.github/CONTRIBUTING.md), en chinois. Les vulnérabilités doivent être signalées en privé selon la [politique de sécurité](.github/SECURITY.md), également en chinois.
+
+<a id="roadmap"></a>
+
+## 🧭 Feuille de route
+
+La [feuille de route](docs/roadmap.md), en chinois, présente les étapes terminées et le programme complet. Les travaux en cours ou prévus comprennent :
+
+- [ ] **Davantage de capteurs matériels** : élargir la prise en charge du matériel grand public à l’aide du pilote officiel PawnIO ; voir le [matériel pris en charge](docs/guide/hardware-data.md), en chinois.
+- [ ] **Raccourcis étendus** : distinguer les modificateurs gauches et droits et accepter les combinaisons composées uniquement de modificateurs ou de deux touches ordinaires.
+
+## 🙏 Remerciements
+
+ArgusX s’appuie sur les projets open source suivants :
+
+| Projet | Utilisation |
+| --- | --- |
+| [Argus](https://github.com/Ray-lea/Argus) | Upstream Windows Task Manager (`AGPL-3.0-or-later`, © 2026 Argus contributors) |
+| [GPUI Kit](https://gpui-kit.com/) | Composants natifs de bureau, fenêtres, tableaux et graphiques |
+| [windows-rs](https://github.com/microsoft/windows-rs) | Liaisons Rust vers les API natives de Windows |
+| [Biome](https://biomejs.dev/), [NSIS](https://nsis.sourceforge.io/) | Vérifications de développement et création des paquets Windows |
+| [serde](https://serde.rs/), [reqwest](https://github.com/seanmonstar/reqwest) et d’autres crates Rust | Sérialisation, requêtes réseau et fonctions de base |
+| [PawnIO](https://pawnio.eu/), [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | Pilote signé et modules de collecte des capteurs facultatifs du noyau |
+| [ZenStates-Core](https://github.com/irusanov/ZenStates-Core), [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), [GNR-SMU](https://github.com/Kyworn/gnr-smu) | Références des registres CPU, notamment les tables AMD SMU |
+| [Intel IGCL](https://github.com/intel/drivers.gpu.control-library), [AMD ADL](https://github.com/GPUOpen-LibrariesAndSDKs/display-library) | Interfaces de télémétrie GPU |
+
+La liste complète des composants tiers et de leurs licences figure dans [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+
+<a id="license"></a>
+
+## 📄 Licence
+
+ArgusX est un logiciel libre distribué sous la [GNU Affero General Public License](LICENSE), version 3 ou, au choix, toute version ultérieure (`AGPL-3.0-or-later`).
+
+<div align="center">
+<br>
+<sub>ArgusX · Gestionnaire de tâches pour Windows · © 2026 Argus contributors</sub>
+</div>

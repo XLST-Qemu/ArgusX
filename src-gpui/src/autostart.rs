@@ -6,11 +6,12 @@
 
 use std::path::{Path, PathBuf};
 
-use argus_core::{os_message, tr};
-use windows::Win32::Foundation::WIN32_ERROR;
+use argus_core::tr;
+use windows::Win32::Foundation::{ERROR_SUCCESS, WIN32_ERROR};
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_SET_VALUE, REG_BINARY, REG_SZ, RRF_RT_REG_SZ,
-    RegCloseKey, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW, RegSetValueExW,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, REG_BINARY, REG_SZ,
+    REG_VALUE_TYPE, RRF_RT_REG_SZ, RegCloseKey, RegGetValueW, RegOpenKeyExW, RegQueryValueExW,
+    RegSetKeyValueW, RegSetValueExW,
 };
 use windows::core::{PCWSTR, w};
 
@@ -139,7 +140,8 @@ pub fn enable_installed(product: &str) -> Result<(), String> {
     enable_path(product, &exe)
 }
 pub fn enable_path(product: &str, exe: &Path) -> Result<(), String> {
-    write(HKEY_CURRENT_USER, RUN, product, &command(exe, ARGS)).map_err(os_text)?;
+    write(HKEY_CURRENT_USER, RUN, product, &command(exe, ARGS))
+        .map_err(|e| windows::core::Error::from(e.to_hresult()).message())?;
     approve(product);
     Ok(())
 }
@@ -154,7 +156,7 @@ pub fn enable_admin(app: &crate::native_runtime::Host, path: &Path) -> Result<()
         &app.package_info().name,
         &command(path, args.trim()),
     )
-    .map_err(os_text)?;
+    .map_err(|e| windows::core::Error::from(e.to_hresult()).message())?;
     approve(&app.package_info().name);
     Ok(())
 }
@@ -184,12 +186,50 @@ pub fn follow_admin(app: &crate::native_runtime::Host, previous_source: Option<&
 }
 
 pub fn enabled(product: &str) -> bool {
-    read(HKEY_CURRENT_USER, RUN, product).is_some()
+    enabled_in(HKEY_CURRENT_USER, RUN, APPROVED, product)
+}
+
+fn enabled_in(root: HKEY, run_key: PCWSTR, approved_key: PCWSTR, product: &str) -> bool {
+    let Some(raw) = read(root, run_key, product) else {
+        return false;
+    };
+    let expanded = argus_core::startup::expand(raw.trim());
+    let Some(exe) = argus_core::startup::exe_from_command(&expanded) else {
+        return false;
+    };
+    if !Path::new(&exe).is_file() {
+        return false;
+    }
+    let mut key = HKEY::default();
+    if unsafe { RegOpenKeyExW(root, approved_key, None, KEY_READ, &mut key) } == ERROR_SUCCESS {
+        let name = wide(product);
+        let mut data = [0u8; 12];
+        let mut len = data.len() as u32;
+        let mut kind = REG_VALUE_TYPE::default();
+        let r = unsafe {
+            RegQueryValueExW(
+                key,
+                PCWSTR(name.as_ptr()),
+                None,
+                Some(&mut kind),
+                Some(data.as_mut_ptr()),
+                Some(&mut len),
+            )
+        };
+        unsafe {
+            let _ = RegCloseKey(key);
+        }
+        if r == ERROR_SUCCESS && len > 0 && data[0] & 1 != 0 {
+            return false;
+        }
+    }
+    true
 }
 
 pub fn enable_current(product: &str) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| os_message::io_error(&e))?;
-    write(HKEY_CURRENT_USER, RUN, product, &command(&exe, ARGS)).map_err(os_text)?;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    write(HKEY_CURRENT_USER, RUN, product, &command(&exe, ARGS))
+        .map_err(|e| std::io::Error::from_raw_os_error(e.0 as i32).to_string())?;
     approve(product);
     Ok(())
 }
@@ -201,14 +241,8 @@ pub fn disable(product: &str) -> Result<(), String> {
     if result.is_ok() || result.0 == 2 {
         Ok(())
     } else {
-        Err(os_text(result))
+        Err(std::io::Error::from_raw_os_error(result.0 as i32).to_string())
     }
-}
-
-/// A failed registry call as the interface shows it: Windows's words in the
-/// interface language where it has them, and the code.
-fn os_text(code: WIN32_ERROR) -> String {
-    os_message::io_error(&std::io::Error::from_raw_os_error(code.0 as i32))
 }
 
 #[cfg(test)]
@@ -219,9 +253,9 @@ mod tests {
     #[test]
     fn interface_copies_are_told_by_name() {
         for copy in [
-            r"C:\Program Files\Argus Privileged\argus-taskmgr-ui.exe",
-            r"C:\Program Files\Argus Privileged\argus-taskmgr-ui.old-2.exe",
-            r"C:\Program Files\Argus Privileged\argus-taskmgr-ui-d0a67540-30bd-4012-a790-1e6626c98fd5.exe",
+            r"C:\Program Files\ArgusX Privileged\argusx-taskmgr-ui.exe",
+            r"C:\Program Files\ArgusX Privileged\argusx-taskmgr-ui.old-2.exe",
+            r"C:\Program Files\ArgusX Privileged\argusx-taskmgr-ui-d0a67540-30bd-4012-a790-1e6626c98fd5.exe",
         ] {
             assert!(is_interface_copy(Path::new(copy)), "{copy}");
             assert!(
@@ -230,41 +264,41 @@ mod tests {
             );
         }
         assert!(!is_interface_copy(Path::new(
-            r"C:\Program Files\Argus\argus.exe"
+            r"C:\Program Files\ArgusX\argusx.exe"
         )));
         assert!(!is_interface_copy(Path::new(
-            r"C:\Program Files\Argus Privileged\argus-taskmgr-ui-x.exe"
+            r"C:\Program Files\ArgusX Privileged\argusx-taskmgr-ui-x.exe"
         )));
         assert!(!is_interface_copy(Path::new(
-            r"C:\Program Files\Argus Privileged\argus-taskmgr-launcher.exe"
+            r"C:\Program Files\ArgusX Privileged\argusx-taskmgr-launcher.exe"
         )));
     }
 
     #[test]
     fn the_installed_path_comes_from_the_uninstall_entry() {
-        let installed = Some(PathBuf::from(r"C:\Program Files\Argus\argus.exe"));
+        let installed = Some(PathBuf::from(r"C:\Program Files\ArgusX\argusx.exe"));
         // The installer writes the folder quoted.
         assert_eq!(
-            install_path(r#""C:\Program Files\Argus""#, "argus.exe"),
+            install_path(r#""C:\Program Files\ArgusX""#, "argusx.exe"),
             installed
         );
         assert_eq!(
-            install_path(r#" "C:\Program Files\Argus\" "#, "argus.exe"),
+            install_path(r#" "C:\Program Files\ArgusX\" "#, "argusx.exe"),
             installed
         );
         assert_eq!(
-            install_path(r"C:\Program Files\Argus", "argus.exe"),
+            install_path(r"C:\Program Files\ArgusX", "argusx.exe"),
             installed
         );
         for (location, binary) in [
-            ("", "argus.exe"),
-            (r#""""#, "argus.exe"),
-            (r"C:\Program Files\Argus", ""),
-            (r"C:\Program Files\Argus", r"..\other.exe"),
-            (r"C:\Program Files\Argus", "bin/argus.exe"),
+            ("", "argusx.exe"),
+            (r#""""#, "argusx.exe"),
+            (r"C:\Program Files\ArgusX", ""),
+            (r"C:\Program Files\ArgusX", r"..\other.exe"),
+            (r"C:\Program Files\ArgusX", "bin/argusx.exe"),
             (
-                r"C:\Program Files\Argus Privileged",
-                "argus-taskmgr-ui-d0a67540-30bd-4012-a790-1e6626c98fd5.exe",
+                r"C:\Program Files\ArgusX Privileged",
+                "argusx-taskmgr-ui-d0a67540-30bd-4012-a790-1e6626c98fd5.exe",
             ),
         ] {
             assert_eq!(install_path(location, binary), None, "{location} {binary}");
@@ -282,46 +316,127 @@ mod tests {
                 }
             }
         }
-        let scratch = Scratch(wide(&format!(r"Software\ArgusTest-{}", std::process::id())));
+        let scratch = Scratch(wide(&format!(
+            r"Software\ArgusXTest-{}",
+            std::process::id()
+        )));
         let key = PCWSTR(scratch.0.as_ptr());
         let long = "x".repeat(300);
         for value in [
-            r#""C:\Program Files\Argus\argus.exe" --hidden"#,
+            r#""C:\Program Files\ArgusX\argusx.exe" --hidden"#,
             "",
             long.as_str(),
         ] {
-            write(HKEY_CURRENT_USER, key, "Argus", value).unwrap();
+            write(HKEY_CURRENT_USER, key, "ArgusX", value).unwrap();
             assert_eq!(
-                read(HKEY_CURRENT_USER, key, "Argus").as_deref(),
+                read(HKEY_CURRENT_USER, key, "ArgusX").as_deref(),
                 Some(value)
             );
         }
         assert_eq!(read(HKEY_CURRENT_USER, key, "Missing"), None);
         drop(scratch);
-        let key = wide(&format!(r"Software\ArgusTest-{}", std::process::id()));
-        assert_eq!(read(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), "Argus"), None);
+        let key = wide(&format!(r"Software\ArgusXTest-{}", std::process::id()));
+        assert_eq!(
+            read(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), "ArgusX"),
+            None
+        );
     }
 
     #[test]
     fn run_commands_split_into_program_and_arguments() {
         assert_eq!(
-            split(r#""C:\Program Files\Argus\argus.exe" --hidden"#),
-            Some((r"C:\Program Files\Argus\argus.exe", "--hidden"))
+            split(r#""C:\Program Files\ArgusX\argusx.exe" --hidden"#),
+            Some((r"C:\Program Files\ArgusX\argusx.exe", "--hidden"))
         );
         assert_eq!(
-            split(r#""C:\Argus\argus.exe""#),
-            Some((r"C:\Argus\argus.exe", ""))
+            split(r#""C:\ArgusX\argusx.exe""#),
+            Some((r"C:\ArgusX\argusx.exe", ""))
         );
-        assert_eq!(split(r"C:\Program Files\Argus\argus.exe --hidden"), None);
+        assert_eq!(split(r"C:\Program Files\ArgusX\argusx.exe --hidden"), None);
         assert_eq!(split(r#""C:\unterminated --hidden"#), None);
         assert_eq!(split("rundll32"), None);
         assert_eq!(
-            command(Path::new(r"C:\Program Files\Argus\argus.exe"), "--hidden"),
-            r#""C:\Program Files\Argus\argus.exe" --hidden"#
+            command(Path::new(r"C:\Program Files\ArgusX\argusx.exe"), "--hidden"),
+            r#""C:\Program Files\ArgusX\argusx.exe" --hidden"#
         );
         assert_eq!(
-            command(Path::new(r"C:\Argus\argus.exe"), ""),
-            r#""C:\Argus\argus.exe""#
+            command(Path::new(r"C:\ArgusX\argusx.exe"), ""),
+            r#""C:\ArgusX\argusx.exe""#
         );
+    }
+
+    #[test]
+    fn autostart_checks_both_startup_approved_and_target_existence() {
+        struct Scratch(Vec<u16>);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                unsafe {
+                    let _ = RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(self.0.as_ptr()));
+                }
+            }
+        }
+        let base = format!(r"Software\ArgusXAutostartTest-{}", std::process::id());
+        let _scratch = Scratch(wide(&base));
+        let run_w = wide(&format!(r"{base}\Run"));
+        let app_w = wide(&format!(r"{base}\Approved"));
+        let run_key = PCWSTR(run_w.as_ptr());
+        let app_key = PCWSTR(app_w.as_ptr());
+
+        let current = std::env::current_exe().unwrap();
+        write(
+            HKEY_CURRENT_USER,
+            run_key,
+            "ArgusX",
+            &command(&current, ARGS),
+        )
+        .unwrap();
+        assert!(enabled_in(HKEY_CURRENT_USER, run_key, app_key, "ArgusX"));
+
+        // Odd first byte in StartupApproved means disabled.
+        let mut key = HKEY::default();
+        unsafe {
+            windows::Win32::System::Registry::RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                app_key,
+                None,
+                PCWSTR::null(),
+                windows::Win32::System::Registry::REG_OPTION_NON_VOLATILE,
+                KEY_SET_VALUE,
+                None,
+                &mut key,
+                None,
+            )
+            .ok()
+            .unwrap();
+            let name = wide("ArgusX");
+            let mut disabled = [0u8; 12];
+            disabled[0] = 3;
+            RegSetValueExW(
+                key,
+                PCWSTR(name.as_ptr()),
+                None,
+                REG_BINARY,
+                Some(&disabled),
+            )
+            .ok()
+            .unwrap();
+            let _ = RegCloseKey(key);
+        }
+        assert!(!enabled_in(HKEY_CURRENT_USER, run_key, app_key, "ArgusX"));
+
+        // Re-approving with missing executable still reports false.
+        write(
+            HKEY_CURRENT_USER,
+            run_key,
+            "MissingApp",
+            r#""C:\NonExistentFolder\missing-argusx.exe" --hidden"#,
+        )
+        .unwrap();
+        assert!(!enabled_in(
+            HKEY_CURRENT_USER,
+            run_key,
+            app_key,
+            "MissingApp"
+        ));
     }
 }

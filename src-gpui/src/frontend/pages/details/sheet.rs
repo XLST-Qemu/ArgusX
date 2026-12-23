@@ -2,7 +2,6 @@
 //! "Copy details" (Ctrl+Shift+C) puts on the clipboard as text. Both read
 //! the same list, so the copy never leaves out a fact the pane shows.
 use super::*;
-use argus_core::details::{Architecture, ProcessDetails};
 
 /// How the pane shows a fact's text.
 pub(super) enum Look {
@@ -11,8 +10,6 @@ pub(super) enum Look {
     Selectable(&'static str),
     /// Quiet text, such as a reading Argus cannot take.
     Faint,
-    /// Text in the alerts' amber.
-    Alert,
     /// Text with a hint, by its element's id.
     Hinted(String, String),
     /// A link that selects the process row with this key.
@@ -120,13 +117,7 @@ pub(super) fn sheet_text(head: &[String], sections: &[(String, Vec<String>)]) ->
 }
 
 impl Desktop {
-    /// The row's facts, with the details asked for it when they have come.
-    pub(super) fn details_sheet(
-        &self,
-        key: &str,
-        picked: &Picked<'_>,
-        info: Option<&ProcessDetails>,
-    ) -> Sheet {
+    pub(super) fn details_sheet(&self, picked: &Picked<'_>, info: Option<&Value>) -> Sheet {
         let Some(process) = picked.process else {
             return Sheet {
                 process: Vec::new(),
@@ -138,7 +129,6 @@ impl Desktop {
             };
         };
         let mut resources = self.details_resource_facts(&picked.members, picked.group);
-        let mut seen_paths: HashSet<&str> = HashSet::new();
         let mut paths: Vec<String> = Vec::new();
         for path in picked
             .members
@@ -146,7 +136,7 @@ impl Desktop {
             .filter_map(|m| m.path.as_deref())
             .filter(|path| !path.is_empty())
         {
-            if seen_paths.insert(path) {
+            if !paths.iter().any(|known| known == path) {
                 paths.push(path.to_owned());
             }
         }
@@ -170,18 +160,18 @@ impl Desktop {
         // details query adds what it could not, and the product name.
         let command_line = (!picked.group)
             .then(|| {
-                info.and_then(|info| info.command_line.as_deref())
+                info.and_then(|info| info["commandLine"].as_str())
                     .or(process.facts.command_line.as_deref())
             })
             .flatten()
             .filter(|command| !command.is_empty())
             .map(str::to_owned);
-        let version = info.map(|info| &info.version);
+        let version = info.map(|info| &info["version"]);
         let product = version
-            .and_then(|v| v.product_name.as_deref())
+            .and_then(|v| v["productName"].as_str())
             .filter(|s| !s.is_empty());
         let file_version = version
-            .and_then(|v| v.file_version.as_deref())
+            .and_then(|v| v["fileVersion"].as_str())
             .or(process.version.as_deref())
             .filter(|s| !s.is_empty());
         let mut version = Vec::new();
@@ -199,9 +189,6 @@ impl Desktop {
                 file_version.to_owned(),
             ));
         }
-        if !picked.group {
-            version.extend(self.signature_fact(key, process));
-        }
         Sheet {
             process: process_facts,
             resources,
@@ -212,45 +199,15 @@ impl Desktop {
         }
     }
 
-    /// The signature of the process's program: as the samples tell it, else
-    /// as it was checked for the pane. None for a process without a file.
-    fn signature_fact(&self, key: &str, process: &argus_core::ProcessRow) -> Option<Fact> {
-        process.path.as_ref()?;
-        let name = column("signature");
-        let known = process
-            .signature
-            .as_deref()
-            .or_else(|| self.held.signatures.get(key));
-        let Some(signature) = known else {
-            let text = if self.awaits(&Answer::Signature(key.to_owned())) {
-                "details.signature.checking"
-            } else {
-                "format.missing"
-            };
-            return Some(Fact::new(name, label(text), Look::Faint));
-        };
-        let Some(told) = argus_view_logic::signatures::describe(signature) else {
-            return Some(Fact::plain(name, label("format.missing")));
-        };
-        let look = match told.hint {
-            _ if signature.state.invalid() => Look::Alert,
-            Some(hint) => Look::Hinted("details-signature".into(), hint),
-            None => Look::Plain,
-        };
-        Some(Fact::new(name, told.text, look).quiet(told.note))
-    }
-
     fn details_process_fact_list(
         &self,
         process: &argus_core::ProcessRow,
-        info: Option<&ProcessDetails>,
+        info: Option<&Value>,
     ) -> Vec<Fact> {
         let missing = || label("format.missing");
         let parent = self.snapshot.as_ref().and_then(|s| {
             s.processes.iter().find(|candidate| {
-                candidate.pid != process.pid
-                    && candidate.pid == process.ppid
-                    && model::parent_predates(candidate, process)
+                candidate.pid == process.ppid && model::parent_predates(candidate, process)
             })
         });
         let parent = match parent {
@@ -269,19 +226,17 @@ impl Desktop {
                 Look::Faint,
             ),
         };
-        let integrity = info
-            .and_then(|info| info.integrity)
-            .map(|level| label(&format!("details.integrityLevel.{}", level.as_str())))
-            .unwrap_or_else(missing);
+        let localized = |field: &str, namespace: &str| {
+            info.and_then(|info| info[field].as_str())
+                .map(|value| label(&format!("{namespace}.{value}")))
+                .unwrap_or_else(missing)
+        };
         // The snapshot reads the architecture itself; the details query
         // stands in until it has.
         let architecture = process
             .facts
             .architecture
-            .or_else(|| {
-                info.and_then(|info| info.architecture)
-                    .map(Architecture::as_str)
-            })
+            .or_else(|| info.and_then(|info| info["architecture"].as_str()))
             .map(|value| label(&format!("details.arch.{value}")))
             .unwrap_or_else(missing);
         let priority = tables::base_priority(process).unwrap_or_else(missing);
@@ -329,10 +284,15 @@ impl Desktop {
             Fact::selectable(
                 "details-user",
                 label("details.user"),
-                info.and_then(|info| info.user.clone())
+                info.and_then(|info| info["user"].as_str())
+                    .map(str::to_owned)
                     .unwrap_or_else(missing),
             ),
-            Fact::selectable("details-integrity", label("details.integrity"), integrity),
+            Fact::selectable(
+                "details-integrity",
+                label("details.integrity"),
+                localized("integrity", "details.integrityLevel"),
+            ),
             Fact::selectable(
                 "details-architecture",
                 label("details.architecture"),
@@ -745,22 +705,12 @@ impl Desktop {
     /// The row's details as text, as the pane lists them ("Copy details").
     pub(in crate::frontend) fn details_text(&self, key: &str) -> Option<String> {
         let picked = self.details_pick(key)?;
-        self.picked_text(key, picked)
-    }
-
-    /// The details of a row the list shows, as `details_text` gives them
-    /// for its key: rows picked together are copied without looking each
-    /// one up in the list again.
-    pub(in crate::frontend) fn row_details_text(&self, row: &Row) -> Option<String> {
-        let picked = self.details_pick_row(row)?;
-        self.picked_text(&row.key, picked)
-    }
-
-    /// The details of the row `key`, resolved as `picked`, as text.
-    fn picked_text(&self, key: &str, picked: Picked<'_>) -> Option<String> {
         let process = picked.process?;
-        let info = self.held.details.get(key);
-        let sheet = self.details_sheet(key, &picked, info);
+        let info = self
+            .data
+            .get(&format!("details:{key}"))
+            .filter(|info| info.is_object());
+        let sheet = self.details_sheet(&picked, info);
         let missing = label("format.missing");
         let lines = |facts: &[Fact]| {
             facts
@@ -782,14 +732,6 @@ impl Desktop {
                 name,
                 tr!("details.group.count", count = picked.members.len()),
             ])
-        } else if let Some(role) = process
-            .subprocess
-            .as_deref()
-            .filter(|s| s.work_units.is_empty())
-            .and_then(|s| s.role)
-            .and_then(model::subprocess_role_text)
-        {
-            joined([name, role])
         } else {
             name
         };
@@ -816,18 +758,6 @@ impl Desktop {
                 .map(|service| joined([service.display_name.clone(), service.name.clone()]))
                 .collect(),
         ));
-        if !picked.group
-            && let Some(units) = process
-                .subprocess
-                .as_deref()
-                .map(|s| s.work_units.as_slice())
-                .filter(|u| !u.is_empty())
-        {
-            sections.push((
-                heading(tr!("details.tasks", count = units.len())),
-                units.iter().map(|u| u.title.as_ref().to_owned()).collect(),
-            ));
-        }
         if picked.group {
             let mut members = picked.members.clone();
             members.sort_by_key(|m| m.pid);
@@ -837,7 +767,6 @@ impl Desktop {
                     .iter()
                     .map(|member| {
                         joined([
-                            model::subprocess_label(member).unwrap_or_default(),
                             format!("{} {}", label("processes.column.pid.label"), member.pid),
                             columns::ProcessColumn::Cpu
                                 .process_metric(member)

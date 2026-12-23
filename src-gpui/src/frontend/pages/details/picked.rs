@@ -59,6 +59,7 @@ impl Desktop {
                     .child(tr!("details.group.count", count = members.len())),
             ),
             controls.into_any_element(),
+            cx,
         );
         // What they use together, as an app group's pane leads with; there
         // is no history of the selection to draw under the figures.
@@ -86,7 +87,7 @@ impl Desktop {
                 )
                 .child(
                     div()
-                        .font_family(theme::display_font())
+                        .font_family(theme::display_font(cx))
                         .text_size(theme::font(18.))
                         .font_features(tabular())
                         .child(value),
@@ -108,8 +109,7 @@ impl Desktop {
                     .map(theme::memory)
                     .unwrap_or_else(|| label("format.missing")),
             ));
-        // Only what the rows add up to is shown, nothing asked for a row's key.
-        let sheet = self.details_sheet("", &picked, None);
+        let sheet = self.details_sheet(&picked, None);
         let names = self.fact_name_width(
             sheet
                 .resources
@@ -139,30 +139,30 @@ impl Desktop {
     /// The picked rows, busiest first: each one's icon, name and what it
     /// uses; a click selects that row alone.
     fn details_picked_rows(&self, rows: &[&Row], cx: &Context<Self>) -> AnyElement {
-        const MAX_SHOWN: usize = 50;
         let p = self.nav.palette;
         let sum = |row: &Row, col: columns::ProcessColumn| row.metric(col);
-        let cmp = |a: &&Row, b: &&Row| {
+        let mut sorted = rows.to_vec();
+        sorted.sort_by(|a, b| {
             let cpu = |row: &Row| sum(row, columns::ProcessColumn::Cpu).unwrap_or(0.);
             let memory = |row: &Row| sum(row, columns::ProcessColumn::Mem).unwrap_or(0.);
             cpu(b)
                 .total_cmp(&cpu(a))
                 .then_with(|| memory(b).total_cmp(&memory(a)))
-                .then_with(|| a.key.cmp(&b.key))
-        };
-        let total = rows.len();
-        let mut sorted = rows.to_vec();
-        if sorted.len() > MAX_SHOWN {
-            sorted.select_nth_unstable_by(MAX_SHOWN, cmp);
-            sorted.truncate(MAX_SHOWN);
-        }
-        sorted.sort_by(cmp);
+        });
         let tip = label("processes.selection.only");
         let mut list = div().flex().flex_col().gap(px(2.)).font_features(tabular());
         for row in sorted {
             let key = row.key.clone();
-            let tip = tip.clone();
             let primary = row.primary_process();
+            let sub = primary.and_then(subprocess_label);
+            let title = match &sub {
+                Some(sub) => format!("{} · {sub}", row.title),
+                None => row.title.clone(),
+            };
+            let tip = match &sub {
+                Some(sub) => format!("{sub} · {tip}"),
+                None => tip.clone(),
+            };
             let glyph = primary
                 .and_then(|proc| {
                     proc.web_view
@@ -195,10 +195,10 @@ impl Desktop {
                     .rounded(px(4.))
                     .line_height(relative(1.4))
                     .hover(move |style| style.bg(p.hover))
-                    .accessibility_label(format!("{} · {tip}", row.title))
+                    .accessibility_label(format!("{title} · {tip}"))
                     .tooltip(move |window, cx| widgets::tooltip(tip.clone(), window, cx))
                     .child(div().size(px(ROW_ICON)).flex_shrink_0().child(glyph))
-                    .child(div().flex_1().min_w_0().truncate().child(row.title.clone()))
+                    .child(div().flex_1().min_w_0().truncate().child(title))
                     .child(
                         div()
                             .w(px(56.))
@@ -229,20 +229,6 @@ impl Desktop {
                         this.act(FrontendAction::Select(key.clone()), window, cx)
                     }))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
-            );
-        }
-        if total > MAX_SHOWN {
-            list = list.child(
-                div()
-                    .px(px(8.))
-                    .py(px(4.))
-                    .text_size(theme::font(12.))
-                    .text_color(p.faint)
-                    .child(theme::counted(
-                        "history.table.rest",
-                        (total - MAX_SHOWN) as u64,
-                        &[],
-                    )),
             );
         }
         list.into_any_element()

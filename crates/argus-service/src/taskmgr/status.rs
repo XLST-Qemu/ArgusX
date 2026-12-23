@@ -14,7 +14,7 @@ use super::state::{Journal, Observation, Phase, Result, Store, Value};
 use super::{LAUNCHER, RECOVER, machine, replacement, valid_image};
 use crate::security;
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Status {
     pub state: TaskmgrState,
@@ -23,6 +23,8 @@ pub struct Status {
     pub recovery_path: String,
     #[serde(deserialize_with = "deserialize_taskmgr_detail")]
     pub detail: TaskmgrDetail,
+    /// The entry is ArgusX's, but the launcher or interface copy it names is missing.
+    pub files_missing: bool,
     /// What a conflict consists of, in fixed words for the log.
     #[serde(skip)]
     found: Option<String>,
@@ -329,6 +331,7 @@ pub fn status() -> Result<Status> {
         can_restore: false,
         recovery_path: machine.dir.join(RECOVER).to_string_lossy().into_owned(),
         detail: TaskmgrDetail::Native,
+        files_missing: false,
         found: None,
         leftovers: false,
         older: None,
@@ -347,11 +350,13 @@ pub fn status() -> Result<Status> {
             if live.debugger.as_ref() == Some(&ours) {
                 status.state = TaskmgrState::RecoveryNeeded;
                 status.can_restore = true;
-                status.detail = if matches!(error, 2 | 3) {
-                    TaskmgrDetail::RecordMissing
+                if matches!(error, 2 | 3) {
+                    status.files_missing = true;
+                    status.detail = TaskmgrDetail::FilesMissing;
+                    status.found = Some("replacement files missing".into());
                 } else {
-                    TaskmgrDetail::UnsafeRecovery
-                };
+                    status.detail = TaskmgrDetail::UnsafeRecovery;
+                }
             } else if live.debugger.is_some() || live.filtered {
                 status.conflict(ConflictKind::Conflict, &ours);
             } else {
@@ -359,7 +364,7 @@ pub fn status() -> Result<Status> {
                     TaskmgrDetail::Service {
                         issue: crate::util::issue(error, Some(&machine.dir)),
                     }
-                } else if crate::registration::is_registered() {
+                } else if crate::install::is_registered() {
                     // Registered, its folder gone: not a service to install.
                     TaskmgrDetail::ServiceDamaged
                 } else {
@@ -372,7 +377,7 @@ pub fn status() -> Result<Status> {
     status.leftovers = machine.dir.join(probe::RECORD).exists();
     let installed = machine.dir.join("owner.sid").exists();
     let authorized = if installed {
-        match crate::owner::owner(&machine.dir) {
+        match crate::install::owner(&machine.dir) {
             Ok(owner) => {
                 owner
                     == security::current_sid()
@@ -404,6 +409,17 @@ pub fn status() -> Result<Status> {
             status.state,
             TaskmgrState::Enabled | TaskmgrState::RecoveryNeeded
         ) {
+            let launcher_ok = machine.dir.join(LAUNCHER).is_file();
+            let image_ok =
+                valid_image(&journal.image) && machine.dir.join(&journal.image).is_file();
+            if !launcher_ok || !image_ok {
+                status.state = TaskmgrState::RecoveryNeeded;
+                status.can_restore = true;
+                status.files_missing = true;
+                status.detail = TaskmgrDetail::FilesMissing;
+                status.found = Some("replacement files missing".into());
+                return Ok(status);
+            }
             status.detail = if status.state == TaskmgrState::Enabled {
                 status.older = older_interface(&machine.dir, &journal.image);
                 match &status.older {
@@ -427,7 +443,13 @@ pub fn status() -> Result<Status> {
     } else if live.debugger.as_ref() == Some(&ours) {
         status.state = TaskmgrState::RecoveryNeeded;
         status.can_restore = true;
-        status.detail = TaskmgrDetail::RecordMissing;
+        if !machine.dir.join(LAUNCHER).is_file() {
+            status.files_missing = true;
+            status.detail = TaskmgrDetail::FilesMissing;
+            status.found = Some("replacement files missing".into());
+        } else {
+            status.detail = TaskmgrDetail::RecordMissing;
+        }
         return Ok(status);
     }
     if live.debugger.is_some() || live.filtered {
@@ -437,7 +459,7 @@ pub fn status() -> Result<Status> {
         // and damaged, which the service's own state says. The folder may
         // also be there for administrator startup or the sensor driver's
         // setup alone, holding nothing of a replacement.
-        status.detail = if crate::registration::is_registered() {
+        status.detail = if crate::install::is_registered() {
             TaskmgrDetail::ServiceDamaged
         } else if journal.is_some() || machine.dir.join(LAUNCHER).exists() {
             TaskmgrDetail::ServiceRemoved
@@ -529,8 +551,9 @@ pub(super) fn make_status(
         state,
         can_enable: false,
         can_restore: false,
-        recovery_path: r"C:\Program Files\Argus Privileged".into(),
+        recovery_path: r"C:\Program Files\ArgusX Privileged".into(),
         detail,
+        files_missing: false,
         found,
         leftovers,
         older,

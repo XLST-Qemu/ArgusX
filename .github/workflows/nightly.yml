@@ -5,7 +5,7 @@
 # collector tests, and the interface checks with real windows. Hosted runners
 # are thrown away after each job. Pushes stay unchecked (see check.yml); when
 # main has not changed since the last successful nightly, only the security
-# audits, the external link check, and issue triage run. What each job covers:
+# audits and the external link check run. What each job covers:
 # docs/development/release.md#nightly.
 name: Nightly
 
@@ -70,12 +70,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 12.30.1
+          version: 12.18.0
       - name: npm security audit
         run: pnpm audit --audit-level low
       - name: Rust security audit
@@ -97,7 +97,7 @@ jobs:
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
           # Settings and exclusions: lychee.toml.
-          args: --config lychee.toml 'docs/**/*.md' 'README*.md' 'readme/README*.md' PRIVACY.md '.github/**/*.md' 'changelog/*.md'
+          args: --config lychee.toml 'docs/**/*.md' 'README*.md' PRIVACY.md '.github/**/*.md' 'changelog/*.md'
           output: target/nightly/links/report.md
           # Sent with requests to GitHub, which rate-limits anonymous ones.
           token: ${{ github.token }}
@@ -108,31 +108,6 @@ jobs:
           path: target/nightly/links
           if-no-files-found: ignore
           retention-days: 7
-
-  # Issue timeouts, old-thread locking, and Monday's digest
-  # advance on wall-clock time, so they run every night even without new commits.
-  triage:
-    name: Issue triage
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: write
-      discussions: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            scripts/issue-triage.mjs
-            scripts/lib/issue-triage.mjs
-            scripts/lib/console-language.mjs
-          sparse-checkout-cone-mode: false
-      - name: Triage issues and pull requests
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/issue-triage.mjs nightly
 
   package:
     needs: changes
@@ -157,7 +132,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
       - name: Tonight's installer and the latest release's
@@ -197,7 +172,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
       - name: Install tonight's build
@@ -245,7 +220,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
       - name: Install Rust
@@ -308,7 +283,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
       # The step files use windows up to 1400x900; the runner's screen is 1024x768.
@@ -336,13 +311,6 @@ jobs:
           cargo build --locked --release -p argus-window-probe --features capture
       - name: Smoke check
         run: node scripts/ui-smoke.mjs nightly-smoke --dev
-      # Each wheel step compares the frame copied from the last one with a
-      # complete paint. The software rasterizer may draw a glyph moved by whole
-      # pixels up to 2 levels apart from one drawn there: the check allows that
-      # with --software-rendering.
-      - name: Scroll copy
-        if: always()
-        run: node scripts/ui-smoke.mjs nightly-scroll-copy --dev --scroll-copy --software-rendering
       # Windows.Graphics.Capture refuses windows on hosted runners: the probe
       # takes stills with PrintWindow instead, and nothing can record frames.
       # The software rasterizer draws scrolled tables up to 2 levels apart from
@@ -362,7 +330,7 @@ jobs:
 
   summary:
     name: Summary
-    needs: [changes, check, audit, links, triage, package, upgrade, privileged, live, arm64, ui]
+    needs: [changes, check, audit, links, package, upgrade, privileged, live, arm64, ui]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

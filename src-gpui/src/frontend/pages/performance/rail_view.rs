@@ -2,12 +2,11 @@
 use super::super::super::*;
 use super::disk::disk_title;
 use super::{battery_state, duration, gb, gb_symbol, ghz, missing, npu_percent, rail};
-use crate::frontend::layout::{PERFORMANCE_DEVICE_PICKER, Side};
 use charts::{Line, RateScale, Scale};
 use gpui_kit::base::ElementExt;
 use gpui_kit::component::ActiveTheme;
 
-/// Device rail row geometry.
+/// Device list geometry (the interface's `.dev` rows).
 pub(super) const ROW_HEIGHT: f32 = 58.;
 pub(super) const ROW_PADDING_LEFT: f32 = 12.;
 pub(super) const ROW_PADDING: f32 = 8.;
@@ -19,30 +18,15 @@ pub(super) const SIDE_MIN: f32 = 200.;
 pub(super) const SIDE_MAX: f32 = 440.;
 /// Space between the device list and the detail card.
 pub(super) const PAGE_GAP: f32 = 12.;
-/// The narrowest chart beside the device list: below it the list folds
-/// away and the toolbar switches devices instead.
-const MIN_DEVICE_GRAPH_WIDTH: f32 = 128.;
-/// The detail card's border, both sides.
-const CARD_BORDER_WIDTH: f32 = 2.;
-/// The detail card's padding, both sides.
-const CARD_HORIZONTAL_PADDING: f32 = 40.;
 /// A detail card at most this tall (its content box) draws the chart
 /// captions inside the frames: `@container perf (max-height: 640px)`.
 const SHORT_CARD: f32 = 640.;
 
 /// The selection marker follows the actual wrapped names, including when
-/// the rail is resized or the user changes the base font size. `lines` is
-/// how many lines of small text go under the name: its readings, and a
-/// GPU's or adapter's model above them.
-pub(super) fn row_height(
-    title: &str,
-    lines: usize,
-    width: Pixels,
-    window: &Window,
-    cx: &App,
-) -> Pixels {
+/// the rail is resized or the user changes the base font size.
+pub(super) fn row_height(title: &str, width: Pixels, window: &Window, cx: &App) -> Pixels {
     type StyleSig = (u32, u32, u32, SharedString);
-    type HeightCache = (Option<StyleSig>, HashMap<u32, HashMap<String, Pixels>>);
+    type HeightCache = (Option<StyleSig>, HashMap<(String, u32), Pixels>);
     thread_local! {
         static HEIGHTS: RefCell<HeightCache> = RefCell::new((None, HashMap::new()));
     }
@@ -54,12 +38,6 @@ pub(super) fn row_height(
         cx.theme().font_family.clone(),
     );
     let width_bits = f32::from(width).to_bits();
-    let line_height = |size: Pixels| {
-        window.pixel_snap(theme::line_height().to_pixels(size.into(), window.rem_size()))
-    };
-    let below = line_height(theme::font(12.)) * lines as f32;
-    // The cache holds the name's height; the lines under it come after.
-    let row = |height: Pixels| px(ROW_HEIGHT).max(height + below + px(2. * ROW_PADDING + 2.));
     if let Some(cached) = HEIGHTS.with(|cache| {
         let mut cache = cache.borrow_mut();
         if cache.0.as_ref() != Some(&sig) {
@@ -68,11 +46,15 @@ pub(super) fn row_height(
         }
         cache
             .1
-            .get(&width_bits)
-            .and_then(|by_title| by_title.get(title).copied())
+            .iter()
+            .find(|((name, w), _)| *w == width_bits && name == title)
+            .map(|(_, &height)| height)
     }) {
-        return row(cached);
+        return cached;
     }
+    let line_height = |size: Pixels| {
+        window.pixel_snap(theme::line_height().to_pixels(size.into(), window.rem_size()))
+    };
     let title_line = line_height(size);
     let run = theme::text_run(title, theme::LABEL_WEIGHT, cx);
     let height = window
@@ -81,20 +63,16 @@ pub(super) fn row_height(
         .map_or(title_line, |lines| {
             lines.iter().map(|line| line.size(title_line).height).sum()
         });
-    let result = height;
+    let result =
+        px(ROW_HEIGHT).max(height + line_height(theme::font(12.)) + px(2. * ROW_PADDING + 2.));
     HEIGHTS.with(|cache| {
         let mut cache = cache.borrow_mut();
-        let total: usize = cache.1.values().map(HashMap::len).sum();
-        if total >= 256 {
+        if cache.1.len() >= 64 {
             cache.1.clear();
         }
-        cache
-            .1
-            .entry(width_bits)
-            .or_default()
-            .insert(title.to_owned(), result);
+        cache.1.insert((title.to_owned(), width_bits), result);
     });
-    row(result)
+    result
 }
 
 #[derive(Clone)]
@@ -109,18 +87,6 @@ pub(in crate::frontend::pages::performance) struct Device {
     pub(in crate::frontend::pages::performance) stable: String,
     /// A disk's number and first drive letter, which the list can order disks by.
     pub(in crate::frontend::pages::performance) disk: Option<(u64, Option<String>)>,
-}
-
-impl Device {
-    /// What the device is, shown under its title in the list: the processor,
-    /// the memory's capacity and type, a disk's, adapter's, GPU's, NPU's or
-    /// battery's model (issues #374, #480: the title alone tells neither two
-    /// GPUs nor two adapters apart). None where it has none, or where it is
-    /// the title itself.
-    pub(in crate::frontend::pages::performance) fn model_line(&self) -> Option<&str> {
-        let model = self.model.trim();
-        (!model.is_empty() && model != self.title.trim()).then_some(model)
-    }
 }
 
 pub(in crate::frontend::pages::performance) fn available_devices(
@@ -150,7 +116,7 @@ pub(in crate::frontend::pages::performance) fn available_devices(
         Device {
             id: "memory".into(),
             title: label("common.resource.memory"),
-            model: super::memory::memory_model(snapshot),
+            model: theme::memory(snapshot.system.mem_total as f64),
             color: p.memory,
             kind: "memory",
             index: 0,
@@ -317,55 +283,6 @@ impl Desktop {
         self.prefs.set(rail::HIDDEN, keys);
     }
 
-    /// The stable keys of the devices listed without their names.
-    pub(super) fn nameless_devices(&self) -> HashSet<String> {
-        self.prefs
-            .get::<Vec<String>>(rail::NAMELESS, Vec::new())
-            .into_iter()
-            .collect()
-    }
-
-    fn save_nameless_devices(&mut self, nameless: &HashSet<String>) {
-        let mut keys = nameless.iter().cloned().collect::<Vec<_>>();
-        keys.sort();
-        self.prefs.set(rail::NAMELESS, keys);
-    }
-
-    /// The name line `device`'s row shows under its title, unless turned off.
-    pub(super) fn shown_model<'a>(
-        device: &'a Device,
-        nameless: &HashSet<String>,
-    ) -> Option<&'a str> {
-        device
-            .model_line()
-            .filter(|_| !nameless.contains(&device.stable))
-    }
-
-    /// Shows a device's name in the list or leaves it out (`rail::HIDE_NAME`).
-    pub(in crate::frontend) fn set_device_name_hidden(&mut self, change: &Value) {
-        let Some(key) = change["key"].as_str() else {
-            return;
-        };
-        let mut nameless = self.nameless_devices();
-        let changed = if boolean(change, "hidden") {
-            nameless.insert(key.to_owned())
-        } else {
-            nameless.remove(key)
-        };
-        if changed {
-            self.save_nameless_devices(&nameless);
-        }
-        // A check in the open menu: its entries follow what came of it.
-        if let Some(menu) = change.get("menu") {
-            let items = if boolean(menu, "picker") {
-                self.device_picker_items()
-            } else {
-                self.device_menu_items(menu["target"].as_str(), false)
-            };
-            self.update_popup(items);
-        }
-    }
-
     /// How the disks are ordered among themselves.
     pub(super) fn disk_order(&self) -> rail::DiskOrder {
         rail::DiskOrder::parse(&self.prefs.get::<String>(rail::DISK_ORDER, String::new()))
@@ -384,33 +301,6 @@ impl Desktop {
             .into_iter()
             .filter_map(|index| slots.get_mut(index)?.take())
             .collect()
-    }
-
-    /// Whether the device `id` is on this machine now, listed or hidden.
-    pub(in crate::frontend) fn device_exists(&self, id: &str) -> bool {
-        available_devices(self.snapshot.as_deref(), self.nav.palette)
-            .iter()
-            .any(|device| device.id.as_str() == id)
-    }
-
-    /// Rebuilds the open device picker when a sample adds or removes a
-    /// device, so that it never offers one that is gone.
-    pub(in crate::frontend) fn refresh_device_picker_after_snapshot(
-        &mut self,
-        previous: Option<&argus_core::Snapshot>,
-    ) {
-        if !self.device_picker_is_open() {
-            return;
-        }
-        let device_ids = |snapshot| {
-            available_devices(snapshot, self.nav.palette)
-                .into_iter()
-                .map(|device| device.id)
-        };
-        if device_ids(previous).ne(device_ids(self.snapshot.as_deref())) {
-            let items = self.device_picker_items();
-            self.update_popup(items);
-        }
     }
 
     /// Orders the disks by `order` (`rail::DISK_ORDER`). Ordering them by
@@ -450,9 +340,8 @@ impl Desktop {
         animate: bool,
         cx: &mut Context<Self>,
     ) {
-        let cancels = cx.cancelled_drags();
         let released = rail.update(cx, |rail, _| {
-            rail.release(px(ROW_GAP), animate, Instant::now(), cancels)
+            rail.release(px(ROW_GAP), animate, Instant::now())
         });
         if let Some(drag) = released
             && drag.order != drag.initial
@@ -492,7 +381,7 @@ impl Desktop {
 
     /// Hides a device from the list or shows it again (`rail::HIDE`). A
     /// hidden row's selection goes to the row after it.
-    pub(in crate::frontend) fn set_device_hidden(&mut self, change: &Value) {
+    pub(in crate::frontend) fn set_device_hidden(&mut self, change: &Value, window: &Window) {
         let Some(key) = change["key"].as_str() else {
             return;
         };
@@ -516,23 +405,16 @@ impl Desktop {
             self.save_hidden_devices(&next);
         }
         // A check in the open menu: its entries follow what came of it.
-        if let Some(menu) = change.get("menu") {
-            let items = if boolean(menu, "picker") {
-                self.device_picker_items()
-            } else {
-                self.device_menu_items(menu["target"].as_str(), false)
-            };
+        if let Some(target) = change.get("menu") {
+            let items = self.device_menu_items(target.as_str(), window);
             self.update_popup(items);
         }
     }
 
-    /// Shows every device again, each with its name (`rail::RESTORE`).
+    /// Shows every device again (`rail::RESTORE`).
     pub(in crate::frontend) fn restore_devices(&mut self) {
         if !self.hidden_devices().is_empty() {
             self.save_hidden_devices(&HashSet::new());
-        }
-        if !self.nameless_devices().is_empty() {
-            self.save_nameless_devices(&HashSet::new());
         }
     }
 
@@ -574,14 +456,14 @@ impl Desktop {
     }
 
     /// The device list's menu, opened on `target`'s row or on the list itself.
-    fn device_menu_items(&self, target: Option<&str>, picker: bool) -> Vec<MenuItem> {
+    fn device_menu_items(&self, target: Option<&str>, window: &Window) -> Vec<MenuItem> {
         let devices = self.listed_devices();
         let shown = self.shown_devices(&devices);
         let visible = shown.iter().filter(|shown| **shown).count();
         let change = |device: &Device, hide: bool, staying: bool| {
             let mut change = json!({"key": device.stable, "hidden": hide});
             if staying {
-                change["menu"] = json!({"target": target, "picker": picker});
+                change["menu"] = json!(target);
             }
             FrontendAction::SetDeviceHidden(change)
         };
@@ -612,57 +494,19 @@ impl Desktop {
                     .stay()
             })
             .collect::<Vec<_>>();
-        // Every device, to check in and out. A list too long for the window
-        // (a machine with dozens of adapters) scrolls.
-        items.push(
-            MenuItem::new(
-                label("performance.devices.shown"),
-                FrontendAction::CloseOverlay,
-            )
-            .icon("EyeIcon")
-            .detail(format!("{visible}/{}", devices.len()))
-            .submenu(children)
-            .scrollable(),
-        );
-        // Every device with a name, to show it under the title or leave it
-        // out; all shown until turned off.
-        let nameless = self.nameless_devices();
-        let named = devices
-            .iter()
-            .filter(|device| device.model_line().is_some())
-            .collect::<Vec<_>>();
-        let names = named
-            .iter()
-            .map(|device| {
-                let on = !nameless.contains(&device.stable);
-                let change = json!({
-                    "key": device.stable,
-                    "hidden": on,
-                    "menu": {"target": target, "picker": picker},
-                });
+        // Every device, to check in and out. Left out in a window too short
+        // for a list this long (a machine with dozens of adapters).
+        if menus::fits(children.len(), window.viewport_size().height) {
+            items.push(
                 MenuItem::new(
-                    device.title.clone(),
-                    FrontendAction::SetDeviceNameHidden(change),
+                    label("performance.devices.shown"),
+                    FrontendAction::CloseOverlay,
                 )
-                .checked(on)
-                .stay()
-            })
-            .collect::<Vec<_>>();
-        let names_on = named
-            .iter()
-            .filter(|device| !nameless.contains(&device.stable))
-            .count();
-        items.push(
-            MenuItem::new(
-                label("performance.devices.names"),
-                FrontendAction::CloseOverlay,
-            )
-            .icon("ChipIcon")
-            .detail(format!("{names_on}/{}", named.len()))
-            .disabled(named.is_empty())
-            .submenu(names)
-            .scrollable(),
-        );
+                .icon("EyeIcon")
+                .detail(format!("{visible}/{}", devices.len()))
+                .submenu(children),
+            );
+        }
         // How the disks are ordered: by number, by drive letter, or as
         // dragged. A drag that breaks the chosen order checks the last.
         let disks = devices
@@ -696,7 +540,7 @@ impl Desktop {
                 FrontendAction::RestoreDevices,
             )
             .icon("ResetIcon")
-            .disabled(self.hidden_devices().is_empty() && nameless.is_empty()),
+            .disabled(self.hidden_devices().is_empty()),
         );
         items.push(
             MenuItem::new(
@@ -721,106 +565,8 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let items = self.device_menu_items(target.as_deref(), false);
+        let items = self.device_menu_items(target.as_deref(), window);
         self.open_popup(items, window, cx);
-    }
-
-    /// The compact toolbar's device menu: the shown devices to switch to,
-    /// then the device list's own menu.
-    fn device_picker_items(&self) -> Vec<MenuItem> {
-        let devices = self.listed_devices();
-        let shown = self.shown_devices(&devices);
-        let mut items: Vec<_> = devices
-            .iter()
-            .zip(&shown)
-            .filter(|(_, is_shown)| **is_shown)
-            .map(|(device, _)| {
-                MenuItem::new(
-                    device.title.clone(),
-                    FrontendAction::Device(device.id.clone()),
-                )
-                .checked(device.id == self.perf.device)
-            })
-            .collect();
-        items.push(MenuItem::separator());
-        items.extend(self.device_menu_items(None, true));
-        items
-    }
-
-    fn device_picker_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let items = self.device_picker_items();
-        self.open_anchored(items, PERFORMANCE_DEVICE_PICKER, Side::Under, window, cx);
-    }
-
-    /// The "⋯" button that opens the device menu.
-    fn device_picker(&self, cx: &mut Context<Self>) -> AnyElement {
-        let palette = self.nav.palette;
-        let title = label("performance.devices.switch");
-        Button::new(PERFORMANCE_DEVICE_PICKER)
-            .relative()
-            .w(px(32.))
-            .h(px(32.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .border_1()
-            .border_color(palette.stroke)
-            .rounded(px(4.))
-            .bg(palette.control_face)
-            .text_color(palette.muted)
-            .hover(move |style| style.bg(palette.control_hover).text_color(palette.ink))
-            .accessibility_label(title.clone())
-            .tooltip(move |window, cx| widgets::tooltip(title.clone(), window, cx))
-            .child(icon("MoreIcon", palette.muted).size(px(14.)))
-            .child(crate::frontend::layout::anchor_probe(
-                PERFORMANCE_DEVICE_PICKER,
-                self.nav.anchors.clone(),
-            ))
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.device_picker_menu(window, cx);
-            }))
-            .into_any_element()
-    }
-
-    /// The page bar's controls while the device list is folded away: CPU and
-    /// Memory as buttons, the other devices in the menu.
-    pub(in crate::frontend) fn compact_device_controls(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let devices = self.listed_devices();
-        let shown = self.shown_devices(&devices);
-        let mut controls = div().flex().items_center().gap_1().flex_shrink_0();
-        for (device, is_shown) in devices.iter().zip(&shown) {
-            if !is_shown || !matches!(device.kind, "cpu" | "memory") {
-                continue;
-            }
-            let title = device.title.clone();
-            let control = self
-                .tool_button(
-                    SharedString::from(format!("device-{}", device.id)),
-                    String::new(),
-                    Some(if device.kind == "cpu" {
-                        "CpuIcon"
-                    } else {
-                        "MemoryIcon"
-                    }),
-                    FrontendAction::Device(device.id.clone()),
-                    device.id == self.perf.device,
-                    cx,
-                )
-                .accessibility_label(title.clone())
-                .tooltip(move |window, cx| widgets::tooltip(title.clone(), window, cx));
-            controls = controls.child(control);
-        }
-        let other_devices_shown = devices
-            .iter()
-            .zip(&shown)
-            .any(|(device, is_shown)| *is_shown && !matches!(device.kind, "cpu" | "memory"));
-        if other_devices_shown || !self.hidden_devices().is_empty() {
-            controls = controls.child(self.device_picker(cx));
-        }
-        controls.into_any_element()
     }
 
     /// The device list's width: at most half the page, so the detail never gets squeezed.
@@ -834,21 +580,14 @@ impl Desktop {
     }
 
     fn page_width(&self, window: &Window) -> f32 {
-        let navigation = if self.navigation_at_top(window) {
+        let navigation = if self.nav.nav_top {
             0.
+        } else if self.nav.nav_expanded {
+            self.nav.nav_width + 8.
         } else {
-            self.visible_side_nav_width(window) + if self.nav.nav_expanded { 8. } else { 0. }
+            48.
         };
         f32::from(window.viewport_size().width) - navigation - 2. * PAGE_GAP
-    }
-
-    /// Whether the device list folds away: beside it, the detail card would
-    /// leave its charts less than `MIN_DEVICE_GRAPH_WIDTH`.
-    pub(in crate::frontend) fn compact_device_layout(&self, window: &Window) -> bool {
-        let page = self.page_width(window);
-        let side = self.side_width(page);
-        let chrome = CARD_BORDER_WIDTH + CARD_HORIZONTAL_PADDING + scrollbar::SIZE;
-        page - side - PAGE_GAP - chrome < MIN_DEVICE_GRAPH_WIDTH
     }
 
     /// The detail card's content height (the interface's `100cqh`), once laid
@@ -864,13 +603,7 @@ impl Desktop {
     /// The detail card's content width: the page less the list, gap, border, padding and scrollbar.
     pub(super) fn detail_width(&self, window: &Window) -> f32 {
         let page = self.page_width(window);
-        let chrome = CARD_BORDER_WIDTH + CARD_HORIZONTAL_PADDING + scrollbar::SIZE;
-        let side = if self.compact_device_layout(window) {
-            0.
-        } else {
-            self.side_width(page) + PAGE_GAP
-        };
-        (page - side - chrome).max(0.)
+        (page - self.side_width(page) - PAGE_GAP - 2. - 40. - 10.).max(160.)
     }
 
     fn device_sub(&self, device: &Device) -> String {
@@ -1024,19 +757,8 @@ impl Desktop {
         if rail.read(cx).drag.is_some() && !cx.has_active_drag() {
             self.finish_device_drag(&rail, animate, cx);
         }
-        let device_list = window
-            .use_keyed_state("devices-scroll", cx, |_, _| ScrollHandle::new())
-            .read(cx)
-            .clone();
-        // A wheel scrolls the list under a dragged row without moving the
-        // pointer: the row keeps to the pointer and the order follows.
-        if rail.read(cx).drag.is_some() {
-            let scroll = f32::from(device_list.offset().y);
-            rail.update(cx, |rail, _| rail.scrolled(scroll, px(ROW_GAP)));
-        }
         // While a row is dragged, the rows are in the order it arranges.
         let mut devices = self.listed_devices();
-        self.forget_gone_previews(devices.iter().map(|device| device.id.as_str()));
         let dragged = rail.read(cx).drag.clone();
         if let Some(drag) = &dragged {
             devices.sort_by_key(|device| {
@@ -1047,13 +769,11 @@ impl Desktop {
             });
         }
         let shown = self.shown_devices(&devices);
-        let nameless = self.nameless_devices();
         let selected_index = selected_device(&devices, &shown, &self.perf.device);
         let selected = devices.get(selected_index).cloned();
         self.open_disk_details(selected.as_ref(), window, cx);
         let p = self.nav.palette;
         let page = self.page_width(window);
-        let compact = self.compact_device_layout(window);
         let side_width = self.side_width(page);
         let title_width = px(side_width
             - scrollbar::SIZE
@@ -1078,13 +798,7 @@ impl Desktop {
             .zip(&presence)
             .map(|(device, presence)| {
                 if *presence > 0. {
-                    row_height(
-                        &device.title,
-                        1 + usize::from(Self::shown_model(device, &nameless).is_some()),
-                        title_width,
-                        window,
-                        cx,
-                    )
+                    row_height(&device.title, title_width, window, cx)
                 } else {
                     px(0.)
                 }
@@ -1148,7 +862,12 @@ impl Desktop {
         if rail.read(cx).moving(now) {
             window.request_animation_frame();
         }
-        // Reserve `scrollbar::SIZE` on the right whether or not the bar shows.
+        let device_list = window
+            .use_keyed_state("devices-scroll", cx, |_, _| ScrollHandle::new())
+            .read(cx)
+            .clone();
+        // The rows leave the scrollbar's width free, whether or not it shows
+        // (`.dev` is `100cqw - var(--scrollbar-size)` wide).
         let mut list = div()
             .id("devices")
             .track_scroll(&device_list)
@@ -1204,8 +923,7 @@ impl Desktop {
             );
         let mut raised = None;
         let raised_rect = lifted.map(|(index, top)| (top, top + f32::from(heights[index])));
-        let rail_devices: &[Device] = if compact { &[] } else { &devices };
-        for (index, device) in rail_devices.iter().enumerate() {
+        for (index, device) in devices.iter().enumerate() {
             let present = presence[index];
             if present <= 0. {
                 continue;
@@ -1243,7 +961,7 @@ impl Desktop {
                 });
                 let (lines, scale) = self.device_lines(device);
                 self.chart_view(
-                    &charts::device_preview(&device.id),
+                    &format!("device-preview-{}", device.id),
                     &lines,
                     Some(scale),
                     px(38.),
@@ -1262,19 +980,12 @@ impl Desktop {
                         .font_weight(theme::LABEL_WEIGHT)
                         .child(device.title.clone()),
                 )
-                .children(Self::shown_model(device, &nameless).map(|model| {
-                    div()
-                        .text_size(theme::font(12.))
-                        .text_color(p.muted)
-                        .truncate()
-                        .child(model.to_owned())
-                }))
                 .child(
                     div()
                         .text_size(theme::font(12.))
                         .text_color(p.muted)
                         .truncate()
-                        // Collapse runs of whitespace in the device subtitle.
+                        // `.dev-sub` collapsed runs of spaces, as HTML does.
                         .child(
                             self.device_sub(device)
                                 .split_whitespace()
@@ -1349,12 +1060,9 @@ impl Desktop {
                     let id = device.id.clone();
                     let top = f32::from(drawn_top(index));
                     let desktop = cx.entity().downgrade();
-                    let device_list = device_list.clone();
                     move |_, _, window, cx| {
                         let pointer = f32::from(window.mouse_position().y);
-                        let scroll = f32::from(device_list.offset().y);
-                        let cancels = cx.cancelled_drags();
-                        rail.update(cx, |rail, _| rail.take(&id, top, pointer, scroll, cancels));
+                        rail.update(cx, |rail, _| rail.take(&id, top, pointer));
                         let _ = desktop.update(cx, |_, cx| cx.notify());
                         cx.new(|_| DeviceGhost)
                     }
@@ -1528,28 +1236,6 @@ impl Desktop {
             );
         let chrome = self.perf.card_chrome.clone();
         let owner = cx.entity().downgrade();
-        let device_card = div()
-            .id("device-content")
-            .track_scroll(&self.perf.device_scroll)
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .border_1()
-            .border_color(p.stroke)
-            .rounded(px(8.))
-            .bg(p.layer)
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            // Always reserve the scrollbar gutter so content width stays stable.
-            .pr(px(scrollbar::SIZE))
-            .child(content)
-            // Keep the scrollbar track clear of the card's 8 px rounded corners.
-            .child(
-                scrollbar::scrollbar("device-scrollbar", &self.perf.device_scroll, p.dark)
-                    .border(1.)
-                    .track_margin(8.),
-            );
         div()
             .size_full()
             .min_h_0()
@@ -1580,15 +1266,35 @@ impl Desktop {
                     });
                 }
             })
-            .when(!compact, |body| {
-                body.child(list.child(scrollbar::scrollbar(
-                    "devices-scrollbar",
-                    &device_list,
-                    p.dark,
-                )))
-                .child(splitter)
-            })
-            .child(device_card)
+            .child(list.child(scrollbar::scrollbar(
+                "devices-scrollbar",
+                &device_list,
+                p.dark,
+            )))
+            .child(splitter)
+            .child(
+                div()
+                    .id("device-content")
+                    .track_scroll(&self.perf.device_scroll)
+                    .flex_1()
+                    .min_w_0()
+                    .border_1()
+                    .border_color(p.stroke)
+                    .rounded(px(8.))
+                    .bg(p.layer)
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    // The gutter is kept (`scrollbar-gutter: stable`).
+                    .pr(px(scrollbar::SIZE))
+                    .child(content)
+                    // Clear of the card's rounded corners (`.perf-scroll` track margin).
+                    .child(
+                        scrollbar::scrollbar("device-scrollbar", &self.perf.device_scroll, p.dark)
+                            .border(1.)
+                            .track_margin(8.),
+                    ),
+            )
             .into_any_element()
     }
 }

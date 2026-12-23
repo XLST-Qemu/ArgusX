@@ -1,7 +1,8 @@
 //! A `div` without interactivity: a style, children and nothing else.
 //!
-//! A `Div` keeps its interaction state in the element arena and visits it
-//! for hitboxes, element state, focus, hover and the inspector. Nothing here
+//! A `Div` carries all that an element may listen for (`Interactivity`): a
+//! large value that each builder call moves, and that every phase visits for
+//! hitboxes, element state, focus, hover and the inspector even where nothing
 //! listens. Table rows build dozens of such boxes on every frame that touches
 //! them (the name cell's padding, icon box, name, image name and marks).
 //! `Plain` lays out, prepaints and paints as a `div` of the same style does
@@ -150,56 +151,8 @@ pub(super) trait PlainStyled: Sized {
         self
     }
 
-    fn pb(mut self, padding: impl Into<DefiniteLength>) -> Self {
-        self.plain_style().padding.bottom = Some(padding.into());
-        self
-    }
-
     fn ml(mut self, margin: impl Into<Length>) -> Self {
         self.plain_style().margin.left = Some(margin.into());
-        self
-    }
-
-    fn flex_none(mut self) -> Self {
-        let style = self.plain_style();
-        style.flex_grow = Some(0.);
-        style.flex_shrink = Some(0.);
-        style.flex_basis = Some(Length::Auto);
-        self
-    }
-
-    fn items_baseline(mut self) -> Self {
-        self.plain_style().align_items = Some(AlignItems::Baseline);
-        self
-    }
-
-    fn justify_between(mut self) -> Self {
-        self.plain_style().justify_content = Some(JustifyContent::SpaceBetween);
-        self
-    }
-
-    fn text_center(mut self) -> Self {
-        self.text_style().text_align = Some(TextAlign::Center);
-        self
-    }
-
-    /// Out of the flow, its top left corner at `left` and `top` in its
-    /// parent's padding box.
-    fn absolute_at(mut self, left: impl Into<Length>, top: impl Into<Length>) -> Self {
-        let style = self.plain_style();
-        style.position = Some(Position::Absolute);
-        style.inset.left = Some(left.into());
-        style.inset.top = Some(top.into());
-        self
-    }
-
-    /// Out of the flow, along the top of its parent's padding box.
-    fn absolute_top(mut self) -> Self {
-        let style = self.plain_style();
-        style.position = Some(Position::Absolute);
-        style.inset.top = Some(px(0.).into());
-        style.inset.left = Some(px(0.).into());
-        style.inset.right = Some(px(0.).into());
         self
     }
 
@@ -308,6 +261,14 @@ impl ParentElement for Plain {
     }
 }
 
+impl IntoElement for Plain {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
 impl Element for Plain {
     type RequestLayoutState = Style;
     type PrepaintState = ();
@@ -363,8 +324,7 @@ impl Element for Plain {
         cx: &mut App,
     ) {
         window.with_text_style(style.text_style().cloned(), |window| {
-            let mask = style.overflow_mask(bounds, window.rem_size());
-            window.with_overflow_mask(mask, style.overflow, |window| {
+            window.with_content_mask(style.overflow_mask(bounds, window.rem_size()), |window| {
                 if let Some(prepainted) = self.prepainted.take() {
                     let padding_box = snap_box_insets(
                         bounds,
@@ -376,9 +336,9 @@ impl Element for Plain {
                 if style.display == Display::None {
                     return;
                 }
-                // As `div` does: text that is not painted is neither reported
-                // to assistive technology nor audited.
-                window.with_hidden_text(style.visibility == Visibility::Hidden, |window| {
+                // As `div` does: text that is not painted is not reported to
+                // assistive technology.
+                window.with_a11y_text_hidden(style.visibility == Visibility::Hidden, |window| {
                     for child in &mut self.children {
                         child.prepaint(window, cx);
                     }
@@ -451,6 +411,14 @@ impl PlainStyled for PlainText {
     }
 }
 
+impl IntoElement for PlainText {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
 pub(super) struct PlainTextLayout {
     style: Style,
     text_layout: TextLayout,
@@ -500,14 +468,12 @@ impl Element for PlainText {
     ) {
         let style = &layout.style;
         if style.display != Display::None {
-            layout.text_layout.prepaint_measured(bounds, window);
+            layout.text_layout.prepaint_measured(bounds);
         }
-        // A text element reports its text to assistive technology and to a
-        // text audit as it prepaints (`Window::report_a11y_text`,
-        // `TextLayout::audit`), unless it is not painted.
+        // A text element reports its text to assistive technology as it
+        // prepaints (`Window::report_a11y_text`), unless it is not painted.
         if style.visibility != Visibility::Hidden && style.display != Display::None {
             window.report_a11y_text(&self.text, bounds);
-            layout.text_layout.audit(&self.text, window);
         }
         if let Some(prepainted) = self.prepainted.take() {
             window.with_text_style(style.text_style().cloned(), |window| {

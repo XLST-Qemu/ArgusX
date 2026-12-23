@@ -26,46 +26,9 @@ impl Desktop {
     pub(in crate::frontend) fn hover_holds_order(&self) -> bool {
         self.prefs.get(HOLD_ORDER, true)
     }
-    /// The pointer has left the list: the process list sorts again, unless a
-    /// menu or dialog still holds it.
-    pub(in crate::frontend) fn pointer_left_table(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.table_chrome.pointer_in_table = false;
-        self.release_details(cx);
-        self.table_chrome.tips.dismiss(window, cx);
-        if self.nav.page == Page::Processes && !self.holds_order() {
-            self.rebuild_rows(false, cx);
-        }
-    }
     pub(in crate::frontend) fn rebuild_rows(&mut self, hold: bool, cx: &mut Context<Self>) {
         self.rebuild_rows_prepared(hold, None, cx);
     }
-    /// Sampling, monitors, rules and timelines keep running while hidden.
-    /// A held order or multi-selection must still follow every change of
-    /// membership, even a process disappearing for just one sample.
-    /// The details pane takes the PIDs for extra counters from these rows.
-    pub(in crate::frontend) fn defer_process_rows(&self, window: &Window) -> bool {
-        self.options.fixture.is_none()
-            && self.snapshot.is_some()
-            && self.hidden_since.is_some()
-            && !window.is_visible()
-            && !self.holds_order()
-            && !self.picking()
-            && (self.process_focus().is_none() || !self.details_shown())
-            && self.process.pending_window_pick.is_none()
-    }
-
-    pub(in crate::frontend) fn resume_process_rows(&mut self, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.process.rows_deferred) && self.nav.page == Page::Processes {
-            self.refresh_width_rows(Some(WIDTH_ROWS_EVERY), cx);
-            self.rebuild_rows(self.holds_order(), cx);
-            cx.notify();
-        }
-    }
-
     pub(in crate::frontend) fn rebuild_rows_prepared(
         &mut self,
         hold: bool,
@@ -73,25 +36,29 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         let started = Instant::now();
-        self.process.rows_deferred = false;
         let mut rows = if let Some(rows) = prepared {
             rows
-        } else if self.nav.page == Page::Processes {
+        } else if self.nav.page == "processes" {
             if let Some(snapshot) = self.snapshot.as_ref() {
                 let users = self.user_groups();
+                let mode = if self.process.view == "map" {
+                    "apps"
+                } else {
+                    self.process.view.as_str()
+                };
                 model::process_rows(
                     snapshot,
                     model::ProcessOptions {
-                        mode: self.process.view,
+                        mode,
                         query: &self.process.query,
-                        sort: self.process.sorts.processes.0,
-                        descending: self.process.sorts.processes.1,
+                        sort: columns::ProcessColumn::from_key(&self.process.sort)
+                            .unwrap_or(columns::ProcessColumn::Name),
+                        descending: self.process.descending,
                         expanded: &self.process.expanded,
                         tree_expanded: &self.process.tree_expanded,
                         sections: &self.process.sections,
                         hosted: &self.hosted_services(),
-                        visibility: self.visibility_rules(Page::Processes).as_ref(),
-                        featured: self.featured_filter().as_ref(),
+                        visibility: self.visibility_rules("processes").as_ref(),
                         users: users.as_ref(),
                         user_folds: &self.process.user_folds,
                         open: false,
@@ -101,10 +68,10 @@ impl Desktop {
                 Vec::new()
             }
         } else {
-            let page = self.nav.page;
-            let spec = self.list_spec(page);
-            match page {
-                Page::Network => {
+            let page = self.nav.page.clone();
+            let spec = self.list_spec(&page, first_column(&page));
+            match page.as_str() {
+                "network" => {
                     let (source, owners) = self.connection_source();
                     lists::list_rows(
                         &spec,
@@ -114,7 +81,7 @@ impl Desktop {
                         &owners,
                     )
                 }
-                Page::Services => lists::list_rows(
+                "services" => lists::list_rows(
                     &spec,
                     lists::ListSource::Services(
                         self.net_lists
@@ -125,7 +92,7 @@ impl Desktop {
                     ),
                     &HashMap::new(),
                 ),
-                Page::Startup => lists::list_rows(
+                "startup" => lists::list_rows(
                     &spec,
                     lists::ListSource::Startup(
                         self.net_lists
@@ -140,22 +107,49 @@ impl Desktop {
             }
         };
         // The other lists come with their marks, pinned rows first.
-        if self.nav.page == Page::Processes {
+        if self.nav.page == "processes" {
+            if self.process.featured_only && !self.process.featured.is_empty() {
+                let featured = &self.process.featured;
+                rows.retain(|row| {
+                    row.section.is_none() && row.members().any(|p| featured.features(p))
+                });
+            }
             self.mark_rows(&mut rows);
             // A search, a fold or another order leaves the measured list as
             // it is; another view or grouping builds it again.
             self.refresh_width_rows(None, cx);
         }
-        if hold && self.nav.page == Page::Processes {
+        if hold && self.nav.page == "processes" {
+            let order: HashMap<_, _> = self
+                .process
+                .rows
+                .iter()
+                .enumerate()
+                .map(|(i, r)| (&r.key, i))
+                .collect();
+            // Rows keep their places; a new row follows the row it comes after in
+            // the fresh order, so it stays in its category instead of dropping to the end.
             let fresh: Vec<String> = rows.iter().map(|r| r.key.clone()).collect();
-            rows = Row::keep_places(&self.process.rows, rows);
+            let mut place = -1.;
+            let mut keyed: Vec<(f64, Row)> = rows
+                .into_iter()
+                .map(|row| {
+                    place = match order.get(&row.key) {
+                        Some(&index) => index as f64,
+                        None => place + 1e-6,
+                    };
+                    (place, row)
+                })
+                .collect();
+            keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
+            rows = keyed.into_iter().map(|(_, row)| row).collect();
             self.table_chrome.held_order = !rows.iter().map(|r| &r.key).eq(fresh.iter());
         } else {
             self.table_chrome.held_order = false;
         }
         let rows = Arc::new(rows);
         self.install_rows(rows.clone(), cx);
-        if self.nav.page == Page::Network {
+        if self.nav.page == "network" {
             self.keep_connection_rows(rows);
         }
         super::trace_work(
@@ -194,9 +188,9 @@ impl Desktop {
         self.follow_picks();
         self.configure_table(cx);
         let mut detached_rows = Vec::new();
-        let active_page = self.nav.page;
+        let active_page = self.nav.page.as_str();
         for (table_page, (state, _)) in &self.table_chrome.tables {
-            if *table_page != active_page {
+            if table_page != active_page {
                 let released = state.update(cx, |state, _| state.delegate_mut().release_detached());
                 if let Some(released) = released {
                     detached_rows.push(released);
@@ -214,17 +208,17 @@ impl Desktop {
         }
     }
     pub(in crate::frontend) fn marks(&self) -> Value {
-        self.marks_of(self.nav.page)
+        self.marks_of(&self.nav.page)
     }
     /// A page's row marks, under the interface's preference.
-    pub(in crate::frontend) fn marks_of(&self, page: Page) -> Value {
+    pub(in crate::frontend) fn marks_of(&self, page: &str) -> Value {
         self.prefs.get(
             &format!(
                 "rowMarks.{}",
-                if page == Page::Network {
+                if page == "network" {
                     "connections"
                 } else {
-                    page.as_str()
+                    page
                 }
             ),
             json!({}),
@@ -245,10 +239,10 @@ impl Desktop {
         self.prefs.set(
             &format!(
                 "rowMarks.{}",
-                if self.nav.page == Page::Network {
+                if self.nav.page == "network" {
                     "connections"
                 } else {
-                    self.nav.page.as_str()
+                    &self.nav.page
                 }
             ),
             marks,

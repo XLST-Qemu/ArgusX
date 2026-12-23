@@ -1,0 +1,473 @@
+{
+  "common": {
+    "unavailable": "사용 불가",
+    "loading": "불러오는 중…",
+    "enabled": "켜짐",
+    "disabled": "꺼짐"
+  },
+  "page": {
+    "loading": "프로세스 스케줄링을 불러오는 중…"
+  },
+  "profile": {
+    "slot": "프로필 {index}",
+    "renamePlaceholder": "사용자 지정 프로필 이름 (비워 두면 기본값)",
+    "saveName": "이름 저장",
+    "import": "가져오기",
+    "export": "내보내기",
+    "importConfirmTitle": "현재 프로필을 덮어쓰시겠습니까?",
+    "importConfirmBody": "현재 프로필에 이미 규칙이나 마스크 프리셋이 있습니다. 파일을 가져오면 모든 내용이 바뀝니다.",
+    "importConfirm": "가져와서 덮어쓰기",
+    "imported": "스케줄링 프로필을 가져왔습니다.",
+    "exported": "스케줄링 프로필을 내보냈습니다.",
+    "jsonFilter": "프로필 파일"
+  },
+  "gamemode": {
+    "on": "시나리오 모드: 켜짐",
+    "off": "시나리오 모드: 꺼짐",
+    "statusOn": "시나리오 모드 활성",
+    "statusOff": "일반 규칙 활성",
+    "hotkey": "시나리오 모드 단축키",
+    "hotkeyDesc": "키 조합을 입력하고 저장을 누르세요 (예: Ctrl+Alt+G). 오른쪽 스위치로 활성화",
+    "saveHotkey": "저장",
+    "title": "시나리오 모드",
+    "desc": "켜면 시나리오 모드 규칙을 적용하고 시작 프로그램을 실행하며, 끄면 일반 규칙과 원래 프로세스 상태로 복원합니다",
+    "enabled": "시나리오 모드 켜짐: 시나리오 모드 규칙 적용됨",
+    "enabledWithPrograms": "시나리오 모드 켜짐: 규칙 적용됨, 프로그램 {count}개 실행됨",
+    "disabled": "시나리오 모드 꺼짐: 일반 규칙 복원됨",
+    "disabledWithPrograms": "시나리오 모드 꺼짐: 일반 규칙 복원됨, 프로그램 {count}개 실행됨",
+    "launchFailed": "프로그램 실행 실패: {error}",
+    "launches": "실행 작업",
+    "launchesSummary": "켜질 때 {on_enable}개, 꺼질 때 {on_disable}개 실행",
+    "launchesTitle": "시나리오 모드 실행 작업 편집",
+    "onEnable": "시나리오 모드를 켤 때 실행",
+    "onDisable": "시나리오 모드를 끌 때 실행",
+    "addAction": "프로그램 추가"
+  },
+  "rules": {
+    "ordinary": "일반 규칙",
+    "ordinaryDesc": "평상시 자동으로 일치하여 적용되는 프로세스 및 스레드 규칙",
+    "game": "시나리오 모드 규칙",
+    "gameDesc": "시나리오 모드가 켜져 있는 동안에만 적용되는 전용 규칙",
+    "add": "새 규칙",
+    "empty": "규칙 없음",
+    "emptyDesc": "일치하는 프로세스에 스케줄링 설정을 자동 적용할 규칙을 만드세요",
+    "unnamed": "이름 없는 규칙",
+    "serviceMatch": "서비스: {service}",
+    "edit": "편집",
+    "delete": "삭제",
+    "deleteTitle": "규칙을 삭제하시겠습니까?",
+    "deleteBody": "'{name}' 규칙을 삭제하시겠습니까? 해당 규칙이 적용된 프로세스는 원래 상태로 돌아갑니다.",
+    "enabled": "사용",
+    "noActions": "스케줄링 동작 없음",
+    "affinitySet": "선호도 {mask}",
+    "cpuSetsSet": "CPU Sets 설정됨",
+    "ioPrioritySet": "I/O: {priority}",
+    "memoryPrioritySet": "메모리: {priority}",
+    "boostOn": "부스트: 켜짐",
+    "boostOff": "부스트: 꺼짐",
+    "idealSet": "이상적 코어 설정됨",
+    "threadsCount": "스레드 규칙 {count}개",
+    "launchSet": "동반 실행",
+    "efficiencyOn": "효율성 모드: 켜짐",
+    "efficiencyOff": "효율성 모드: 꺼짐",
+    "statsApplied": "적용됨 {count}",
+    "statsLaunched": "실행됨 {count}",
+    "statsDenied": "권한 부족 {count}",
+    "configurePrivilege": "권한 설정",
+    "namePlaceholder": "실행 파일 이름 (예: chrome.exe 또는 msedge*)",
+    "servicePlaceholder": "서비스 이름 (선택, 예: Audiosrv)",
+    "affinityPlaceholder": "16진수 마스크 (예: 0xFF)",
+    "cpuSetsPlaceholder": "프로세서 ID (쉼표로 구분)",
+    "idealCustomPlaceholder": "코어 ID",
+    "launchProgram": "프로그램 경로",
+    "launchArgs": "명령줄 인수",
+    "launchCommand": "명령줄",
+    "nameHint": "실행 파일 이름으로 일치 (* 및 ? 와일드카드 지원); 서비스 이름 입력 시 서비스 기준으로 일치",
+    "serviceHint": "svchost.exe 같은 공유 호스트용; 호스트 서비스 이름으로 일치 (* 및 ? 지원)",
+    "affinityHint": "그룹 0의 16진수 마스크; 프리셋 선택 또는 코어 체크 가능 — 모두 해제하면 설정 안 함으로 초기화",
+    "cpuSetsHint": "쉼표로 구분된 CPU Sets ID; 모두 선택하거나 비워 두면 전체 코어 허용",
+    "launchProgramHint": "일치 프로세스 시작 시 함께 실행할 경로 (예: C:\\Tools\\helper.exe)",
+    "launchArgsHint": "실행할 프로그램에 전달할 인수 (선택)",
+    "launchCommandHint": "프로그램 경로가 비어 있을 때 실행할 명령줄",
+    "priorityLabel": "프로세스 우선순위",
+    "efficiency": "효율성 모드",
+    "ioPriority": "I/O 우선순위",
+    "memoryPriority": "메모리 우선순위",
+    "unset": "설정 안 함",
+    "boostEnabled": "켜짐",
+    "boostDisabled": "꺼짐",
+    "editTitle": "스케줄링 규칙 편집",
+    "name": "프로세스 이름",
+    "service": "호스트 서비스",
+    "launch": "동반 실행 프로그램",
+    "threadRules": "스레드 하위 규칙",
+    "threadRulesHint": "스레드 설명 또는 시작 모듈 이름 (* 및 ? 지원)으로 일치하는 스레드를 자동 조정",
+    "addThreadRule": "스레드 규칙 추가",
+    "threadDescPlaceholder": "스레드 설명 와일드카드 (비워 두면 전체 일치)",
+    "threadModulePlaceholder": "모듈 와일드카드 (예: *render.dll)",
+    "priority": {
+      "realtime": "실시간",
+      "high": "높음",
+      "aboveNormal": "보통 초과",
+      "normal": "보통",
+      "belowNormal": "보통 미만",
+      "idle": "유휴"
+    },
+    "ideal": {
+      "pCore": "P 코어 (P)",
+      "eCore": "E 코어 (E)",
+      "lpECore": "LP E 코어 (LP E)",
+      "custom": "지정 코어"
+    },
+    "cpuCapSet": "CPU 상한 {value}%",
+    "memoryCapSet": "메모리 상한 {value} MB",
+    "whenCpuSummary": "CPU > {value}%",
+    "whenMemSummary": "메모리 > {value} MB",
+    "whenForSecsSummary": "조건: {cond} ({secs}s 유지)",
+    "whenInstantSummary": "조건: {cond}",
+    "when": {
+      "label": "조건부 트리거 (비워 두면 즉시 적용)",
+      "cpuAbove": "CPU 초과 (%)",
+      "memoryAbove": "워킹 셋 초과 (MB)",
+      "forSecs": "유지 시간 (초)",
+      "invalid": "잘못된 조건: CPU는 0.1–100, 메모리는 1–1048576 MB, 유지 시간은 86400초 이하여야 합니다."
+    },
+    "jobQuota": {
+      "label": "Job 하드 리소스 할당량 (비워 두면 무제한)"
+    },
+    "coreRule": "코어 규칙",
+    "coreRuleHint": "포그라운드: 이 프로세스가 실행되는 동안 다른 일반 프로세스를 격리 영역으로 모읍니다. 백그라운드: 이 프로세스만 격리 영역에 배치합니다. 먼저 아래의 “코어 격리”에서 격리 코어를 선택하세요. 명시적 선호도 또는 CPU Sets가 우선합니다.",
+    "timeSliceSet": "시간 조각: {value}",
+    "coreRuleSet": "코어 규칙: {rule}"
+  },
+  "masks": {
+    "add": "새 마스크",
+    "title": "마스크 프리셋",
+    "desc": "자주 쓰는 코어 조합을 저장해 규칙 편집기와 프로세스 스케줄링 대화상자에서 재사용합니다",
+    "empty": "마스크 프리셋 없음",
+    "emptyDesc": "규칙과 실시간 스케줄링에서 재사용할 마스크 프리셋을 만드세요",
+    "custom": "사용자 지정 마스크 {index}",
+    "summary": "마스크 {mask} · CPU Sets: {sets}",
+    "deleteTitle": "마스크 프리셋을 삭제하시겠습니까?",
+    "deleteBody": "'{name}' 마스크 프리셋을 삭제하시겠습니까?",
+    "editTitle": "마스크 프리셋 편집",
+    "selectHint": "이 프리셋에 포함할 논리 프로세서를 선택하세요",
+    "cpus": "프로세서 코어",
+    "current": "현재 마스크: {mask}",
+    "name": "프리셋 이름"
+  },
+  "dialog": {
+    "close": "닫기",
+    "apply": "적용",
+    "process": "{name} (PID {pid})"
+  },
+  "topology": {
+    "all": "전체",
+    "pCores": "P 코어 (P)",
+    "eCores": "E 코어 (E)",
+    "lpECores": "LP E 코어 (LP E)",
+    "withoutSmt": "SMT 제외",
+    "cluster": "캐시 클러스터 {index}",
+    "noPresets": "프리셋 없음",
+    "unavailable": "CPU 토폴로지 사용 불가"
+  },
+  "scheduling": {
+    "priorities": "I/O 및 메모리 우선순위",
+    "affinity": {
+      "label": "프로세서 선호도",
+      "placeholder": "16진수 마스크 입력 (예: 0xFF)",
+      "invalid": "유효하지 않은 마스크입니다. 0이 아닌 64비트 16진수 정수를 입력하세요"
+    },
+    "cpuSets": {
+      "label": "CPU Sets",
+      "all": "모든 코어",
+      "placeholder": "쉼표로 구분된 CPU Sets ID 입력",
+      "invalid": "유효하지 않은 CPU Sets 형식입니다",
+      "unknown": "알 수 없는 프로세서 ID: {id}"
+    },
+    "ideal": {
+      "label": "이상적 프로세서",
+      "any": "임의",
+      "placeholder": "프로세서 ID 입력",
+      "cpuSet": "코어 {id}",
+      "invalid": "유효하지 않은 이상적 프로세서 번호입니다",
+      "unknown": "알 수 없는 프로세서 ID: {id}"
+    },
+    "ioPriority": {
+      "label": "I/O 우선순위",
+      "veryLow": "매우 낮음",
+      "low": "낮음",
+      "normal": "보통",
+      "high": "높음",
+      "critical": "중요 (커널)"
+    },
+    "memoryPriority": {
+      "label": "메모리 우선순위",
+      "veryLow": "매우 낮음",
+      "low": "낮음",
+      "medium": "중간",
+      "belowNormal": "보통 미만",
+      "normal": "보통"
+    },
+    "priorityBoost": {
+      "label": "동적 우선순위 부스트"
+    },
+    "xlstBoundTitle": "XLST-ACE가 이 프로세스를 관리 중",
+    "xlstBoundBody": "일치 규칙: {summary}. 자동 규칙은 양보되었으며 수동 변경 사항은 다음 주기에 XLST-ACE에 의해 덮어쓰여질 수 있습니다.",
+    "jobQuota": {
+      "label": "Job 하드 리소스 한도",
+      "none": "하드 한도 없음",
+      "cpuReadout": "CPU 상한 {value}%",
+      "memReadout": "커밋 상한 {value} MB",
+      "cpuCap": "CPU 하드 상한 (%)",
+      "cpuPlaceholder": "0.5–100, 비워 두면 해제",
+      "memoryCap": "커밋 메모리 상한 (MB)",
+      "memoryPlaceholder": "최소 16 MB, 비워 두면 해제",
+      "clear": "한도 해제",
+      "hint": "커널 Job Object를 통해 프로세서 비율과 프라이빗 커밋 한도를 강제하며 자식 프로세스 분리를 허용합니다.",
+      "invalidCpu": "잘못된 CPU 하드 상한입니다. 0.5–100 사이의 값을 입력하세요",
+      "invalidMemory": "잘못된 커밋 상한입니다. 16–1048576 MB 사이의 정수를 입력하세요"
+    },
+    "timeSlice": {
+      "label": "시간 조각(Job 스케줄 클래스)",
+      "hint": "Job Object SchedulingClass로 대상 프로세스 스레드의 시간 조각을 조정합니다(클래스 0–9, 표준 5). 우선 순위가 아니라 한 번의 스케줄에서 연속 실행할 시간을 바꿉니다. 표준보다 높은 클래스는 관리자 권한이 필요합니다.",
+      "longest": "가장 김",
+      "veryLong": "매우 김",
+      "mediumLong": "중간보다 김",
+      "slightlyLong": "약간 김",
+      "standard": "표준",
+      "slightlyShort": "약간 짧음",
+      "mediumShort": "중간보다 짧음",
+      "shorter": "짧음",
+      "veryShort": "매우 짧음",
+      "shortest": "가장 짧음"
+    }
+  },
+  "threads": {
+    "searchPlaceholder": "TID, 모듈 또는 설명으로 필터링",
+    "refresh": "새로 고침",
+    "empty": "스레드 없음",
+    "noMatch": "일치하는 스레드 없음",
+    "noDescription": "설명 없음",
+    "select": "위에서 스레드를 클릭하면 우선순위, 이상적 코어 및 CPU Sets를 조정할 수 있습니다",
+    "gone": "선택한 스레드가 종료되었습니다",
+    "columns": {
+      "tid": "TID",
+      "module": "모듈 / 시작 주소",
+      "description": "설명",
+      "state": "상태",
+      "priority": "우선순위",
+      "switches": "컨텍스트 전환"
+    },
+    "priority": "스레드 우선순위",
+    "priorityLevels": {
+      "idle": "유휴 (-15)",
+      "lowest": "가장 낮음 (-2)",
+      "belowNormal": "보통 미만 (-1)",
+      "normal": "보통 (0)",
+      "aboveNormal": "보통 초과 (+1)",
+      "highest": "가장 높음 (+2)",
+      "timeCritical": "시간 중요 (+15)"
+    },
+    "boost": "동적 우선순위 부스트",
+    "controls": "스레드 스케줄링 제어",
+    "resume": "다시 시작",
+    "suspend": "일시 중지",
+    "selected": "선택된 스레드 {tid} (동적 {dynamic} · 기본 {base})",
+    "state": {
+      "suspended": "일시 중지됨",
+      "initialized": "초기화됨",
+      "ready": "준비",
+      "running": "실행 중",
+      "standby": "대기 준비",
+      "waiting": "대기 중",
+      "terminated": "종료됨",
+      "transition": "전환 중",
+      "deferredReady": "지연 준비",
+      "unknown": "알 수 없음"
+    },
+    "terminate": {
+      "action": "종료",
+      "title": "스레드를 종료하시겠습니까?",
+      "confirm": "스레드 종료",
+      "body": "{name} (PID {pid})의 스레드 {tid}번을 강제 종료하시겠습니까? 개별 스레드를 강제 종료하면 교착 상태나 충돌이 발생할 수 있습니다."
+    }
+  },
+  "dryRun": {
+    "toggle": "드라이런 모드",
+    "bannerTitle": "드라이런 모드가 켜져 있습니다",
+    "bannerDesc": "모든 스케줄링 규칙, 메모리 가드 및 IFEO 프로그램 차단은 시뮬레이션 후 아래 로그에만 기록되며 실제 프로세스나 레지스트리를 변경하지 않습니다."
+  },
+  "xlst": {
+    "title": "XLST-ACE 연동 및 충돌 방지",
+    "desc": "XLST-ACE 실행 또는 규칙 적용 감지 시 ArgusX가 자동으로 제어권을 양보하여 중복 코어 바인딩, 게임 모드 충돌 및 이중 메모리 정리를 방지합니다",
+    "stateNotInstalled": "감지되지 않음",
+    "notInstalledDesc": "시스템에서 XLST-ACE 구성 도구가 감지되지 않았습니다. 설치하거나 실행하면 충돌 방지 및 원클릭 연동이 자동 활성화됩니다.",
+    "stateRunningDeluxe": "실행 중 · Deluxe",
+    "stateRunningStd": "실행 중 · Standard",
+    "stateInstalledIdle": "설치됨 · 대기 중",
+    "yieldedPill": "자동 양보 중",
+    "rulesCount": "코어 규칙 {count}개",
+    "rulesBound": "코어 규칙 {count}개 · 관리 중: {targets}",
+    "coreIsolationMask": "코어 격리: 켜짐 (예약 마스크 {mask})",
+    "coreIsolationOn": "코어 격리: 켜짐",
+    "coreIsolationOff": "코어 격리: 꺼짐",
+    "gamemodeActive": "게임 모드: {target} 관리 중",
+    "gamemodeWatch": "게임 모드: 자동 감시 중",
+    "gamemodeIdle": "게임 모드: 대기",
+    "autoCleanOn": "자동 메모리 정리: 켜짐 ({threshold}%)",
+    "autoCleanOff": "자동 메모리 정리: 꺼짐",
+    "openMain": "XLST-ACE 열기",
+    "openGamemode": "게임 모드 패널",
+    "cleanMemory": "연동 심층 메모리 정리",
+    "cleanTriggered": "XLST-ACE에 심층 메모리 정리를 요청했습니다."
+  },
+  "block": {
+    "title": "IFEO 무부하 프로그램 차단",
+    "desc": "대상 프로그램 시작 즉시 종료시켜 백그라운드 폴링 부하 없이 실행을 차단합니다. ArgusX가 생성한 항목만 관리하며 타사 디버거를 덮어쓰지 않습니다",
+    "placeholder": "실행 파일 이름 (예: updater.exe)",
+    "add": "차단 추가",
+    "empty": "차단된 프로그램 없음",
+    "count": "{count}개 차단됨",
+    "errorInvalid": "경로나 와일드카드가 없는 유효한 .exe 파일 이름을 입력하세요.",
+    "errorProtected": "{name}은(는) 핵심 시스템 구성 요소, 작업 관리자 또는 연동 도구이므로 차단할 수 없습니다."
+  },
+  "events": {
+    "title": "거버넌스 작업 로그",
+    "desc": "최근 500개의 규칙 적중, 메모리 정리 및 XLST-ACE 양보 이벤트를 실시간 기록합니다",
+    "count": "{count}개 기록",
+    "searchPlaceholder": "프로세스 이름, PID, 유형 또는 세부 정보 검색…",
+    "clear": "로그 지우기",
+    "dryRunTag": "모의 실행",
+    "empty": "기록된 거버넌스 이벤트가 없습니다",
+    "noMatch": "일치하는 기록이 없습니다",
+    "kind": {
+      "ruleApplied": "규칙 적용",
+      "ruleRestored": "규칙 복원",
+      "ruleLaunch": "동반 실행",
+      "memoryGuardTrim": "메모리 정리",
+      "yieldedToXlst": "XLST 양보"
+    }
+  },
+  "inspector": {
+    "title": "프로세스 심층 검사기",
+    "tab": {
+      "threads": "스레드",
+      "modules": "모듈",
+      "memoryMap": "메모리 맵",
+      "waitChain": "대기 체인",
+      "handles": "핸들",
+      "files": "파일"
+    },
+    "modules": {
+      "searchPlaceholder": "모듈 이름, 베이스 주소, 버전, 게시자 또는 경로 검색…",
+      "revealHint": "행을 클릭하면 파일 탐색기에서 위치를 엽니다",
+      "count": "전체 {total}개 중 {shown}개 로드된 모듈 표시",
+      "empty": "모듈 목록을 읽을 수 없거나 사용자 모드 모듈이 없습니다",
+      "noMatch": "일치하는 모듈이 없습니다",
+      "col": {
+        "name": "모듈",
+        "base": "베이스",
+        "size": "크기",
+        "version": "버전",
+        "publisher": "게시자",
+        "path": "경로"
+      }
+    },
+    "memoryMap": {
+      "searchPlaceholder": "베이스 주소, 유형, 보호 속성 또는 매핑 파일 검색…",
+      "privateCommitted": "프라이빗 커밋됨",
+      "imageCommitted": "이미지 커밋됨",
+      "mappedCommitted": "매핑 커밋됨",
+      "shareableCommitted": "공유 가능 커밋됨",
+      "totalReserved": "총 예약 공간",
+      "executable": "실행 가능",
+      "incomplete": "가상 주소 공간이 커서 상한까지만 스캔하여 일부 영역만 표시합니다.",
+      "truncated": "일치 항목이 많아 상위 {shown}개(총 {total}개)만 렌더링합니다. 검색으로 범위를 좁히세요.",
+      "empty": "읽을 수 있는 가상 메모리 영역이 없습니다",
+      "noMatch": "일치하는 메모리 영역이 없습니다",
+      "kind": {
+        "image": "이미지",
+        "mapped": "매핑됨",
+        "shareable": "공유 가능",
+        "private": "프라이빗"
+      },
+      "col": {
+        "base": "베이스",
+        "kind": "유형",
+        "committed": "커밋됨",
+        "reserved": "예약됨",
+        "protection": "보호",
+        "mappedFile": "매핑 파일 / 설명"
+      }
+    },
+    "waitChain": {
+      "searchPlaceholder": "스레드 번호, 대기 객체 유형, 이름 또는 보유 프로세스 검색…",
+      "selfRefused": "자체 교착을 방지하기 위해 ArgusX 자체의 대기 체인 순회는 지원하지 않습니다.",
+      "summary": "총 {total}개 스레드 · 분석됨 {analyzed}개 · 건너뜀 {skipped}개",
+      "deadlockDetected": "교착 상태 감지됨",
+      "deadlockBadge": "교착",
+      "busyBadge": "프로브 사용 중",
+      "normalBadge": "차단 이상 없음",
+      "untitledWindow": "제목 없는 창",
+      "hungBannerTitle": "응답하지 않는 최상위 창 감지됨",
+      "hungWindowItem": "스레드 {tid}: {title}",
+      "threadHead": "스레드 {tid}",
+      "busyNotice": "백그라운드 대기 체인 프로브가 사용 중입니다. 잠시 후 새로 고침을 클릭하세요.",
+      "healthy": "검사한 모든 스레드가 정상 실행 중이며 동기화 잠금 대기나 프로세스 간 차단이 없습니다.",
+      "noMatch": "일치하는 대기 체인이 없습니다",
+      "object": {
+        "criticalSection": "임계 구역",
+        "sendMessage": "창 메시지",
+        "mutex": "뮤텍스",
+        "alpc": "로컬 프로시저 호출",
+        "com": "컴포넌트 호출",
+        "threadWait": "스레드 대기",
+        "processWait": "프로세스 대기",
+        "comActivation": "컴포넌트 활성화",
+        "socketIo": "네트워크 소켓",
+        "smbIo": "네트워크 파일",
+        "unknown": "동기화 객체"
+      }
+    },
+    "handles": {
+      "searchPlaceholder": "핸들 값, 유형, 이름 또는 액세스 권한 검색…",
+      "count": "핸들 {total}개 중 {shown}개 표시",
+      "incomplete": "핸들 테이블이 커서 안전 한도에서 검사를 중단하고 일부 항목만 표시합니다.",
+      "empty": "읽을 수 있는 핸들이 없습니다",
+      "noMatch": "일치하는 핸들이 없습니다",
+      "col": {
+        "handle": "핸들",
+        "type": "유형",
+        "name": "이름 / 경로",
+        "access": "액세스"
+      }
+    },
+    "files": {
+      "searchPlaceholder": "핸들 값, 액세스 권한 또는 파일 경로 검색…",
+      "revealHint": "행을 클릭하면 파일 탐색기에서 파일을 보여 줍니다",
+      "count": "열린 파일 {total}개 중 {shown}개 표시",
+      "incomplete": "파일 핸들 검사가 안전 한도에 도달하여 일부 항목만 표시합니다.",
+      "empty": "열린 디스크 파일이 없습니다",
+      "noMatch": "일치하는 파일이 없습니다",
+      "col": {
+        "handle": "핸들",
+        "path": "경로",
+        "access": "액세스"
+      }
+    }
+  },
+  "coreRule": {
+    "foreground": "포그라운드",
+    "background": "백그라운드"
+  },
+  "coreIsolation": {
+    "title": "코어 격리",
+    "off": "격리 코어가 선택되지 않아 코어 규칙이 동작하지 않습니다. 격리 코어를 편집해 선택하면 포그라운드 규칙 프로세스가 포그라운드 영역을 사용하고 다른 일반 프로세스가 격리 영역으로 모입니다.",
+    "summary": "격리 코어: CPU {cpus} (마스크 {mask}); 나머지 코어가 포그라운드 영역입니다. “포그라운드/백그라운드” 코어 규칙이 있는 경우에만 적용됩니다.",
+    "summaryNoCpus": "격리 마스크 {mask} (CPU 토폴로지가 아직 로드되지 않아 코어를 나열할 수 없음)",
+    "editTitle": "격리 코어 선택",
+    "hint": "격리 영역으로 사용할 논리 프로세서를 선택하세요. 나머지 그룹 0 코어가 포그라운드 영역을 이룹니다. 두 영역 모두 비어 있으면 안 됩니다.",
+    "clear": "끄기"
+  }
+}

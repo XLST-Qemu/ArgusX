@@ -174,10 +174,9 @@ impl Index {
             true
         });
         if bad {
-            let ver = self.version;
             *self = Self {
                 day: self.day,
-                version: ver,
+                version: VERSION,
                 valid: 5,
                 ..Default::default()
             };

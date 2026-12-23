@@ -22,9 +22,10 @@ impl Desktop {
             )
             && self.nav.page != page
         {
-            self.act(FrontendAction::Page(page), window, cx);
+            self.overlay.select = None;
+            self.overlay.select_leaving = None;
+            self.act(FrontendAction::Page(page.into()), window, cx);
         }
-        self.resume_process_rows(cx);
         let tray = info.from == "tray";
         let quiet = if tray {
             "notice.trayRate"
@@ -35,15 +36,12 @@ impl Desktop {
             return;
         }
         let away = if tray { "tray" } else { "minimized" };
-        let Some(hidden) = info.background_interval_ms else {
-            return;
-        };
         let field = if tray {
             "trayInterval"
         } else {
             "minimizedInterval"
         };
-        let hidden = hidden as f64;
+        let hidden = number(&self.data["settings"], field);
         let shown = self.interval as f64;
         if hidden <= shown || (info.away_ms as f64) <= shown {
             return;
@@ -71,7 +69,7 @@ impl Desktop {
                         move |this: &mut Desktop,
                               window: &mut Window,
                               cx: &mut Context<Desktop>| {
-                            let section = if tray { "components" } else { "data" };
+                            let section = "data";
                             this.locate_setting(section, field, window, cx)
                         },
                     ),
@@ -88,14 +86,9 @@ impl Desktop {
         );
     }
 
-    /// Shows a notice: one that something was done for three seconds, out of
-    /// the way of the next action (issue #495); others for five.
+    /// Shows a notice for five seconds.
     pub(in crate::frontend) fn notify_toast(&mut self, kind: ToastKind, text: impl Into<String>) {
-        let ms = match kind {
-            ToastKind::Success => 3000,
-            ToastKind::Info | ToastKind::Error => 5000,
-        };
-        self.toast_with(kind, text, ms, vec![]);
+        self.toast_with(kind, text, 5000, vec![]);
     }
 
     /// Shows a notice for `ms`.
@@ -210,10 +203,7 @@ impl Desktop {
         }
         if self.nav.ticks.is_multiple_of(4) {
             self.announce_update(window, cx);
-            changed |= self.announce_portable();
-            changed |= self.announce_star();
         }
-        changed |= self.tick_star();
         changed |= self.announce_administrator();
         changed |= self.tick_hotkey(window, cx);
         changed |= self.tick_settings();
@@ -228,24 +218,17 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        // The star request keeps the corner; notices stack above it.
-        let (star, star_moving) = self.star_card(window, cx).unzip();
-        if self.overlay.toasts.is_empty() && star.is_none() {
+        if self.overlay.toasts.is_empty() {
             return None;
         }
         let p = self.nav.palette;
         let reduce = cx.reduce_motion();
         let viewport = window.viewport_size();
         let width = px(380.).min(viewport.width - px(40.));
-        // Clear of the details pane where the list leaves room beside it: its
-        // buttons at the bottom ("End all") stay in reach (issue #495).
-        let pane = (self.nav.page == Page::Processes && self.details_shown())
-            .then(|| px(self.details_display_width(window)) + px(28.))
-            .filter(|&right| viewport.width - right >= width + px(20.));
-        let mut animating = star_moving.unwrap_or(false);
+        let mut animating = false;
         let stack = div()
             .absolute()
-            .right(pane.unwrap_or(px(20.)))
+            .right(px(20.))
             .bottom(px(40.))
             .w(width)
             .flex()
@@ -291,7 +274,7 @@ impl Desktop {
                     .border_1()
                     .border_color(p.stroke_strong)
                     .rounded(px(8.))
-                    // Toasts omit drop shadows and separate via border + opaque surface.
+                    // No shadow, as the interface's toasts (`.toast`).
                     .bg(widgets::solid(p.flyout))
                     .text_color(p.ink)
                     .text_size(theme::font(13.))
@@ -390,8 +373,7 @@ impl Desktop {
                             cx.notify();
                         })),
                     )
-            }))
-            .children(star);
+            }));
         if animating {
             window.request_animation_frame();
         }

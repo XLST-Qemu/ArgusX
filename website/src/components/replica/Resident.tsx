@@ -4,11 +4,9 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Icon, ProcessIcon } from "./icons";
 import { appVersion, machineTotals, processes, readings, sampleAt, rate } from "./model";
 import { byMetric } from "./metrics";
-import { defaults, level } from "./limits";
 import { store, useShared, setWidgets, setMonitor, type Request } from "./store";
 import { MiniCurve, MonitorFace, Styles, Readings } from "./MonitorReadings";
 import { Button } from "./widgets";
-import "./monitors-layer.css";
 
 // RunCat365's five 32 px silhouettes (`resources/tray/runner/cat_0..4.png`, Apache-2.0).
 const RUNNER_FRAMES = [
@@ -42,19 +40,17 @@ function RunnerGlyph({ load, mem }: { load: number; mem: number }) {
 export function TrayGlyph({ tick, style }: { tick: number; style: string }) {
   const sample = sampleAt(tick);
   const load = Math.min(100, Math.round(sample.cpu));
-  const current = useShared().widgets.limits.cpu;
-  const high = level("cpu", current ?? defaults("cpu"), tick, t => sampleAt(t).cpu);
-  const warning = high === "critical" ? "var(--tg-critical)" : "var(--tg-high)";
+  const high = load >= 80;
   if (style === "应用图标") return <img src="/assets/argus.svg" width="20" height="20" alt="" />;
   if (style === "奔跑") return <RunnerGlyph load={load} mem={Math.round(sample.mem)} />;
   if (style === "数字")
     return (
       <svg className="w-tray-glyph" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-        <text x="10" y="13.4" textAnchor="middle" fontSize={load > 99 ? 10 : 13} fontWeight="600" fill={high ? warning : "currentColor"}>
+        <text x="10" y="13.4" textAnchor="middle" fontSize={load > 99 ? 10 : 13} fontWeight="600" fill={high ? "var(--tg-high)" : "currentColor"}>
           {load}
         </text>
         <rect x="1" y="17" width="18" height="2" rx="1" fill="currentColor" opacity="0.22" />
-        <rect x="1" y="17" width={(18 * load) / 100} height="2" rx="1" fill={high ? warning : "var(--tg-load)"} />
+        <rect x="1" y="17" width={(18 * load) / 100} height="2" rx="1" fill={high ? "var(--tg-high)" : "var(--tg-load)"} />
       </svg>
     );
   if (style === "占比")
@@ -74,7 +70,7 @@ export function TrayGlyph({ tick, style }: { tick: number; style: string }) {
               width="2"
               height="2"
               rx=".5"
-              fill={on ? (high ? warning : "var(--tg-accent)") : "currentColor"}
+              fill={on ? (high ? "var(--tg-high)" : "var(--tg-accent)") : "currentColor"}
               opacity={on ? 1 : letter ? 0.42 : 0.2}
             />
           );
@@ -100,7 +96,7 @@ export function TrayGlyph({ tick, style }: { tick: number; style: string }) {
       </mask>
       <rect x="1" y="1" width="18" height="18" rx="4.5" fill="currentColor" mask={`url(#${id})`} />
       {Array.from({ length: dots[4].rows }, (_, k) => (
-        <rect key={k} x="15" y={9 + (2 - k) * 3} width="2" height="2" rx=".5" fill={high ? warning : "var(--tg-accent)"} />
+        <rect key={k} x="15" y={9 + (2 - k) * 3} width="2" height="2" rx=".5" fill={high ? "var(--tg-high)" : "var(--tg-accent)"} />
       ))}
     </svg>
   );
@@ -313,28 +309,12 @@ function useOutside(ref: React.RefObject<HTMLElement | null>, close: () => void,
     };
   }, [ref, close, open]);
 }
-// A dragged monitor stays on the desktop's work area, above the 48 px taskbar,
-// also when the desktop gets smaller (home.css, .desk).
-function onWorkArea(desk: HTMLElement, el: HTMLElement, at: { x: number; y: number }) {
-  const x = Math.max(0, Math.min(desk.offsetWidth - el.offsetWidth, at.x)),
-    y = Math.max(0, Math.min(desk.offsetHeight - 48 - el.offsetHeight, at.y));
-  return x === at.x && y === at.y ? at : { x, y };
-}
 export function DesktopMonitor({ tick }: { tick: number }) {
   const { desktop: d } = useShared().widgets,
     [menu, setMenu] = useState(false),
     [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   useOutside(root, () => setMenu(false), menu);
-  const placed = pos !== null;
-  useEffect(() => {
-    const el = root.current,
-      desk = el?.closest<HTMLElement>(".desk");
-    if (!placed || !el || !desk) return;
-    const observer = new ResizeObserver(() => setPos((p) => p && onWorkArea(desk, el, p)));
-    observer.observe(desk);
-    return () => observer.disconnect();
-  }, [placed, d.enabled]);
   if (!d.enabled) return null;
   const drag = (e: PointerEvent<HTMLElement>) => {
     const el = root.current!,
@@ -348,7 +328,10 @@ export function DesktopMonitor({ tick }: { tick: number }) {
     const node = e.currentTarget;
     node.setPointerCapture(e.pointerId);
     const move = (p: globalThis.PointerEvent) =>
-      setPos(onWorkArea(desk, el, { x: left + (p.clientX - x) / k, y: top + (p.clientY - y) / k }));
+      setPos({
+        x: Math.max(0, Math.min(1920 - el.offsetWidth, left + (p.clientX - x) / k)),
+        y: Math.max(0, Math.min(1032 - el.offsetHeight, top + (p.clientY - y) / k)),
+      });
     const end = () => {
       node.removeEventListener("pointermove", move);
       node.removeEventListener("lostpointercapture", end);

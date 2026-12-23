@@ -1,33 +1,125 @@
 //! Host-side workers. Sampling only hands off small process identities and
 //! reads completed network frames; it never waits for a service round trip.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use argus_core::actions::ActionError;
-use argus_core::collector::LocalNetworkState;
+use argus_core::actions::{self, ActionError};
+use argus_core::core_isolation::{CoreIsolation, CoreIsolationConfig, CorePlacement};
 use argus_core::process::ProcessRow;
-use argus_core::rules::{self, ProcessRule, RuleEngine, RuleStats};
+use argus_core::rules::{
+    self, EvalContext, GovernanceEvent, MemoryGuardConfig, MemoryGuardStats, OriginalProcessState,
+    ProBalanceConfig, ProBalanceStats, ProcessObservation, ProcessRule, RuleEngine, RuleStats,
+};
+use argus_core::xlst::XlstStatus;
 use argus_core::{ProcessBirthMs, Snapshot};
+use windows::Win32::Foundation::ERROR_MORE_DATA;
+use windows::Win32::System::Services::{
+    CloseServiceHandle, ENUM_SERVICE_STATUS_PROCESSW, EnumServicesStatusExW, OpenSCManagerW,
+    SC_ENUM_PROCESS_INFO, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_ACTIVE, SERVICE_WIN32,
+};
+use windows::core::PCWSTR;
 
 use crate::NetworkFrame;
 use crate::poller::HostSnapshotPoller;
-use crate::protocol::ApplyRuleOp;
+use crate::protocol::{ApplyRuleOp, SchedulingStateOp, TrimWorkingSetOp};
 use crate::util::Handle;
 
 const TIMEOUT: Duration = Duration::from_secs(2);
+const SERVICE_MAP_TTL: Duration = Duration::from_secs(2);
+
+/// Lightweight enumeration of active Windows services by hosting PID using ONLY
+/// `EnumServicesStatusExW` (zero `OpenServiceW` / `QueryServiceConfigW` RPCs).
+/// Maps each PID to ALL hosted service names so shared `svchost.exe` processes
+/// match every hosted service rule accurately.
+pub(crate) fn enum_running_service_pids() -> HashMap<u32, Vec<String>> {
+    let Ok(scm) =
+        (unsafe { OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_ENUMERATE_SERVICE) })
+    else {
+        return HashMap::new();
+    };
+    struct ScmGuard(windows::Win32::System::Services::SC_HANDLE);
+    impl Drop for ScmGuard {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = CloseServiceHandle(self.0);
+            }
+        }
+    }
+    let scm = ScmGuard(scm);
+    let mut buf: Vec<u64> = vec![0u64; 32 * 1024];
+    let mut map: HashMap<u32, Vec<String>> = HashMap::new();
+    let mut resume = 0u32;
+    loop {
+        let (mut needed, mut count) = (0u32, 0u32);
+        let bytes =
+            unsafe { std::slice::from_raw_parts_mut(buf.as_mut_ptr().cast::<u8>(), buf.len() * 8) };
+        let status = unsafe {
+            EnumServicesStatusExW(
+                scm.0,
+                SC_ENUM_PROCESS_INFO,
+                SERVICE_WIN32,
+                SERVICE_ACTIVE,
+                Some(bytes),
+                &mut needed,
+                &mut count,
+                Some(&mut resume),
+                PCWSTR::null(),
+            )
+        };
+        let entries = unsafe {
+            std::slice::from_raw_parts(
+                buf.as_ptr().cast::<ENUM_SERVICE_STATUS_PROCESSW>(),
+                count as usize,
+            )
+        };
+        for entry in entries {
+            let pid = entry.ServiceStatusProcess.dwProcessId;
+            if pid == 0 || entry.lpServiceName.is_null() {
+                continue;
+            }
+            if let Ok(name) = unsafe { entry.lpServiceName.to_string() } {
+                let trimmed = name.trim();
+                if !trimmed.is_empty() {
+                    map.entry(pid).or_default().push(trimmed.to_owned());
+                }
+            }
+        }
+        match status {
+            Ok(()) => break,
+            Err(err) if err.code() == ERROR_MORE_DATA.to_hresult() => {
+                let words = (needed as usize + 4096).div_ceil(8);
+                if words > buf.len() {
+                    buf.resize(words, 0);
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    map
+}
 
 trait Executor: Send + 'static {
     fn refresh(&mut self) -> u64;
+    fn capture_original(
+        &mut self,
+        pid: u32,
+        created: ProcessBirthMs,
+    ) -> Option<OriginalProcessState> {
+        argus_core::scheduling::capture_original_state(pid, created)
+    }
     fn apply(
         &mut self,
         rule: &ProcessRule,
         pid: u32,
         created: ProcessBirthMs,
     ) -> Result<(), ActionError>;
+    fn trim_working_set(&mut self, pid: u32, created: ProcessBirthMs) -> Result<u64, ActionError> {
+        actions::trim_working_set(pid, created)
+    }
 }
 
 struct ServiceExecutor {
@@ -44,10 +136,9 @@ impl Executor for ServiceExecutor {
         self.route = if self.elevated {
             Ok(None)
         } else {
-            crate::service().pinned()
+            crate::verified::global().pinned()
         };
-        // Known from this executor's own refusal, or from another client's.
-        if matches!(&self.route, Ok(Some((pid, _))) if self.outdated == Some(*pid) || crate::service().outdated(*pid))
+        if matches!(&self.route, Ok(Some((pid, _))) if self.outdated == Some(*pid) || crate::verified::global().outdated(*pid))
         {
             self.route = Ok(None);
         }
@@ -58,14 +149,42 @@ impl Executor for ServiceExecutor {
         }
     }
 
+    fn capture_original(
+        &mut self,
+        pid: u32,
+        created: ProcessBirthMs,
+    ) -> Option<OriginalProcessState> {
+        if let Some(local) = argus_core::scheduling::capture_original_state(pid, created) {
+            return Some(local);
+        }
+        let Ok(Some((server, handle))) = &self.route else {
+            return None;
+        };
+        crate::pipe::call_pinned(
+            self.pipe,
+            handle,
+            *server,
+            SchedulingStateOp {
+                pid,
+                create_time: created,
+            },
+            TIMEOUT,
+        )
+        .ok()
+        .and_then(Result::ok)
+        .map(|state| state.to_original_state())
+    }
+
     fn apply(
         &mut self,
         rule: &ProcessRule,
         pid: u32,
         created: ProcessBirthMs,
     ) -> Result<(), ActionError> {
-        // The rule's count needs no more than that it failed.
-        let server = self.route.as_ref().map_err(|_| ActionError::Failed)?;
+        let server = self
+            .route
+            .as_ref()
+            .map_err(|&e| ActionError::Os(argus_core::diagnostics::code(e)))?;
         let Some((server, handle)) = server.as_ref() else {
             return rules::apply_rule(rule, pid, created);
         };
@@ -77,30 +196,59 @@ impl Executor for ServiceExecutor {
             ApplyRuleOp {
                 pid,
                 create_time: created,
-                priority: rule.priority,
-                efficiency: rule.efficiency,
+                rule: rule.clone(),
             },
             TIMEOUT,
         ) {
             Ok(result) => result,
-            // Nothing ran. The next refresh reports a local executor, so the
-            // engine checks every process again.
             Err(crate::util::INCOMPATIBLE) => {
                 self.outdated = Some(server);
-                crate::service().mark_outdated(server, handle);
+                crate::verified::global().mark_outdated(server, handle);
                 self.route = Ok(None);
                 rules::apply_rule(rule, pid, created)
             }
             Err(e) => {
                 if crate::verified::should_invalidate(e) {
-                    crate::service().invalidate_pid(server);
+                    crate::verified::global().invalidate_pid(server);
                 }
                 self.route = Err(e);
-                argus_core::diagnostics::warn(
-                    "process rule through privileged service",
-                    argus_core::diagnostics::code(e),
-                );
-                Err(ActionError::Failed)
+                Err(ActionError::Os(argus_core::diagnostics::code(e)))
+            }
+        }
+    }
+
+    fn trim_working_set(&mut self, pid: u32, created: ProcessBirthMs) -> Result<u64, ActionError> {
+        let server = self
+            .route
+            .as_ref()
+            .map_err(|&e| ActionError::Os(argus_core::diagnostics::code(e)))?;
+        let Some((server, handle)) = server.as_ref() else {
+            return actions::trim_working_set(pid, created);
+        };
+        let server = *server;
+        match crate::pipe::call_pinned(
+            self.pipe,
+            handle,
+            server,
+            TrimWorkingSetOp {
+                pid,
+                create_time: created,
+            },
+            TIMEOUT,
+        ) {
+            Ok(result) => result,
+            Err(crate::util::INCOMPATIBLE) => {
+                self.outdated = Some(server);
+                crate::verified::global().mark_outdated(server, handle);
+                self.route = Ok(None);
+                actions::trim_working_set(pid, created)
+            }
+            Err(e) => {
+                if crate::verified::should_invalidate(e) {
+                    crate::verified::global().invalidate_pid(server);
+                }
+                self.route = Err(e);
+                Err(ActionError::Os(argus_core::diagnostics::code(e)))
             }
         }
     }
@@ -111,14 +259,54 @@ struct Target {
     pid: u32,
     created: ProcessBirthMs,
     name: Arc<str>,
+    path: Option<Arc<str>>,
+    threads: u32,
+    cpu: f32,
+    private_ws: u64,
+}
+
+#[derive(Clone, Default)]
+struct PendingSample {
+    targets: Vec<Target>,
+    system_cpu: f32,
+    system_memory_percent: f32,
+    timestamp_ms: Option<i64>,
+}
+
+/// Routes core-isolation placement through the same executor as rules so a
+/// standard user still reaches the privileged service.
+struct ExecutorPlacement<'a, E>(&'a mut E);
+
+impl<E: Executor> CorePlacement for ExecutorPlacement<'_, E> {
+    fn capture(&mut self, pid: u32, created: ProcessBirthMs) -> Option<OriginalProcessState> {
+        self.0.capture_original(pid, created)
+    }
+
+    fn apply(
+        &mut self,
+        rule: &ProcessRule,
+        pid: u32,
+        created: ProcessBirthMs,
+    ) -> Result<(), ActionError> {
+        self.0.apply(rule, pid, created)
+    }
 }
 
 #[derive(Default)]
 struct RuleControl {
     rules: Arc<Vec<ProcessRule>>,
+    probalance: ProBalanceConfig,
+    memory_guard: MemoryGuardConfig,
+    core_isolation: CoreIsolationConfig,
+    dry_run: bool,
     version: u64,
-    pending: Option<Vec<Target>>,
+    clear_events_seq: u64,
+    pending: Option<PendingSample>,
     stats: HashMap<String, RuleStats>,
+    probalance_stats: ProBalanceStats,
+    memory_guard_stats: MemoryGuardStats,
+    events: Vec<GovernanceEvent>,
+    xlst: XlstStatus,
     stop: bool,
 }
 
@@ -153,15 +341,35 @@ impl RuleRunner {
             .name("argus-rules".into())
             .spawn(move || {
                 let mut engine = RuleEngine::default();
-                let mut targets = Vec::new();
+                let mut isolation = CoreIsolation::default();
+                let mut targets: Vec<Target> = Vec::new();
+                let mut system_cpu = 0.0f32;
+                let mut system_memory_percent = 0.0f32;
+                let mut timestamp_ms: Option<i64> = None;
                 let mut version = u64::MAX;
+                let mut cleared_seq = 0u64;
                 let mut previous_executor = None;
+                let mut service_pids: HashMap<u32, Vec<String>> = HashMap::new();
+                let mut services_read: Option<Instant> = None;
+                let mut cached_mask = 0u64;
+                let mut reserved_sets: HashSet<u32> = HashSet::new();
+                let mut xlst_rows: Vec<ProcessRow> = Vec::new();
+                let empty_services: [String; 0] = [];
                 loop {
-                    let (rules, current) = {
+                    let (
+                        rules,
+                        probalance,
+                        memory_guard,
+                        core_isolation,
+                        dry_run,
+                        current,
+                        clear_seq,
+                    ) = {
                         let mut control = state.0.lock().unwrap();
                         while !control.stop
                             && control.pending.is_none()
                             && control.version == version
+                            && control.clear_events_seq == cleared_seq
                         {
                             control = state.1.wait(control).unwrap();
                         }
@@ -169,41 +377,168 @@ impl RuleRunner {
                             return;
                         }
                         if let Some(pending) = control.pending.take() {
-                            targets = pending;
+                            targets = pending.targets;
+                            system_cpu = pending.system_cpu;
+                            system_memory_percent = pending.system_memory_percent;
+                            timestamp_ms = pending.timestamp_ms;
                         }
-                        (control.rules.clone(), control.version)
+                        (
+                            control.rules.clone(),
+                            control.probalance,
+                            control.memory_guard,
+                            control.core_isolation,
+                            control.dry_run,
+                            control.version,
+                            control.clear_events_seq,
+                        )
                     };
+                    if clear_seq != cleared_seq {
+                        engine.clear_events();
+                        cleared_seq = clear_seq;
+                    }
                     if current != version {
                         engine.set_rules((*rules).clone());
+                        engine.set_probalance(probalance);
+                        engine.set_memory_guard(memory_guard);
+                        engine.set_dry_run(dry_run);
                         engine.reset_executor();
                         version = current;
                     }
-                    if rules
-                        .iter()
-                        .any(|r| r.enabled && (r.priority.is_some() || r.efficiency.is_some()))
-                    {
+                    if engine.has_work() || isolation.has_work() {
                         let identity = executor.refresh();
                         if previous_executor != Some(identity) {
                             engine.reset_executor();
                             previous_executor = Some(identity);
                         }
                     }
-                    engine.apply_with(
-                        targets.iter().map(|p| (p.pid, p.created, p.name.as_ref())),
-                        |rule, pid, created| {
-                            let stale = {
-                                let control = state.0.lock().unwrap();
-                                control.stop || control.version != current
-                            };
-                            if stale {
+                    if engine.needs_services()
+                        && services_read.is_none_or(|t| t.elapsed() >= SERVICE_MAP_TTL)
+                    {
+                        service_pids = enum_running_service_pids();
+                        services_read = Some(Instant::now());
+                    }
+
+                    // Build lightweight ProcessRows for XLST-ACE anti-conflict detection.
+                    xlst_rows.clear();
+                    xlst_rows.extend(targets.iter().map(|t| ProcessRow {
+                        pid: t.pid,
+                        create_time: t.created,
+                        name: t.name.clone(),
+                        path: t.path.clone(),
+                        ..ProcessRow::default()
+                    }));
+                    let xlst = argus_core::xlst::inspect_xlst(&xlst_rows);
+                    if xlst.reserved_mask != cached_mask {
+                        cached_mask = xlst.reserved_mask;
+                        reserved_sets.clear();
+                        if cached_mask != 0 {
+                            let topo = argus_core::scheduling::topology();
+                            for entry in &topo.sets {
+                                if entry.group == 0
+                                    && entry.logical < 64
+                                    && (cached_mask & (1u64 << entry.logical)) != 0
+                                {
+                                    reserved_sets.insert(entry.id);
+                                }
+                            }
+                        }
+                    }
+
+                    let ctx = EvalContext {
+                        system_cpu,
+                        system_memory_percent,
+                        foreground_pid: rules::foreground_pid(),
+                        now: Some(Instant::now()),
+                        timestamp_ms,
+                        xlst: Some(&xlst),
+                        reserved_cpu_sets: Some(&reserved_sets),
+                    };
+                    let aborted = std::cell::Cell::new(false);
+                    let executor_cell = std::cell::RefCell::new(&mut executor);
+                    {
+                        let check_stale = || {
+                            let control = state.0.lock().unwrap();
+                            control.stop || control.version != current
+                        };
+                        let mut capture_cb = |pid, created| {
+                            if check_stale() {
+                                aborted.set(true);
+                                return None;
+                            }
+                            executor_cell.borrow_mut().capture_original(pid, created)
+                        };
+                        let mut execute_cb = |rule: &ProcessRule, pid, created| {
+                            if check_stale() {
+                                aborted.set(true);
                                 return Err(ActionError::NotFound);
                             }
-                            executor.apply(rule, pid, created)
-                        },
-                    );
+                            executor_cell.borrow_mut().apply(rule, pid, created)
+                        };
+                        let mut trim_cb = |pid, created| {
+                            if check_stale() {
+                                aborted.set(true);
+                                return Err(ActionError::NotFound);
+                            }
+                            executor_cell.borrow_mut().trim_working_set(pid, created)
+                        };
+                        engine.evaluate_with_trim(
+                            targets.iter().map(|p| ProcessObservation {
+                                pid: p.pid,
+                                create_time: p.created,
+                                name: p.name.as_ref(),
+                                path: p.path.as_deref(),
+                                services: service_pids
+                                    .get(&p.pid)
+                                    .map_or(&empty_services[..], Vec::as_slice),
+                                threads: p.threads,
+                                cpu: p.cpu,
+                                private_ws: p.private_ws,
+                            }),
+                            ctx,
+                            &mut capture_cb,
+                            &mut execute_cb,
+                            rules::launch,
+                            &mut trim_cb,
+                        );
+                    }
+                    if !aborted.get() {
+                        let config = if dry_run || xlst.yields_probalance_globally() {
+                            CoreIsolationConfig::default()
+                        } else {
+                            core_isolation
+                        };
+                        if config.isolation_mask != 0 || isolation.has_work() {
+                            let mut placement = ExecutorPlacement(&mut executor);
+                            isolation.apply(
+                                targets.iter().map(|p| {
+                                    (
+                                        p.pid,
+                                        p.created,
+                                        p.name.to_string(),
+                                        service_pids.get(&p.pid).cloned().unwrap_or_default(),
+                                    )
+                                }),
+                                &rules,
+                                config,
+                                argus_core::core_isolation::group0_all_mask(),
+                                std::process::id(),
+                                &mut placement,
+                            );
+                        }
+                    }
                     let mut control = state.0.lock().unwrap();
-                    if control.version == current {
+                    if control.version == current && !aborted.get() {
                         control.stats = engine.stats();
+                        control.probalance_stats = engine.probalance_stats();
+                        control.memory_guard_stats = engine.memory_guard_stats();
+                        control.xlst = xlst;
+                        if control.clear_events_seq == cleared_seq {
+                            control.events = engine.events();
+                        }
+                        // Once pending restorations finish after rules/ProBalance/MemoryGuard/core
+                        // isolation are disabled, park fast-path observation until re-enabled.
+                        let still_active = engine.has_work() || isolation.has_work();
+                        state.2.store(still_active, Ordering::Release);
                     }
                 }
             })
@@ -215,17 +550,72 @@ impl RuleRunner {
     }
 
     pub fn set_rules(&self, rules: Vec<ProcessRule>) {
-        let has_active = rules
-            .iter()
-            .any(|r| r.enabled && (r.priority.is_some() || r.efficiency.is_some()));
         let mut control = self.shared.0.lock().unwrap();
-        self.shared.2.store(has_active, Ordering::Release);
+        let probalance = control.probalance;
+        let memory_guard = control.memory_guard;
+        let dry_run = control.dry_run;
+        self.apply_config(&mut control, rules, probalance, memory_guard, dry_run);
+    }
+
+    pub fn set_probalance(&self, probalance: ProBalanceConfig) {
+        let mut control = self.shared.0.lock().unwrap();
+        let rules = (*control.rules).clone();
+        let memory_guard = control.memory_guard;
+        let dry_run = control.dry_run;
+        self.apply_config(&mut control, rules, probalance, memory_guard, dry_run);
+    }
+
+    pub fn set_governor(&self, rules: Vec<ProcessRule>, probalance: ProBalanceConfig) {
+        let mut control = self.shared.0.lock().unwrap();
+        let memory_guard = control.memory_guard;
+        let dry_run = control.dry_run;
+        self.apply_config(&mut control, rules, probalance, memory_guard, dry_run);
+    }
+
+    pub fn set_governor_full(
+        &self,
+        rules: Vec<ProcessRule>,
+        probalance: ProBalanceConfig,
+        memory_guard: MemoryGuardConfig,
+        dry_run: bool,
+    ) {
+        let mut control = self.shared.0.lock().unwrap();
+        self.apply_config(&mut control, rules, probalance, memory_guard, dry_run);
+    }
+
+    /// Sets the isolation-zone cores used by rules with a foreground/background
+    /// core rule. Unchanged values do not wake the worker.
+    pub fn set_core_isolation(&self, config: CoreIsolationConfig) {
+        let mut control = self.shared.0.lock().unwrap();
+        if control.core_isolation == config {
+            return;
+        }
+        control.core_isolation = config;
+        control.version += 1;
+        self.shared.2.store(true, Ordering::Release);
+        self.shared.1.notify_one();
+    }
+
+    fn apply_config(
+        &self,
+        control: &mut RuleControl,
+        rules: Vec<ProcessRule>,
+        mut probalance: ProBalanceConfig,
+        mut memory_guard: MemoryGuardConfig,
+        dry_run: bool,
+    ) {
+        probalance.normalize();
+        memory_guard.normalize();
+        // Always wake at least one sample after a config change so governed or
+        // restrained processes can restore their OriginalProcessState even when
+        // all rules and ProBalance were turned off.
+        self.shared.2.store(true, Ordering::Release);
         control.rules = Arc::new(rules);
+        control.probalance = probalance;
+        control.memory_guard = memory_guard;
+        control.dry_run = dry_run;
         control.version += 1;
         control.stats.clear();
-        if !has_active {
-            control.pending = None;
-        }
         self.shared.1.notify_one();
     }
 
@@ -233,27 +623,116 @@ impl RuleRunner {
         self.shared.0.lock().unwrap().stats.clone()
     }
 
+    pub fn probalance_stats(&self) -> ProBalanceStats {
+        self.shared.0.lock().unwrap().probalance_stats
+    }
+
+    pub fn memory_guard_stats(&self) -> MemoryGuardStats {
+        self.shared.0.lock().unwrap().memory_guard_stats
+    }
+
+    pub fn xlst_status(&self) -> XlstStatus {
+        let cached = self.shared.0.lock().unwrap().xlst.clone();
+        if cached.installed || cached.running || !cached.ifeo_perf_exes.is_empty() {
+            cached
+        } else {
+            argus_core::xlst::inspect_xlst(&[])
+        }
+    }
+
+    pub fn events(&self) -> Vec<GovernanceEvent> {
+        self.shared.0.lock().unwrap().events.clone()
+    }
+
+    pub fn events_in_range(&self, from: Option<i64>, to: Option<i64>) -> Vec<GovernanceEvent> {
+        self.shared
+            .0
+            .lock()
+            .unwrap()
+            .events
+            .iter()
+            .filter(|ev| from.is_none_or(|lo| ev.at >= lo) && to.is_none_or(|hi| ev.at <= hi))
+            .cloned()
+            .collect()
+    }
+
+    pub fn clear_events(&self) {
+        let mut control = self.shared.0.lock().unwrap();
+        control.events.clear();
+        control.clear_events_seq = control.clear_events_seq.wrapping_add(1);
+        self.shared.1.notify_one();
+    }
+
     pub fn observe(&self, processes: &[ProcessRow]) {
+        self.observe_snapshot(processes, 0.0);
+    }
+
+    pub fn observe_snapshot(&self, processes: &[ProcessRow], system_cpu: f32) {
         if self.thread.is_none() || !self.shared.2.load(Ordering::Acquire) {
             return;
         }
-        self.submit(
-            processes
+        self.submit_sample(PendingSample {
+            targets: processes
                 .iter()
                 .filter(|p| p.create_time.is_known())
                 .map(|p| Target {
                     pid: p.pid,
                     created: p.create_time,
                     name: p.name.clone(),
+                    path: p.path.clone(),
+                    threads: p.threads,
+                    cpu: p.cpu,
+                    private_ws: p.private_ws,
                 })
                 .collect(),
-        );
+            system_cpu,
+            system_memory_percent: 0.0,
+            timestamp_ms: None,
+        });
     }
 
+    pub fn observe_full_snapshot(&self, snapshot: &Snapshot) {
+        if self.thread.is_none() || !self.shared.2.load(Ordering::Acquire) {
+            return;
+        }
+        let mem_percent = if snapshot.system.mem_total > 0 {
+            (snapshot.system.mem_used as f64 / snapshot.system.mem_total as f64 * 100.0) as f32
+        } else {
+            0.0
+        };
+        self.submit_sample(PendingSample {
+            targets: snapshot
+                .processes
+                .iter()
+                .filter(|p| p.create_time.is_known())
+                .map(|p| Target {
+                    pid: p.pid,
+                    created: p.create_time,
+                    name: p.name.clone(),
+                    path: p.path.clone(),
+                    threads: p.threads,
+                    cpu: p.cpu,
+                    private_ws: p.private_ws,
+                })
+                .collect(),
+            system_cpu: snapshot.system.cpu,
+            system_memory_percent: mem_percent,
+            timestamp_ms: Some(snapshot.timestamp),
+        });
+    }
+
+    #[cfg(test)]
     fn submit(&self, targets: Vec<Target>) {
+        self.submit_sample(PendingSample {
+            targets,
+            ..Default::default()
+        });
+    }
+
+    fn submit_sample(&self, sample: PendingSample) {
         let mut control = self.shared.0.lock().unwrap();
         // A slow service cannot accumulate a queue of obsolete samples.
-        control.pending = Some(targets);
+        control.pending = Some(sample);
         self.shared.1.notify_one();
     }
 }
@@ -281,27 +760,6 @@ struct Rates {
 }
 
 impl Rates {
-    fn publish_memory(&self) {
-        use argus_core::diagnostics::memory::{self, Estimate};
-        if let Some(frame) = &self.previous {
-            memory::NET_FRAME.publish(Estimate::vector(&frame.counters));
-            memory::NET_IDS.publish(Estimate::map(&self.identities));
-            memory::NET_RATES.publish(Estimate::map(&self.values));
-            memory::NET_OLD.publish(Estimate::map(&self.old_scratch));
-            memory::NET_CURRENT.publish(Estimate::map(&self.current_scratch));
-        } else {
-            for gauge in [
-                &memory::NET_FRAME,
-                &memory::NET_IDS,
-                &memory::NET_RATES,
-                &memory::NET_OLD,
-                &memory::NET_CURRENT,
-            ] {
-                gauge.clear();
-            }
-        }
-    }
-
     fn apply(&mut self, frame: Arc<NetworkFrame>, processes: &mut [ProcessRow]) {
         let same_epoch = self
             .previous
@@ -399,35 +857,15 @@ impl Rates {
 pub struct NetworkClient {
     poller: HostSnapshotPoller<Option<Arc<NetworkFrame>>>,
     rates: Rates,
-    startup: NetworkStartup,
-}
-
-enum NetworkStartup {
-    Pending,
-    Empty(Instant),
-    Unavailable,
-    Done,
-}
-
-impl NetworkStartup {
-    // A cold service may still be starting on the first empty reply. Reusing
-    // that reply on a fast tick must not count as another completed request.
-    fn empty_reply(&mut self, received: Instant) {
-        match self {
-            Self::Pending => *self = Self::Empty(received),
-            Self::Empty(first) if received > *first => *self = Self::Unavailable,
-            _ => {}
-        }
-    }
 }
 
 impl NetworkClient {
     pub fn spawn() -> Self {
-        let mut diagnostics = crate::pipe::Probe::default();
+        let mut diagnostics = crate::diagnostics::Probe::default();
         Self::with_reader(move || {
             let (pid, frame) = crate::util::stage(
                 "network snapshot request",
-                crate::service().call_with_pid(
+                crate::verified::global().call_with_pid(
                     crate::PIPE_NAME,
                     crate::protocol::NetworkSnapshotOp,
                     TIMEOUT,
@@ -447,58 +885,27 @@ impl NetworkClient {
                 read().map(Arc::new)
             }),
             rates: Rates::default(),
-            startup: NetworkStartup::Pending,
-        }
-    }
-
-    /// After the first send, give the service the rest of this interval to
-    /// prepare the baseline, but only if the local attempt failed.
-    pub fn local_decided(&self, state: LocalNetworkState) {
-        if !matches!(
-            state,
-            LocalNetworkState::Starting | LocalNetworkState::Running | LocalNetworkState::Unknown
-        ) {
-            self.poller.trigger();
         }
     }
 
     /// Called only by the sampler; this never performs IPC or waits for it.
     pub fn enrich(&mut self, snapshot: &mut Snapshot, interval: Duration) {
-        if snapshot.local_network == LocalNetworkState::Starting {
-            return;
-        }
         if snapshot.process_network {
-            self.startup = NetworkStartup::Done;
             self.rates = Rates::default();
-            self.rates.publish_memory();
             return;
         }
-        let reply = self
+        self.poller.trigger();
+        let frame = self
             .poller
             .poll_latest()
             .filter(|cached| cached.received.elapsed() <= interval * 2 + TIMEOUT)
-            .cloned();
-        self.poller.trigger();
-        if let Some(frame) = reply.as_ref().and_then(|cached| cached.value.as_ref()) {
-            self.startup = NetworkStartup::Done;
-            self.rates.apply(frame.clone(), &mut snapshot.processes);
+            .and_then(|cached| cached.value.clone());
+        if let Some(frame) = frame {
+            self.rates.apply(frame, &mut snapshot.processes);
             snapshot.process_network = true;
         } else {
-            if let Some(cached) = reply {
-                self.startup.empty_reply(cached.received);
-            }
             self.rates = Rates::default();
         }
-        self.rates.publish_memory();
-    }
-
-    /// Report an unsuccessful fallback once, after the service has answered.
-    pub fn take_startup_failure(&mut self) -> bool {
-        if matches!(self.startup, NetworkStartup::Unavailable) {
-            self.startup = NetworkStartup::Done;
-            return true;
-        }
-        false
     }
 }
 
@@ -515,7 +922,7 @@ mod tests {
             name: "example.exe".into(),
             enabled: true,
             priority: Some(Priority::Idle),
-            efficiency: None,
+            ..ProcessRule::default()
         }
     }
 
@@ -524,6 +931,20 @@ mod tests {
             pid,
             created: ProcessBirthMs::from_raw(10),
             name: "EXAMPLE.EXE".into(),
+            path: None,
+            threads: 1,
+            cpu: 0.0,
+            private_ws: 0,
+        }
+    }
+
+    #[test]
+    fn running_service_pid_enumeration_collects_shared_svchost_services_without_zero_pids() {
+        let map = enum_running_service_pids();
+        assert!(!map.contains_key(&0));
+        for names in map.values() {
+            assert!(!names.is_empty());
+            assert!(names.iter().all(|n| !n.is_empty()));
         }
     }
 
@@ -538,10 +959,10 @@ mod tests {
     #[test]
     fn rules_run_here_while_the_service_is_outdated() {
         use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
-        let name = crate::pipe_server::tests::name();
+        let name = crate::pipe::tests::name();
         // Answers the rule's request (dropped) and the Ping after it; a third
         // request would find no listener and fail.
-        let server = crate::pipe_server::tests::dropping_server(&name, crate::PROTOCOL - 1, 2);
+        let server = crate::pipe::tests::dropping_server(&name, crate::PROTOCOL - 1, 2);
         let service = std::process::id();
         let handle = Arc::new(Handle(
             unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, service) }.unwrap(),
@@ -810,91 +1231,7 @@ mod tests {
             processes: vec![process(42, 10)],
             sessions: Vec::new(),
             leaks: Vec::new(),
-            windows: Vec::new(),
             process_network: false,
-            local_network: LocalNetworkState::Unknown,
-        }
-    }
-
-    #[test]
-    fn pending_local_network_does_not_acquire_a_service_lease() {
-        let (tx, rx) = mpsc::channel();
-        let mut client = NetworkClient::with_reader(move || {
-            tx.send(()).unwrap();
-            None
-        });
-        let mut s = snapshot();
-        s.local_network = LocalNetworkState::Starting;
-        client.enrich(&mut s, Duration::from_secs(1));
-        assert!(!s.process_network);
-        s.process_network = true;
-        client.enrich(&mut s, Duration::from_secs(1));
-        assert!(s.process_network);
-        assert!(matches!(client.startup, NetworkStartup::Pending));
-        s.local_network = LocalNetworkState::Running;
-        client.local_decided(s.local_network);
-        s.process_network = true;
-        client.enrich(&mut s, Duration::from_secs(1));
-        // Dropping joins the reader and drains any queued trigger.
-        drop(client);
-        assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected));
-
-        let (tx, rx) = mpsc::channel();
-        let client = NetworkClient::with_reader(move || {
-            tx.send(()).unwrap();
-            None
-        });
-        s.local_network = LocalNetworkState::AccessDenied;
-        client.local_decided(s.local_network);
-        rx.recv_timeout(Duration::from_secs(2)).unwrap();
-    }
-
-    #[test]
-    fn local_recovery_stops_renewing_the_service_lease() {
-        let (tx, rx) = mpsc::channel();
-        let mut client = NetworkClient::with_reader(move || {
-            tx.send(()).unwrap();
-            Some((*frame("a", 1, 5000)).clone())
-        });
-        let mut s = snapshot();
-        s.local_network = LocalNetworkState::Stopped;
-        client.enrich(&mut s, Duration::from_secs(1));
-        rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        wait_for(|| client.poller.cache().lock().unwrap().is_some());
-        s.process_network = false;
-        client.enrich(&mut s, Duration::from_secs(1));
-        assert!(s.process_network);
-        rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        s.local_network = LocalNetworkState::Running;
-        client.enrich(&mut s, Duration::from_secs(1));
-        assert!(client.rates.previous.is_none());
-        drop(client);
-        assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected));
-    }
-
-    #[test]
-    fn startup_failure_waits_for_distinct_completed_empty_replies() {
-        for has_frame in [false, true] {
-            let mut client = NetworkClient::with_reader(|| None);
-            // Hold the shared cache so enrich sees only the supplied replies.
-            let cache = client.poller.cache().clone();
-            let _guard = cache.lock().unwrap();
-            let now = Instant::now();
-            let mut sample = |seconds, value| {
-                *client.poller.last_mut() = Some(crate::poller::CachedSnapshot {
-                    value,
-                    received: now - Duration::from_secs(seconds),
-                });
-                let mut s = snapshot();
-                s.local_network = LocalNetworkState::AccessDenied;
-                client.enrich(&mut s, Duration::from_secs(1));
-                (s.process_network, client.take_startup_failure())
-            };
-            assert_eq!(sample(2, None), (false, false));
-            assert_eq!(sample(2, None), (false, false));
-            let reply = has_frame.then(|| frame("a", 1, 5000));
-            assert_eq!(sample(1, reply), (has_frame, !has_frame));
-            assert_eq!(sample(0, None), (false, false));
         }
     }
 
@@ -918,7 +1255,6 @@ mod tests {
         let start = Instant::now();
         for _ in 0..100 {
             client.enrich(&mut snapshot(), Duration::from_secs(1));
-            assert!(!client.take_startup_failure());
         }
         release.send(()).unwrap();
         assert!(start.elapsed() < Duration::from_secs(1));
@@ -934,7 +1270,6 @@ mod tests {
         let mut s = snapshot();
         client.enrich(&mut s, Duration::from_secs(1));
         assert!(s.process_network);
-        assert!(matches!(client.startup, NetworkStartup::Done));
         available.store(false, Ordering::Relaxed);
         client.enrich(&mut snapshot(), Duration::from_secs(1));
         wait_for(|| {

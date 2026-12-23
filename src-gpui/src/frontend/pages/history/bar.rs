@@ -88,12 +88,12 @@ impl Desktop {
             let add_id = id.clone();
             let group = SharedString::from(format!("history-tab-{id}"));
             // Shown in a lane: tinted in its colour. The active lane's reading
-            // (with several lanes) is ringed 2 px wide, an overlaid one
-            // outlined in dashes, both in the reading's own colour (3:1 and
-            // more against the page). The 1 px border is always there, so that
-            // no state moves the tabs; the ring lies over it.
-            let border = if overlaid && !current {
-                reading.color
+            // (with several lanes) is ringed, an overlaid one outlined in dashes.
+            // The border is always there, so that no state moves the tabs.
+            let border = if current {
+                reading.color.opacity(0.6)
+            } else if overlaid {
+                reading.color.opacity(0.7)
             } else {
                 gpui_kit::gpui::transparent_black()
             };
@@ -107,25 +107,10 @@ impl Desktop {
                     .pl(px(10.))
                     .pr(px(4.))
                     .h(px(30.))
-                    .relative()
                     .rounded(px(6.))
                     .border_1()
                     .border_color(border)
                     .when(overlaid && !current, |d| d.border_dashed())
-                    .when(current, |d| {
-                        // Over the border: children start inside it.
-                        d.child(
-                            div()
-                                .absolute()
-                                .top(px(-1.))
-                                .bottom(px(-1.))
-                                .left(px(-1.))
-                                .right(px(-1.))
-                                .rounded(px(6.))
-                                .border_2()
-                                .border_color(reading.color),
-                        )
-                    })
                     .text_color(if shown { p.ink } else { p.muted })
                     .when(shown, |d| d.bg(reading.color.opacity(0.15)))
                     .when(!shown, |d| d.hover(move |s| s.bg(p.hover_strong)))
@@ -205,15 +190,9 @@ impl Desktop {
             .track_scroll(&tabs_scroll)
             .overflow_x_scroll()
             .on_scroll(cx.listener(move |this, event: &ScrollEvent, window, cx| {
-                // An upright wheel moves the tabs along while they overflow,
-                // a page at a time by the strip's width.
+                // An upright wheel moves the tabs along while they overflow.
                 let max = wheel_scroll.max_offset().x;
-                let width = wheel_scroll.bounds().size.width;
-                let delta = event.delta.pixel_delta_in(
-                    window.line_height(),
-                    size(width, width),
-                    window.scale_factor(),
-                );
+                let delta = event.delta.pixel_delta(window.line_height());
                 if max <= px(0.) || delta.y == px(0.) || delta.x != px(0.) {
                     return;
                 }

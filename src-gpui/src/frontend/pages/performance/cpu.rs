@@ -1,8 +1,6 @@
 //! CPU performance view, core filter menu, overall/logical chart transitions, and core grid.
 use super::super::super::*;
 use super::{MAIN_MIN, cpu_motion, fmt_cache, ghz, kernel_fade, missing};
-use crate::frontend::plain::{PlainStyled as _, plain, plain_text};
-use argus_view_logic::sensor_gap::SensorGap;
 use charts::{ChartHeight, Line, Look, MetricFormat, Scale};
 
 /// Whether the CPU graphs draw kernel time under the usage curves.
@@ -20,11 +18,13 @@ const CORE_KERNEL_FILL: f32 = 0.4;
 const CORE_GRID_COMFORT: f32 = 300.;
 
 /// How the logical processors' cards draw their captions: the row laid out
-/// above the chart frame (none while hidden); whether the caption and the
-/// frequency are drawn at all (also while they fade out).
+/// above the chart frame (none while hidden) and whether it holds the
+/// frequency; whether the caption and the frequency are drawn at all (also
+/// while they fade out).
 #[derive(Clone, Copy)]
 struct CardCaption {
     row: Pixels,
+    full: bool,
     shown: bool,
     detail: bool,
 }
@@ -160,13 +160,13 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let logical = self.perf.cpu_mode == CpuMode::Logical;
-        let mut items = CpuMode::ALL
-            .iter()
-            .map(|&mode| {
+        let logical = self.perf.cpu_mode == "logical";
+        let mut items = ["overall", "logical"]
+            .into_iter()
+            .map(|mode| {
                 MenuItem::new(
                     label(&format!("performance.cpu.view.{mode}")),
-                    FrontendAction::CpuMode(mode),
+                    FrontendAction::CpuMode(mode.into()),
                 )
                 .checked(self.perf.cpu_mode == mode)
             })
@@ -212,13 +212,17 @@ impl Desktop {
         let cpu = &hw.cpu;
         let pages = self.segments(
             "cpu-page",
-            DevicePage::ALL
-                .iter()
-                .map(|&page| {
+            ["overview", "details"]
+                .into_iter()
+                .map(|page| {
                     (
                         label(&format!("performance.cpu.page.{page}")),
                         None,
-                        FrontendAction::CpuPage(page),
+                        FrontendAction::CpuMode(if page == "details" {
+                            "details".into()
+                        } else {
+                            self.perf.cpu_mode.clone()
+                        }),
                         self.perf.cpu_page == page,
                     )
                 })
@@ -229,8 +233,9 @@ impl Desktop {
             label("common.resource.cpu"),
             Some(cpu.name.clone()),
             Some(pages),
+            cx,
         )];
-        if self.perf.cpu_page == DevicePage::Details {
+        if self.perf.cpu_page == "details" {
             out.push(self.cpu_details(hw, window, cx));
             return out;
         }
@@ -239,7 +244,7 @@ impl Desktop {
         let kinds = CoreKind::present(cpu);
         let hybrid = !kinds.is_empty();
         let filter = self.core_filter(&kinds);
-        let logical = self.perf.cpu_mode == CpuMode::Logical;
+        let logical = self.perf.cpu_mode == "logical";
         out.push(self.cpu_graphs(logical, hybrid, &filter, window, cx));
         // Live figures.
         let mut stats = vec![
@@ -248,6 +253,7 @@ impl Desktop {
                 format!("{}", f64::from(sys.cpu).round()),
                 Some("%".into()),
                 None,
+                cx,
             ),
             self.stat(
                 label("performance.cpu.speed"),
@@ -258,6 +264,7 @@ impl Desktop {
                     .unwrap_or_else(missing),
                 Some("GHz".into()),
                 None,
+                cx,
             ),
         ];
         if hybrid {
@@ -284,22 +291,19 @@ impl Desktop {
                         ),
                         Some("GHz".into()),
                         None,
+                        cx,
                     ));
                 }
             }
         }
-        match (cpu_temperature(hw), self.missing_sensor_gap()) {
-            (Some(celsius), _) => stats.push(self.stat(
+        if let Some(celsius) = cpu_temperature(hw) {
+            stats.push(self.stat(
                 label("common.resource.temperature"),
                 format!("{}", celsius.round()),
                 Some("°C".into()),
                 None,
-            )),
-            // Why there is none, rather than no tile: a missing tile read
-            // as Argus not knowing processors' temperatures at all (#448).
-            (None, Some(gap)) => stats.push(self.sensor_stat(gap, cx)),
-            // The sensors are starting.
-            (None, None) => {}
+                cx,
+            ));
         }
         // One power figure, its source named on hover. Graphics power belongs
         // to the GPU view, where its source is named.
@@ -309,6 +313,7 @@ impl Desktop {
                 charts::watts(watts),
                 Some("W".into()),
                 None,
+                cx,
             );
             stats.push(self.hinted("cpu-stat-power", Some(label(source)), stat));
         }
@@ -317,12 +322,13 @@ impl Desktop {
             (sys.thread_count, "performance.cpu.threads"),
             (sys.handle_count, "performance.cpu.handles"),
         ] {
-            stats.push(self.stat(label(title), theme::count(f64::from(value)), None, None));
+            stats.push(self.stat(label(title), theme::count(f64::from(value)), None, None, cx));
         }
         stats.push(self.stat_element(
             label("performance.cpu.uptime"),
             self.uptime_value(sys.uptime_ms as f64),
             None,
+            cx,
         ));
         // Specs.
         let base_source = match cpu.base_source {
@@ -416,56 +422,10 @@ impl Desktop {
             ));
         }
         out.push(self.perf_stats(stats, specs, true, window));
-        // Not under the processors' grid: the bar's height would come out of
-        // the grid's, which keeps `CORE_GRID_COMFORT` and makes the view
-        // scroll instead (by some 60 px in a 1240 × 800 window). The
-        // temperature figure still says why and leads to the setting
-        // (`sensor_stat`).
-        if !logical {
-            out.extend(self.cpu_sensor_bar(cx).map(|bar| {
-                div()
-                    .mt(px(18.))
-                    .max_w(px(720.))
-                    .child(bar)
-                    .into_any_element()
-            }));
+        if self.kernel_sensors_supported() && hw.cpu_sensors.is_none() {
+            out.push(self.perf_note(label("performance.cpu.thermalMissing")));
         }
         out
-    }
-
-    /// The temperature tile while the kernel sensors give none: why, quiet,
-    /// with an info mark; the reason on hover, and a click opens the setting
-    /// that helps, where one does.
-    fn sensor_stat(&self, gap: SensorGap, cx: &mut Context<Self>) -> AnyElement {
-        let p = self.nav.palette;
-        let value = div()
-            .flex()
-            .items_baseline()
-            .gap(px(4.))
-            // Keeps the figures' line, so that the tile is as tall as theirs.
-            .child(div().w(px(0.)).child("\u{200b}"))
-            .child(
-                div()
-                    .text_size(theme::font(15.))
-                    .text_color(p.muted)
-                    .child(label(gap.word())),
-            )
-            .child(icon("InfoIcon", p.faint).size(px(13.)))
-            .into_any_element();
-        let stat = self.stat_element(label("common.resource.temperature"), value, None);
-        let stat = self.hinted("cpu-stat-temperature", Some(gap.reason()), stat);
-        if gap.remedy().is_none() {
-            return stat;
-        }
-        div()
-            .id("cpu-stat-temperature-go")
-            .min_w_0()
-            .cursor_pointer()
-            .on_click(
-                cx.listener(move |this, _, window, cx| this.go_to_sensors(Some(gap), window, cx)),
-            )
-            .child(stat)
-            .into_any_element()
     }
 
     /// The CPU chart area: the overall graph or the logical processors' grid.
@@ -569,6 +529,7 @@ impl Desktop {
                         .collect::<Vec<_>>();
                     let caption = CardCaption {
                         row: ghost_caption.height,
+                        full: ghost_caption.detail > 0.5,
                         shown: ghost_caption.height > px(0.),
                         detail: ghost_caption.detail > 0.5,
                     };
@@ -854,15 +815,11 @@ impl Desktop {
         // The cards of the arrangement take their places in its fractions, so
         // that they follow the grid in the frame it changes size; cards going
         // stay where they were.
-        let target_ordinals: HashMap<usize, usize> = targets
-            .iter()
-            .enumerate()
-            .map(|(ordinal, (target, _))| (*target, ordinal))
-            .collect();
         let slot = |index: usize| {
-            target_ordinals
-                .get(&index)
-                .map(|&ordinal| cpu_motion::Slot {
+            targets
+                .iter()
+                .position(|(target, _)| *target == index)
+                .map(|ordinal| cpu_motion::Slot {
                     grid: arrangement,
                     ordinal,
                 })
@@ -900,6 +857,7 @@ impl Desktop {
         let laid = arrangement.caption;
         let caption = CardCaption {
             row: laid.height,
+            full: laid.detail > 0.,
             shown: moving
                 .as_ref()
                 .map_or(laid.height > px(0.), |moving| moving.shows_caption()),
@@ -984,23 +942,32 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.nav.palette;
+        let core_temperatures = self
+            .snapshot
+            .as_deref()
+            .and_then(|snap| snap.hardware.cpu_sensors.as_ref())
+            .map(|sensors| {
+                sensors
+                    .core_temperatures
+                    .iter()
+                    .map(|core| ((core.group, core.processor), f64::from(core.celsius)))
+                    .collect::<HashMap<_, _>>()
+            })
+            .unwrap_or_default();
         let mut grid = div()
             .relative()
             .w_full()
             .flex_1()
             .min_h(min_height)
             .children(measure);
-        let moving_lives: HashMap<usize, &cpu_motion::CardLives> = moving
-            .map(|moving| {
+        for (index, card, slot) in cards {
+            let lives = moving.and_then(|moving| {
                 moving
                     .cards
                     .iter()
-                    .map(|card| (card.index, &card.lives))
-                    .collect()
-            })
-            .unwrap_or_default();
-        for (index, card, slot) in cards {
-            let lives = moving_lives.get(index).map(|lives| (*lives).clone());
+                    .find(|moving| moving.index == *index)
+                    .map(|moving| moving.lives.clone())
+            });
             grid = grid.child(self.core_card(
                 *index,
                 *card,
@@ -1010,6 +977,7 @@ impl Desktop {
                 hybrid,
                 kernel,
                 interactive,
+                &core_temperatures,
                 cx,
             ));
         }
@@ -1058,6 +1026,7 @@ impl Desktop {
         hybrid: bool,
         kernel: f32,
         interactive: bool,
+        core_temperatures: &HashMap<(u16, u8), f64>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         use super::super::super::shift::{Anchor, live};
@@ -1135,18 +1104,76 @@ impl Desktop {
             }
             None => chart,
         };
+        let thread = threads.get(index);
+        let core = thread
+            .map(|t| t.core.to_string())
+            .unwrap_or_else(|| "?".into());
+        let mut tip = match (hybrid, kind) {
+            (false, _) => tr!("performance.cpu.coreTip", index = index, core = core),
+            (_, CoreKind::Performance) => {
+                tr!("performance.cpu.coreTipP", index = index, core = core)
+            }
+            (_, CoreKind::Efficient) => {
+                tr!("performance.cpu.coreTipE", index = index, core = core)
+            }
+            (_, CoreKind::LowPower) => {
+                tr!("performance.cpu.coreTipLp", index = index, core = core)
+            }
+        };
+        if let Some(celsius) =
+            thread.and_then(|t| core_temperatures.get(&(t.group, t.processor)).copied())
+        {
+            tip.push_str(&format!(
+                "\n{}: {} °C",
+                label("common.resource.temperature"),
+                celsius.round()
+            ));
+        }
+        if kernel > 0.
+            && let Some(share) = self
+                .snapshot
+                .as_deref()
+                .and_then(|snap| snap.system.core_kernel.get(index).copied().flatten())
+                .map(f64::from)
+        {
+            tip.push_str(&format!(
+                "\n{}: {}%",
+                label("performance.cpu.kernelTime"),
+                share.round()
+            ));
+        }
         let mhz = hw
             .and_then(|hw| hw.core_mhz.get(index).copied())
             .map(f64::from)
             .unwrap_or(0.);
-        let name = plain()
+        // What the caption leaves out, the tooltip tells, below the
+        // processor's name.
+        let mut left_out = String::new();
+        if caption.row <= px(0.)
+            && let Some(load) = value
+        {
+            left_out.push_str(&format!(
+                "\n{}: {}%",
+                label("performance.cpu.utilization"),
+                load.round()
+            ));
+        }
+        if mhz > 0. && !caption.full {
+            left_out.push_str(&format!(
+                "\n{}: {}",
+                label("performance.cpu.speed"),
+                ghz(mhz)
+            ));
+        }
+        tip.insert_str(tip.find('\n').unwrap_or(tip.len()), &left_out);
+        let name = div()
             .flex()
             .items_center()
             .gap(px(6.))
             .min_w_0()
             .when(hybrid, |d| {
                 d.child(
-                    plain()
+                    div()
                         .flex_none()
                         .min_w(px(15.))
                         .px(px(3.))
@@ -1157,21 +1184,23 @@ impl Desktop {
                         .font_weight(FontWeight::BOLD)
                         .line_height(px(15.))
                         .text_center()
-                        .child(plain_text(kind.badge())),
+                        .child(kind.badge()),
                 )
             })
             .child(
-                plain_text(index.to_string())
+                div()
                     .text_size(theme::font(12.))
-                    .font_weight(FontWeight::MEDIUM),
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(index.to_string()),
             )
             .when(mhz > 0. && caption.detail, |d| {
-                let frequency = plain_text(ghz(mhz))
+                let frequency = div()
                     .ml(px(2.))
                     .min_w_0()
                     .truncate()
                     .text_size(theme::font(11.))
-                    .text_color(p.muted);
+                    .text_color(p.muted)
+                    .child(ghz(mhz));
                 d.child(match &lives {
                     Some(lives) => live(
                         frequency,
@@ -1183,21 +1212,22 @@ impl Desktop {
                     None => frequency.into_any_element(),
                 })
             });
-        let load = plain()
+        let load = div()
             .flex_none()
             .flex()
             .items_baseline()
             .text_size(theme::font(13.))
             .font_weight(FontWeight::SEMIBOLD)
             .map(|d| match value {
-                Some(load) => d.child(plain_text(format!("{}", load.round()))).child(
-                    plain_text("%")
+                Some(load) => d.child(format!("{}", load.round())).child(
+                    div()
                         .ml(px(1.))
                         .text_size(theme::font(10.5))
                         .font_weight(FontWeight::NORMAL)
-                        .text_color(p.muted),
+                        .text_color(p.muted)
+                        .child("%"),
                 ),
-                None => d.child(plain_text(missing())),
+                None => d.child(missing()),
             });
         let (name, load) = match &lives {
             Some(lives) => (
@@ -1209,19 +1239,16 @@ impl Desktop {
                 )
                 .into_any_element(),
                 live(
-                    left_to_right(load),
+                    load,
                     lives.right.clone(),
                     Anchor::TopLeft,
                     Rc::new(Cell::new(Point::default())),
                 )
                 .into_any_element(),
             ),
-            None => (
-                name.into_any_element(),
-                left_to_right(load).into_any_element(),
-            ),
+            None => (name.into_any_element(), load.into_any_element()),
         };
-        let head = plain()
+        let head = div()
             .h(header)
             .flex_shrink_0()
             .flex()
@@ -1239,7 +1266,11 @@ impl Desktop {
             if caption.row > px(0.) {
                 head.into_any_element()
             } else {
-                head.absolute_top().into_any_element()
+                head.absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .into_any_element()
             }
         });
         let cell = div()
@@ -1262,10 +1293,9 @@ impl Desktop {
             .children(head)
             .child(chart);
         let cell = if interactive {
-            // Twenty and more cards draw their captions with every sample: the
-            // boxes are plain (nothing in them listens), and the tooltip text
-            // is written only while it shows (`CoreHint`).
-            core_tooltip(cell.id(("core-cell", index)), index, cx.weak_entity()).into_any_element()
+            cell.id(("core-cell", index))
+                .tooltip(move |window, cx| widgets::tooltip(tip.clone(), window, cx))
+                .into_any_element()
         } else {
             cell.into_any_element()
         };
@@ -1278,8 +1308,10 @@ impl Desktop {
         match slot {
             Some(slot) => {
                 let (left, top, width, height) = slot.fractions();
-                plain()
-                    .absolute_at(relative(left), relative(top))
+                div()
+                    .absolute()
+                    .left(relative(left))
+                    .top(relative(top))
                     .w(relative(width))
                     .h(relative(height))
                     .child(cell)
@@ -1287,376 +1319,5 @@ impl Desktop {
             }
             None => cell,
         }
-    }
-}
-
-/// What a logical processor's tooltip tells, written while it shows: its
-/// name and core, what its caption leaves out, its temperature and its
-/// kernel time, by the sample and the grid the page shows.
-struct CoreTip {
-    snapshot: Option<Arc<argus_core::Snapshot>>,
-    index: usize,
-    /// What the grid's captions show (`perf.core_caption`); the tooltip
-    /// tells what they leave out.
-    caption: model::CoreCaption,
-    /// The kernel time layer is shown.
-    kernel: bool,
-}
-
-impl CoreTip {
-    /// Whether `other` tells the same: of the same sample and grid.
-    fn same(&self, other: &Self) -> bool {
-        let sample = match (&self.snapshot, &other.snapshot) {
-            (Some(one), Some(other)) => Arc::ptr_eq(one, other),
-            (one, other) => one.is_none() && other.is_none(),
-        };
-        sample
-            && (self.index, self.caption, self.kernel) == (other.index, other.caption, other.kernel)
-    }
-
-    fn text(&self) -> String {
-        let index = self.index;
-        let snapshot = self.snapshot.as_deref();
-        let cpu = snapshot.map(|snap| &snap.hardware.cpu);
-        let thread = cpu.and_then(|cpu| cpu.threads.get(index));
-        let core = thread
-            .map(|t| t.core.to_string())
-            .unwrap_or_else(|| "?".into());
-        // The type its card shows, by this sample's topology.
-        let hybrid = cpu.is_some_and(|cpu| !CoreKind::present(cpu).is_empty());
-        let mut tip = match (hybrid, CoreKind::of(thread)) {
-            (false, _) => tr!("performance.cpu.coreTip", index = index, core = core),
-            (_, CoreKind::Performance) => {
-                tr!("performance.cpu.coreTipP", index = index, core = core)
-            }
-            (_, CoreKind::Efficient) => {
-                tr!("performance.cpu.coreTipE", index = index, core = core)
-            }
-            (_, CoreKind::LowPower) => {
-                tr!("performance.cpu.coreTipLp", index = index, core = core)
-            }
-        };
-        // The last reading of the processor, as a map built from them would hold.
-        let celsius = thread.and_then(|t| {
-            snapshot?
-                .hardware
-                .cpu_sensors
-                .as_ref()?
-                .core_temperatures
-                .iter()
-                .rev()
-                .find(|core| (core.group, core.processor) == (t.group, t.processor))
-                .map(|core| f64::from(core.celsius))
-        });
-        if let Some(celsius) = celsius {
-            tip.push_str(&format!(
-                "\n{}: {} °C",
-                label("common.resource.temperature"),
-                celsius.round()
-            ));
-        }
-        if self.kernel
-            && let Some(share) = snapshot
-                .and_then(|snap| snap.system.core_kernel.get(index).copied().flatten())
-                .map(f64::from)
-        {
-            tip.push_str(&format!(
-                "\n{}: {}%",
-                label("performance.cpu.kernelTime"),
-                share.round()
-            ));
-        }
-        // What the caption leaves out, the tooltip tells, below the
-        // processor's name.
-        let mut left_out = String::new();
-        if self.caption == model::CoreCaption::Hidden
-            && let Some(load) = snapshot
-                .and_then(|snap| snap.system.cores.get(index).copied().flatten())
-                .map(f64::from)
-        {
-            left_out.push_str(&format!(
-                "\n{}: {}%",
-                label("performance.cpu.utilization"),
-                load.round()
-            ));
-        }
-        let mhz = snapshot
-            .and_then(|snap| snap.hardware.core_mhz.get(index).copied())
-            .map(f64::from)
-            .unwrap_or(0.);
-        if mhz > 0. && self.caption != model::CoreCaption::Full {
-            left_out.push_str(&format!(
-                "\n{}: {}",
-                label("performance.cpu.speed"),
-                ghz(mhz)
-            ));
-        }
-        tip.insert_str(tip.find('\n').unwrap_or(tip.len()), &left_out);
-        tip
-    }
-}
-
-/// Where the tooltip of a processor's card reads what it tells.
-trait CoreSource: Clone + 'static {
-    /// Processor `index`'s tooltip by what the page shows now; none once the
-    /// page has gone.
-    fn read(&self, index: usize, cx: &App) -> Option<CoreTip>;
-
-    /// Hears of each hint built over it (the tests find them so).
-    #[cfg(test)]
-    fn built(&self, _: &AnyView) {}
-}
-
-impl CoreSource for WeakEntity<Desktop> {
-    fn read(&self, index: usize, cx: &App) -> Option<CoreTip> {
-        let desktop = self.upgrade()?;
-        let desktop = desktop.read(cx);
-        Some(CoreTip {
-            snapshot: desktop.snapshot.clone(),
-            index,
-            caption: desktop.perf.core_caption.get(),
-            kernel: desktop.prefs.get(KERNEL_TIME, true),
-        })
-    }
-}
-
-/// `cell`, processor `index`'s card, with its tooltip (`CoreHint`), which
-/// reads from `source` once it shows.
-fn core_tooltip(cell: Stateful<Div>, index: usize, source: impl CoreSource) -> Stateful<Div> {
-    cell.tooltip(move |_, cx| CoreHint::view(index, source.clone(), cx))
-}
-
-/// A logical processor's tooltip as it shows. GPUI builds a tooltip once, when
-/// it appears, and draws the view it got with every frame of the window; this
-/// page draws a frame with every sample. The hint reads the page each time it
-/// is drawn, so that while the pointer rests on the card its readings follow
-/// the samples, and what it tells of the caption follows the grid; it writes
-/// its text again only when the sample or the grid changed, and builds the
-/// hint again only when the text did.
-struct CoreHint<S> {
-    index: usize,
-    source: S,
-    /// What the text was written from, the text and the hint drawing it.
-    shown: Option<(CoreTip, String, AnyView)>,
-}
-
-impl<S: CoreSource> CoreHint<S> {
-    fn view(index: usize, source: S, cx: &mut App) -> AnyView {
-        let hint = cx.new(|_| Self {
-            index,
-            source,
-            shown: None,
-        });
-        #[cfg(test)]
-        hint.read(cx).source.built(&hint.clone().into());
-        hint.into()
-    }
-
-    #[cfg(test)]
-    fn shown(&self) -> Option<(String, EntityId)> {
-        (self.shown.as_ref()).map(|(_, text, view)| (text.clone(), view.entity_id()))
-    }
-}
-
-impl<S: CoreSource> Render for CoreHint<S> {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let now = self.source.read(self.index, cx);
-        // Frames between samples (the curves move on) draw the hint as it
-        // is, as do those after the page has gone.
-        if let Some((from, _, view)) = &self.shown
-            && now.as_ref().is_none_or(|now| now.same(from))
-        {
-            return view.clone().into_any_element();
-        }
-        let Some(now) = now else {
-            return div().into_any_element();
-        };
-        let text = now.text();
-        let view = match self.shown.take() {
-            Some((_, shown, view)) if shown == text => view,
-            _ => widgets::tooltip(text.clone(), window, cx),
-        };
-        self.shown = Some((now, text, view.clone()));
-        view.into_any_element()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{CoreHint, CoreSource, CoreTip, core_tooltip, model::CoreCaption};
-    use gpui_test::{
-        AnyView, App, AppContext as _, Context, EntityId, InteractiveElement as _, IntoElement,
-        Modifiers, ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext,
-        Window, WindowHandle, div, point, px,
-    };
-    use std::{cell::RefCell, rc::Rc, sync::Arc, time::Duration};
-
-    fn with_load(load: f32) -> Arc<argus_core::Snapshot> {
-        let mut snapshot = argus_core::Snapshot::default();
-        snapshot.system.cores = vec![Some(load)];
-        Arc::new(snapshot)
-    }
-
-    /// A hybrid CPU's sample, its first processor an efficiency core.
-    fn efficient(load: f32) -> Arc<argus_core::Snapshot> {
-        let mut snapshot = argus_core::Snapshot::default();
-        snapshot.system.cores = vec![Some(load)];
-        let mut cpu = argus_core::hardware::CpuInfo::default();
-        (cpu.performance_cores, cpu.efficiency_cores) = (1, 1);
-        cpu.threads = vec![argus_core::hardware::CpuThread {
-            efficient: true,
-            ..Default::default()
-        }];
-        snapshot.hardware.cpu = Arc::new(cpu);
-        Arc::new(snapshot)
-    }
-
-    /// What the page shows, as a test sets it, and the hints built over it.
-    #[derive(Clone)]
-    struct Page {
-        shows: Rc<RefCell<(Arc<argus_core::Snapshot>, CoreCaption)>>,
-        hints: Rc<RefCell<Vec<AnyView>>>,
-    }
-
-    impl Page {
-        fn new(sample: Arc<argus_core::Snapshot>, caption: CoreCaption) -> Self {
-            Self {
-                shows: Rc::new(RefCell::new((sample, caption))),
-                hints: Rc::default(),
-            }
-        }
-
-        fn show(&self, sample: Arc<argus_core::Snapshot>, caption: CoreCaption) {
-            *self.shows.borrow_mut() = (sample, caption);
-        }
-
-        /// The first processor's tooltip by what the page shows.
-        fn tip(&self) -> CoreTip {
-            let (sample, caption) = self.shows.borrow().clone();
-            CoreTip {
-                snapshot: Some(sample),
-                index: 0,
-                caption,
-                kernel: false,
-            }
-        }
-    }
-
-    impl CoreSource for Page {
-        fn read(&self, index: usize, _: &App) -> Option<CoreTip> {
-            Some(CoreTip {
-                index,
-                ..self.tip()
-            })
-        }
-
-        fn built(&self, hint: &AnyView) {
-            self.hints.borrow_mut().push(hint.clone());
-        }
-    }
-
-    /// The first processor's card, its tooltip bound as `core_card` binds it.
-    struct Card(Page);
-
-    impl Render for Card {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let cell = div().id(("core-cell", 0usize)).w(px(120.)).h(px(90.));
-            div()
-                .size_full()
-                .child(core_tooltip(cell, 0, self.0.clone()))
-        }
-    }
-
-    fn draw(cx: &mut TestAppContext, window: WindowHandle<Card>) {
-        cx.update_window(window.into(), |_, window, cx| {
-            window.refresh();
-            window.draw(cx).clear(cx);
-        })
-        .unwrap();
-    }
-
-    /// The card in a window, the pointer resting on it until its tooltip shows.
-    fn rest_on(cx: &mut TestAppContext, page: &Page) -> WindowHandle<Card> {
-        cx.update(gpui_kit::init);
-        let window = cx.add_window({
-            let page = page.clone();
-            |_, _| Card(page)
-        });
-        draw(cx, window);
-        let mut visual = VisualTestContext::from_window(window.into(), cx);
-        visual.simulate_mouse_move(point(px(30.), px(30.)), None, Modifiers::default());
-        cx.executor().advance_clock(Duration::from_secs(1));
-        cx.run_until_parked();
-        draw(cx, window);
-        window
-    }
-
-    /// The text of the tooltip shown and the hint drawing it.
-    fn drawn(cx: &mut TestAppContext, page: &Page) -> (String, EntityId) {
-        let hint = {
-            let hints = page.hints.borrow();
-            assert_eq!(hints.len(), 1, "one tooltip while the pointer rests");
-            hints[0].clone()
-        };
-        let Ok(hint) = hint.downcast::<CoreHint<Page>>() else {
-            panic!("a core card's tooltip is a core hint");
-        };
-        cx.read(|cx| hint.read(cx).shown())
-            .expect("the hint is drawn")
-    }
-
-    #[test]
-    fn a_core_tooltip_follows_the_samples_while_the_pointer_rests() {
-        let mut cx = TestAppContext::single();
-        // The captions are hidden: the tooltip tells the load.
-        let page = Page::new(with_load(12.), CoreCaption::Hidden);
-        let window = rest_on(&mut cx, &page);
-        let (first, hint) = drawn(&mut cx, &page);
-        assert_eq!(first, page.tip().text());
-
-        // Frames between samples draw the same hint, as does a sample that
-        // tells the same.
-        draw(&mut cx, window);
-        assert_eq!(drawn(&mut cx, &page), (first.clone(), hint));
-        page.show(with_load(12.), CoreCaption::Hidden);
-        draw(&mut cx, window);
-        assert_eq!(drawn(&mut cx, &page), (first.clone(), hint));
-
-        // The next sample draws the window again; the pointer rests.
-        page.show(with_load(87.), CoreCaption::Hidden);
-        draw(&mut cx, window);
-        let next = page.tip().text();
-        assert_ne!(first, next);
-        assert_eq!(drawn(&mut cx, &page).0, next);
-    }
-
-    #[test]
-    fn a_core_tooltip_follows_the_grid_while_the_pointer_rests() {
-        let mut cx = TestAppContext::single();
-        let sample = with_load(23.);
-        let page = Page::new(sample.clone(), CoreCaption::Short);
-        let window = rest_on(&mut cx, &page);
-        let short = drawn(&mut cx, &page).0;
-        assert_eq!(short, page.tip().text());
-
-        // The grid lays its cards out without captions (more processors, a
-        // smaller window): the tooltip tells the load they no longer show.
-        page.show(sample.clone(), CoreCaption::Hidden);
-        draw(&mut cx, window);
-        let hidden = drawn(&mut cx, &page).0;
-        assert_eq!(hidden, page.tip().text());
-        assert_eq!(hidden.lines().count(), short.lines().count() + 1);
-
-        // The captions come back: the tooltip leaves the load to them.
-        page.show(sample, CoreCaption::Short);
-        draw(&mut cx, window);
-        assert_eq!(drawn(&mut cx, &page).0, short);
-
-        // The processor's type is the one this sample's topology gives.
-        page.show(efficient(23.), CoreCaption::Short);
-        draw(&mut cx, window);
-        let typed = drawn(&mut cx, &page).0;
-        assert_eq!(typed, page.tip().text());
-        assert_ne!(typed.lines().next(), short.lines().next());
     }
 }

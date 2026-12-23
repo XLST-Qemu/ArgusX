@@ -6,22 +6,23 @@
 
 pub mod actions;
 pub mod app_windows;
-#[cfg(windows)]
-pub(crate) mod bounded_worker;
+mod bounded_worker;
+pub mod block;
 pub mod collector;
 pub mod connections;
+pub mod core_isolation;
 #[cfg(windows)]
 mod cpu;
-mod cycles;
 #[cfg(windows)]
 pub mod debugger;
 pub mod details;
 pub mod diagnostics;
 #[cfg(windows)]
 pub mod disk_process;
+pub mod dpc;
+pub mod dpc_tweaks;
 #[cfg(windows)]
 pub mod dump;
-mod error;
 pub mod filelock;
 pub mod gpu_process;
 pub mod handles;
@@ -29,15 +30,15 @@ pub mod hardware;
 pub mod history;
 pub mod i18n;
 pub mod identity;
-pub mod inspector;
+pub mod inspect;
+pub mod jobs;
 pub mod leaks;
+pub mod memory;
 pub mod meta;
-pub mod monitors;
 #[cfg(windows)]
 pub mod net_process;
 #[cfg(windows)]
 mod nt;
-pub mod os_message;
 #[cfg(windows)]
 mod package;
 #[cfg(windows)]
@@ -49,6 +50,7 @@ pub mod power;
 pub mod privilege;
 pub mod process;
 pub mod rules;
+pub mod scheduling;
 mod serde_intern;
 pub mod services;
 pub mod sessions;
@@ -64,6 +66,7 @@ mod util;
 pub mod watch;
 mod webview;
 pub mod work_units;
+pub mod xlst;
 
 #[cfg(windows)]
 pub use collector::Collector;

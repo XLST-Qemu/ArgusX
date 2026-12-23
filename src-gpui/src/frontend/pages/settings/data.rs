@@ -1,19 +1,16 @@
-//! Data and history: the sampling interval and the background intervals
-//! (the tray's is on the Components page), freeing memory while the window
-//! is hidden, the byte and network units and clearing the history. The
-//! history's own cards are in `history::settings`.
-use super::super::section_rail::{SectionCard, folding};
+//! Data and history: the sampling interval and the background intervals,
+//! freeing memory while the window is hidden, the byte and network units and
+//! clearing the history. The history's own cards are in `history::settings`.
 use super::*;
 use crate::frontend::units::{self, ByteUnit, ByteUnitExt, MEGA};
-use crate::settings::Settings;
 
-/// The background interval the settings hold for `away` ("minimized" or
-/// "tray"), ms.
-fn background_interval(settings: &Settings, away: &str) -> u64 {
+/// The setting that holds the background interval for `away`
+/// ("minimized" or "tray").
+fn background_field(away: &str) -> &'static str {
     if away == "minimized" {
-        settings.minimized_interval
+        "minimizedInterval"
     } else {
-        settings.tray_interval
+        "trayInterval"
     }
 }
 
@@ -22,7 +19,8 @@ impl Desktop {
 
     pub(super) fn data_cards(
         &mut self,
-        cards: &mut Vec<SectionCard>,
+        settings: &Value,
+        cards: &mut Vec<AnyElement>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -54,15 +52,14 @@ impl Desktop {
             "settings.data.intervalDesc",
             vec![interval],
         ));
-        // The tray's interval is on the Components page.
         cards.push(self.background_card(
             "settings",
             "minimizedInterval",
             "MinimizeIcon",
             "minimized",
-            window,
             cx,
         ));
+        cards.push(self.background_card("data", "trayInterval", "TimerIcon", "tray", cx));
         let minutes = self.release_hidden_minutes();
         let release = self.select(
             "settings-release-hidden",
@@ -146,7 +143,58 @@ impl Desktop {
             "settings.data.netUnit.desc",
             vec![units],
         ));
-        self.history_cards(cards, window, cx);
+        let import = self
+            .btn(
+                "import-config",
+                label("settings.data.config.import"),
+                Some("DownloadIcon"),
+                Tone::Plain,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.ask(
+                    label("settings.data.config.importConfirmTitle"),
+                    label("settings.data.config.importConfirmBody"),
+                    label("settings.data.config.importConfirm"),
+                    true,
+                    |this, window, cx| {
+                        this.request(
+                            crate::app_command::AppCommand::ImportConfig { path: None },
+                            None,
+                            crate::app_command::RequestMeta::default(),
+                            window,
+                            cx,
+                        );
+                    },
+                    window,
+                    cx,
+                );
+            }))
+            .into_any_element();
+        let export = self
+            .btn(
+                "export-config",
+                label("settings.data.config.export"),
+                Some("UploadIcon"),
+                Tone::Plain,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.request(
+                    crate::app_command::AppCommand::ExportConfig { path: None },
+                    None,
+                    crate::app_command::RequestMeta::default(),
+                    window,
+                    cx,
+                );
+            }))
+            .into_any_element();
+        cards.push(self.setting_text(
+            "configTransfer",
+            "SettingsIcon",
+            "settings.data.config.title",
+            "settings.data.config.desc",
+            vec![import, export],
+        ));
+        self.history_setting_cards(settings, cards, window, cx);
     }
 
     pub(in crate::frontend) fn clear_history(
@@ -155,10 +203,10 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         let size = theme::bytes(
-            self.held
-                .history_usage
-                .get()
-                .map_or(0., |usage| usage.usage.bytes as f64),
+            self.data
+                .get("historyUsage")
+                .map(|v| number(v, "bytes"))
+                .unwrap_or(0.),
             false,
         );
         self.ask(
@@ -184,19 +232,18 @@ impl Desktop {
         );
     }
 
-    /// How often to sample while minimized or in the tray. `superseded` while
-    /// a monitor keeps sampling at the refresh interval (`background_superseded`):
-    /// faded, yet it still takes a choice for when the interval applies again.
+    /// How often to sample while minimized or in the tray; under 5 s only
+    /// after a warning.
     pub(in crate::frontend) fn background_select(
         &self,
         place: &str,
         away: &'static str,
-        superseded: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let current = background_interval(&self.held.settings, away);
+        let settings = &self.data["settings"];
+        let current = settings[background_field(away)].as_u64();
         let choices = crate::settings::BACKGROUND_INTERVALS;
-        self.select_superseded(
+        self.select(
             format!("{place}-background-{away}"),
             label(&format!("settings.data.{away}.title")),
             choices
@@ -208,146 +255,67 @@ impl Desktop {
                     )
                 })
                 .collect(),
-            choices.iter().position(|ms| *ms == current),
-            superseded,
+            choices.iter().position(|ms| Some(*ms) == current),
+            false,
             move |this, index, window, cx| {
                 let ms = choices[index];
-                this.edit_settings(
-                    crate::frontend::backend::settings_edit::background_intervals(away, ms),
-                    window,
-                    cx,
-                );
+                let save = move |this: &mut Desktop,
+                                 window: &mut Window,
+                                 cx: &mut Context<Desktop>| {
+                    let settings = &this.data["settings"];
+                    let mut minimized = settings["minimizedInterval"].as_u64().unwrap_or(10000);
+                    let mut tray = settings["trayInterval"].as_u64().unwrap_or(10000);
+                    if away == "minimized" {
+                        minimized = ms;
+                    } else {
+                        tray = ms;
+                    }
+                    this.request(
+                        crate::app_command::AppCommand::SetBackgroundIntervals { minimized, tray },
+                        Some("settings"),
+                        crate::app_command::RequestMeta::default(),
+                        window,
+                        cx,
+                    );
+                };
+                if ms >= 5000 {
+                    save(this, window, cx);
+                } else {
+                    let seconds = crate::regional::seconds(ms);
+                    this.ask(
+                        label(&format!("shell.background.confirm.{away}.title")),
+                        argus_core::i18n::format(
+                            &format!("shell.background.confirm.{away}.body"),
+                            &[("seconds", &seconds)],
+                        ),
+                        tr!("shell.background.confirm.accept", seconds = seconds),
+                        false,
+                        save,
+                        window,
+                        cx,
+                    );
+                }
             },
             cx,
         )
     }
 
-    /// A background interval's card, its description saying when it applies
-    /// (`sampler::WindowState`): minimized to the taskbar, or closed to the
-    /// background or hidden in the tray, so the two are not taken for each
-    /// other. While the interval does not apply (the desktop or taskbar
-    /// monitor keeps sampling at the refresh interval,
-    /// `shell::sampling_state`), its drop-down is faded and a note under the
-    /// description says which monitor and how often it samples instead. The
-    /// note unfolds and folds away as a monitor turns on and off, saying
-    /// what it said last while it goes.
+    /// A background interval's card.
     pub(in crate::frontend) fn background_card(
         &self,
         place: &str,
         id: &str,
         glyph: &str,
         away: &'static str,
-        window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> SectionCard {
-        let superseded = self.background_superseded(away);
-        let select = self.background_select(place, away, superseded.is_some(), cx);
-        let title = label(&format!("settings.data.{away}.title"));
-        let desc_text = label(&format!("settings.data.{away}.desc"));
-        let note = SharedString::from(format!("{place}-{id}-pace"));
-        let last = window
-            .use_keyed_state(SharedString::from(format!("{note}-last")), cx, |_, _| {
-                Cell::new((false, true))
-            })
-            .read(cx);
-        let monitors = superseded
-            .inspect(|&now| last.set(now))
-            .unwrap_or(last.get());
-        let note = folding(
-            note,
-            superseded.is_some(),
-            0,
-            0.,
-            self.background_pace_note(monitors),
-            window,
-            cx,
-        );
-        let fast = superseded.is_none() && background_interval(&self.held.settings, away) < 5000;
-        let fast_note = folding(
-            SharedString::from(format!("{place}-{id}-fast")),
-            fast,
-            0,
-            0.,
-            self.background_fast_note(),
-            window,
-            cx,
-        );
-        let desc = div()
-            .child(desc_text.clone())
-            .children(note)
-            .children(fast_note);
-        SectionCard::new(
-            self.setting(
-                id,
-                self.glyph(glyph),
-                title.clone(),
-                Some(desc.into_any_element()),
-                None,
-                vec![select],
-            ),
-            [title, desc_text],
+    ) -> AnyElement {
+        let select = self.background_select(place, away, cx);
+        self.setting_text(
+            id,
+            glyph,
+            &format!("settings.data.{away}.title"),
+            &format!("settings.data.{away}.desc"),
+            vec![select],
         )
-    }
-
-    /// Whether the desktop and the taskbar monitor are on, when either is
-    /// and so keeps sampling at the refresh interval instead of `away`'s;
-    /// none while that is the refresh interval anyway.
-    fn background_superseded(&self, away: &str) -> Option<(bool, bool)> {
-        let settings = &self.held.settings;
-        if background_interval(settings, away) == self.interval {
-            return None;
-        }
-        // As `sync_monitors` and `shell::apply_taskbar_monitor` decide.
-        let desktop =
-            settings.desktop_monitor.enabled && !settings.desktop_monitor.metrics.is_empty();
-        let taskbar = settings.taskbar_monitor.enabled;
-        (desktop || taskbar).then_some((desktop, taskbar))
-    }
-
-    /// Which monitors keep the refresh interval, and how often that samples.
-    fn background_pace_note(&self, (desktop, taskbar): (bool, bool)) -> AnyElement {
-        let seconds = crate::regional::seconds(self.interval);
-        let text = match (desktop, taskbar) {
-            (true, true) => tr!("settings.data.monitorPace.both", seconds = seconds),
-            (true, false) => tr!("settings.data.monitorPace.desktop", seconds = seconds),
-            _ => tr!("settings.data.monitorPace.taskbar", seconds = seconds),
-        };
-        let p = self.nav.palette;
-        div()
-            .pt(px(6.))
-            .flex()
-            .gap(px(6.))
-            .text_color(p.ink)
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .mt(px(1.))
-                    .child(icon("InfoIcon", p.accent)),
-            )
-            .child(div().flex_1().min_w_0().child(text))
-            .into_any_element()
-    }
-
-    /// Soft inline note when a background interval under 5 s is selected.
-    fn background_fast_note(&self) -> AnyElement {
-        let p = self.nav.palette;
-        div()
-            .pt(px(6.))
-            .flex()
-            .gap(px(6.))
-            .text_color(p.ink)
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .mt(px(1.))
-                    .child(icon("InfoIcon", p.heat)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(label("settings.data.background.fastHint")),
-            )
-            .into_any_element()
     }
 }

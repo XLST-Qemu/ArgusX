@@ -1,0 +1,99 @@
+{
+  "title": "VRAM",
+  "search": "Search process name, PID, description or path",
+  "none": "No display adapter detected",
+  "driver": "Driver",
+  "adapter": "Adapter",
+  "updated": "Updated",
+  "total": "VRAM budget",
+  "system": {
+    "title": "VRAM — system usage (dedicated)",
+    "unifiedTitle": "VRAM — system usage (unified / shared memory)"
+  },
+  "used": "Dedicated used",
+  "shared": "Shared used",
+  "available": "Available",
+  "diagnosis": {
+    "title": "Diagnosis"
+  },
+  "health": {
+    "good": "VRAM is in good shape. No action needed.",
+    "high": "VRAM use is elevated but workable. Closing unused overlays or browser tabs frees memory.",
+    "saturated": "VRAM is nearly exhausted; games or creative apps may stutter. Consider ending the largest process."
+  },
+  "processes": {
+    "title": "VRAM processes",
+    "hint": "Sorted by usage; right-click a row for actions"
+  },
+  "col": {
+    "process": "Process",
+    "pid": "PID",
+    "dedicated": "Dedicated",
+    "shared": "Shared",
+    "total": "Total",
+    "gpu": "GPU",
+    "trend": "Trend",
+    "peak": "Peak"
+  },
+  "empty": "No matching processes using VRAM or GPU",
+  "legend": {
+    "leakers": "Known high-VRAM apps (overlays / browsers / recording)",
+    "filter": "Shows processes using ≥ 1 MB VRAM or ≥ 5% GPU"
+  },
+  "kill": {
+    "tip": "End process…"
+  },
+  "tip": {
+    "dwm": "Desktop Window Manager composites windows, so its VRAM use is expected.",
+    "csrss": "The client/server runtime subsystem participates in graphics subsystem housekeeping.",
+    "browser": "Hardware acceleration uses VRAM; disabling it or closing extra tabs frees memory.",
+    "chat": "Voice and screen sharing use VRAM and may render overlays.",
+    "recorder": "Preview and recording keep using VRAM while active."
+  },
+  "viewHistory": "View history",
+  "breakdown": {
+    "process": "Processes",
+    "shared": "Shared",
+    "unattributed": "Unattributed",
+    "free": "Free"
+  },
+  "trend": {
+    "title": "VRAM trend",
+    "window": "Window",
+    "1m": "1 min",
+    "5m": "5 min",
+    "15m": "15 min",
+    "collecting": "Collecting samples…",
+    "peak": "Peak {percent}% at {time} · {name} {value}",
+    "toggleOn": "Hide process trends",
+    "toggleOff": "Show process trends",
+    "legend": {
+      "used": "Used",
+      "process": "Processes",
+      "threshold": "Alert threshold"
+    }
+  },
+  "release": {
+    "button": "Safe release",
+    "tip": "Trim working sets of high-VRAM, non-critical processes and compare VRAM before and after.",
+    "none": "No processes are eligible for safe release.",
+    "running": "Releasing {done}/{total}…",
+    "done": "Trimmed {count} processes; working set reclaimed {ws}; VRAM freed {freed}."
+  },
+  "alert": {
+    "label": "Pressure alert",
+    "off": "Off",
+    "banner": "VRAM usage {percent}% reached the {threshold}% alert threshold. Top: {top}",
+    "notifyTitle": "VRAM pressure",
+    "notifyBody": "{percent}% used ({used} / {total}). Top: {top}"
+  },
+  "featured": {
+    "title": "Featured processes",
+    "hint": "Right-click a process below and choose Add to featured processes.",
+    "notRunning": "Not running",
+    "name": "Process",
+    "current": "Current",
+    "peak": "Peak",
+    "total": "Total"
+  }
+}

@@ -1,8 +1,5 @@
 //! CSV snapshots of the rows and columns currently presented by a table.
-use super::{
-    CellKind, Desktop, Field, NativeTable, Page, Row, copied_cell, label, widgets::ToastKind,
-};
-use crate::platform::file_picker::Pick;
+use super::{CellKind, Desktop, Field, NativeTable, Row, copied_cell, label, widgets::ToastKind};
 use gpui_kit::{App, Context, Window};
 use std::{
     io::{self, BufWriter, Write},
@@ -21,7 +18,7 @@ impl CsvTable {
     fn write_to(&self, out: &mut impl Write) -> io::Result<()> {
         out.write_all(b"\xef\xbb\xbf")?;
         write_record(out, self.fields.iter().map(|field| &field.label))?;
-        for row in self.rows.iter() {
+        for row in self.rows.iter().filter(|row| row.section.is_none()) {
             write_record(
                 out,
                 self.fields.iter().map(|field| {
@@ -79,9 +76,9 @@ fn write_record(
     out.write_all(b"\r\n")
 }
 
-fn suggested_name(page: Page, view: &str, rows: usize, now: OffsetDateTime) -> String {
+fn suggested_name(page: &str, view: &str, rows: usize, now: OffsetDateTime) -> String {
     let mut name = label(&format!("shell.page.{page}"));
-    if page == Page::Processes {
+    if page == "processes" {
         name.push('-');
         name.push_str(&label(&format!("shell.viewMode.{view}.label")));
     }
@@ -118,38 +115,33 @@ impl Desktop {
             bits: table.bits,
         };
         let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
-        let name = suggested_name(table.page, &table.scope.0, export.rows.len(), now);
+        let row_count = export
+            .rows
+            .iter()
+            .filter(|row| row.section.is_none())
+            .count();
+        let name = suggested_name(&table.page, &table.scope.0, row_count, now);
         if self.options.fixture.is_some() {
             let mut bytes = Vec::new();
             export.write_to(&mut bytes).expect("write CSV to memory");
             let content = String::from_utf8(bytes).expect("CSV is UTF-8");
-            self.trace.table_csv = Some(serde_json::json!({ "name": name, "content": content }));
+            self.data.insert(
+                "tableCsv".into(),
+                serde_json::json!({ "name": name, "content": content }),
+            );
             return;
         }
-        let dialog = rfd::FileDialog::new()
+        let picker = rfd::AsyncFileDialog::new()
+            .set_parent(window)
             .add_filter(label("shell.more.csvFile"), &["csv"])
-            .set_file_name(name);
-        let Some(picker) = self.start_picker(window, cx, "csv", dialog, Pick::Save) else {
-            return;
-        };
+            .set_file_name(name)
+            .save_file();
         cx.spawn(async move |this, cx| {
-            let Some(path) = picker.choose().await else {
-                return;
-            };
-            if this.upgrade().is_none() {
-                return;
-            }
-            let started = std::time::Instant::now();
+            let Some(file) = picker.await else { return };
             let result = cx
                 .background_executor()
-                .spawn(async move { export.save(&path) })
+                .spawn(async move { export.save(file.path()) })
                 .await;
-            log::info!(
-                "csv write returned; success={}; elapsed_ms={}",
-                result.is_ok(),
-                started.elapsed().as_millis()
-            );
-            drop(picker);
             let _ = this.update(cx, |this, cx| {
                 let (kind, key) = match result {
                     Ok(()) => (ToastKind::Success, "shell.more.csvSaved"),
@@ -165,7 +157,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{CellKind, CsvTable, Field, Page, Row, suggested_name};
+    use super::{CellKind, CsvTable, Field, Row, suggested_name};
     use crate::frontend::tables::Track;
     use argus_core::{connections::Connection, startup::StartupItem};
     use std::sync::Arc;
@@ -177,17 +169,14 @@ mod tests {
             .unwrap()
             .to_offset(time::UtcOffset::from_hms(-8, 0, 0).unwrap());
         let name = |page, view, count| suggested_name(page, view, count, now);
-        let list = name(Page::Processes, "list", 12);
+        let list = name("processes", "list", 12);
         assert!(list.contains("1969-12-31_16-00-00"));
         assert!(list.ends_with(".csv"));
         assert!(!list.contains(['<', '>', ':', '"', '/', '\\', '|', '?', '*']));
-        assert_ne!(list, name(Page::Processes, "tree", 12));
-        assert_ne!(list, name(Page::Processes, "list", 0));
-        assert_ne!(list, name(Page::Startup, "list", 12));
-        assert_eq!(
-            name(Page::Network, "apps", 12),
-            name(Page::Network, "tree", 12)
-        );
+        assert_ne!(list, name("processes", "tree", 12));
+        assert_ne!(list, name("processes", "list", 0));
+        assert_ne!(list, name("startup", "list", 12));
+        assert_eq!(name("network", "apps", 12), name("network", "tree", 12));
     }
 
     #[test]
@@ -211,6 +200,12 @@ mod tests {
                 field("name", CellKind::Name),
             ],
             rows: Arc::new(vec![
+                Row::startup_section(
+                    2,
+                    "startup.login",
+                    "s:startup.login".into(),
+                    "Sign-in".into(),
+                ),
                 Row::startup(startup("a,\"b\"\r\nc"), "1".into(), "中文".into()),
                 Row::startup(startup("\t=1+1"), "2".into(), " @test".into()),
             ]),

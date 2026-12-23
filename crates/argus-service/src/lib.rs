@@ -6,31 +6,24 @@ mod background;
 mod cleanup;
 mod diagnostics;
 mod disk;
+mod dpc;
 pub mod driver;
 pub mod folder;
 mod handles;
-mod holders;
-pub mod inspector;
 mod install;
 mod layout;
+mod memory_timing;
 mod network;
-mod operations;
-mod owner;
 mod pe_version;
 mod pipe;
-mod pipe_server;
-pub mod platform;
 mod poller;
-pub mod portable_cleanup;
 mod protocol;
-mod registration;
 mod security;
 mod sensors;
 mod server;
 mod snapshot;
 pub mod taskmgr;
 mod uac;
-pub mod user_pipe;
 mod util;
 mod verified;
 
@@ -38,30 +31,32 @@ pub use admin::AdminError;
 pub use background::{NetworkClient, RuleRunner};
 pub use diagnostics::ServiceDiagnostics;
 pub use disk::DiskClient;
-pub use driver::{DriverError, ForeignDriverReason};
+pub use driver::DriverError;
 pub use install::{
     Damage, ManageServiceAction, RepairAction, ServiceState, ServiceStatus, manage, status,
 };
+pub use memory_timing::{memory_timing, memory_timing_local};
 pub use network::NetworkFrame;
-pub use protocol::{Operation, Reply, RpcOperation};
+pub use protocol::{Operation, Reply, RpcOperation, SchedulingChange, ThreadAction};
 pub use sensors::{MAX_SENSOR_POLL, SensorClient};
 pub use util::{ServiceIssue, UnsafeReason, issue_for_path};
 
 pub const SERVICE_NAME: &str = if cfg!(debug_assertions) {
-    "ArgusPrivilegedDev"
+    "ArgusXPrivilegedDev"
 } else {
-    "ArgusPrivileged"
+    "ArgusXPrivileged"
 };
 
 /// Whether `name` is the privileged service of either build, which only
 /// its own install and uninstall change.
 pub fn is_own_service(name: &str) -> bool {
-    name.eq_ignore_ascii_case("ArgusPrivileged") || name.eq_ignore_ascii_case("ArgusPrivilegedDev")
+    name.eq_ignore_ascii_case("ArgusXPrivileged")
+        || name.eq_ignore_ascii_case("ArgusXPrivilegedDev")
 }
 const PIPE_NAME: &str = if cfg!(debug_assertions) {
-    r"\\.\pipe\Argus.Privileged.Dev.v1"
+    r"\\.\pipe\ArgusX.Privileged.Dev.v1"
 } else {
-    r"\\.\pipe\Argus.Privileged.v1"
+    r"\\.\pipe\ArgusX.Privileged.v1"
 };
 const SERVICE_ARG: &str = "--argus-service";
 const INSTALL_ARG: &str = "--argus-service-manage";
@@ -71,24 +66,18 @@ const REMOVE_ARG: &str = "--argus-service-remove";
 /// installed service in the same elevation.
 const REFRESH_ARG: &str = "--argus-service-refresh";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const PROTOCOL: u32 = 14;
+const PROTOCOL: u32 = 17;
 
 /// Handle service/helper modes before starting the native UI, its singleton or sampler.
 pub fn run_mode() -> Option<i32> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        Some(driver::MANAGE_ARG) if args.len() == 1 => {
-            Some(diagnostics::helper("sensor driver helper", || {
-                driver::run_helper(false)
-            }))
-        }
-        Some(driver::REPLACE_ARG) if args.len() == 1 => {
-            Some(diagnostics::helper("sensor driver helper", || {
-                driver::run_helper(true)
-            }))
-        }
+        Some(argus_core::block::BLOCKED_ARG) => Some(0),
+        Some(driver::MANAGE_ARG) if args.len() == 1 => Some(diagnostics::helper(
+            "sensor driver helper",
+            driver::run_helper,
+        )),
         Some(handles::WORKER_ARG) if args.len() == 2 => Some(handles::worker(&args[1]) as i32),
-        Some(inspector::WORKER_ARG) if args.len() == 2 => Some(inspector::worker(&args[1]) as i32),
         Some(SERVICE_ARG) if args.len() == 1 => {
             argus_core::diagnostics::capture_helper_failures();
             Some(server::dispatch().map_or_else(|e| e as i32, |_| 0))
@@ -113,9 +102,7 @@ pub fn run_mode() -> Option<i32> {
             | REMOVE_ARG
             | REFRESH_ARG
             | handles::WORKER_ARG
-            | inspector::WORKER_ARG
             | driver::MANAGE_ARG
-            | driver::REPLACE_ARG
             | driver::CLEANUP_ARG,
         ) => Some(87),
         _ => None,
@@ -154,20 +141,12 @@ fn remove_for_uninstall() -> i32 {
     }
 }
 
-/// The running service this host talks to, verified and pinned for as long
-/// as the cache keeps it (`verified`). Wired here, so that the cache does
-/// not name the installation whose check it runs.
-pub(crate) fn service() -> &'static verified::VerifiedService {
-    static SERVICE: std::sync::OnceLock<verified::VerifiedService> = std::sync::OnceLock::new();
-    SERVICE.get_or_init(|| verified::VerifiedService::new(verified::TTL, install::running_pid))
-}
-
 /// Handle queries are read-only, so a failed service query can safely fall
 /// back to the current account. Keep its failure visible with partial results.
 pub fn find_handle_lockers(paths: Vec<String>) -> argus_core::handles::HandleReport {
     use argus_core::actions::ActionError;
     use argus_core::handles::HandleFailure;
-    let service = service().request(
+    let service = verified::global().request(
         PIPE_NAME,
         Operation::FindHandles {
             paths: paths.clone(),
@@ -183,7 +162,7 @@ pub fn find_handle_lockers(paths: Vec<String>) -> argus_core::handles::HandleRep
             report.summary.error.unwrap_or(HandleFailure::Unavailable),
         )),
         Ok(None) => Fallback::NoService,
-        Ok(Some(Reply::Error(error @ ActionError::Os { .. }))) => {
+        Ok(Some(Reply::Error(error @ ActionError::Os(_)))) => {
             Fallback::ServiceFailed(Box::new(HandleFailure::from_action_error(error)))
         }
         Ok(Some(Reply::Error(_))) => Fallback::IncompleteLocal,
@@ -277,7 +256,7 @@ pub fn request(operation: Operation) -> Result<Option<Reply>, ServiceIssue> {
     let install_dir = install::directory().ok();
     util::stage(
         "privileged operation service request",
-        service().request(PIPE_NAME, operation, pipe::REQUEST_TIMEOUT),
+        verified::global().request(PIPE_NAME, operation, pipe::REQUEST_TIMEOUT),
     )
     .map_err(|code| util::issue(code, install_dir.as_deref()))
 }
@@ -297,7 +276,7 @@ pub enum Routed {
 /// error after which the host may still act itself is `Outdated`.
 pub fn route(operation: Operation) -> Result<Routed, ServiceIssue> {
     let install_dir = install::directory().ok();
-    match service().request(PIPE_NAME, operation, pipe::REQUEST_TIMEOUT) {
+    match verified::global().request(PIPE_NAME, operation, pipe::REQUEST_TIMEOUT) {
         Ok(None) => Ok(Routed::Absent),
         Ok(Some(reply)) => Ok(Routed::Replied(Box::new(reply))),
         Err(util::INCOMPATIBLE) => Ok(Routed::Outdated),
@@ -353,7 +332,7 @@ mod tests {
     #[test]
     fn a_failure_shared_by_the_service_and_the_local_scan_is_shown_once() {
         let error = HandleFailure::Action {
-            error: argus_core::actions::ActionError::Os { code: 0xC000_0004 },
+            error: argus_core::actions::ActionError::Os("0xC0000004".into()),
         };
         let once = Fallback::ServiceFailed(Box::new(error.clone()))
             .error(Some(error.clone()))
@@ -365,7 +344,7 @@ mod tests {
             }
         );
         let local = HandleFailure::Action {
-            error: argus_core::actions::ActionError::Os { code: 0xC000_0022 },
+            error: argus_core::actions::ActionError::Os("0xC0000022".into()),
         };
         let both = Fallback::ServiceFailed(Box::new(error.clone()))
             .error(Some(local.clone()))

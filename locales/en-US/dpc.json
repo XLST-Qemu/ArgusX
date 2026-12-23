@@ -1,0 +1,203 @@
+{
+  "tab": {
+    "live": "Live",
+    "drivers": "Drivers",
+    "history": "History",
+    "tweaks": "Tweaks"
+  },
+  "eventsCount": {
+    "one": "{count} event",
+    "other": "{count} events"
+  },
+  "controls": {
+    "start": "Start",
+    "pause": "Pause",
+    "paused": "Paused",
+    "background": "Collect in background",
+    "backgroundHint": "Keep collecting while minimized or hidden to the system tray; when off, tracing stays ready while the window is visible and pauses when hidden"
+  },
+  "warmup": "Initializing kernel trace…",
+  "stopped": {
+    "hint": "Live collection is paused. Click Start to resume."
+  },
+  "search": {
+    "drivers": "Filter drivers or modules…"
+  },
+  "privilege": {
+    "title": "Privilege required",
+    "desc": "DPC and interrupt latency are collected via an ETW kernel trace, which requires the privileged service or administrator rights.",
+    "outdatedTitle": "Privileged service update required",
+    "outdatedDesc": "The running privileged service version does not match this app. Update or restart it in Privilege Settings.",
+    "openSettings": "Go to Privilege Settings"
+  },
+  "failed": {
+    "title": "The DPC trace could not start",
+    "desc": "The kernel trace session did not start, perhaps because another tracing tool is using it. Try once more.",
+    "retry": "Retry"
+  },
+  "warning": "Warning",
+  "critical": "Critical",
+  "unit": "μs",
+  "series": {
+    "interrupts": "Interrupts",
+    "dpc": "DPC",
+    "timer": "Timer DPC",
+    "threaded": "Threaded DPC",
+    "wake": "Wake latency"
+  },
+  "group": {
+    "dpc": "DPC",
+    "timer": "Timer DPC",
+    "interrupt": "ISR",
+    "wake": "Wake latency"
+  },
+  "live": {
+    "title": "Live latency",
+    "max": "max"
+  },
+  "stats": {
+    "title": "Event statistics",
+    "hint": "Grouped by driver and routine for this session"
+  },
+  "col": {
+    "driver": "Driver",
+    "type": "Event",
+    "offset": "Offset",
+    "current": "Current (μs)",
+    "average": "Average (μs)",
+    "max": "Max (μs)",
+    "routine": "Routine",
+    "base": "Base",
+    "version": "Version",
+    "warnings": "Warnings",
+    "criticals": "Critical",
+    "total": "Events",
+    "time": "Time",
+    "duration": "Duration (μs)",
+    "cpu": "CPU",
+    "module": "Module",
+    "size": "Size",
+    "imageLoad": "Loaded during session"
+  },
+  "empty": "No data yet",
+  "log": {
+    "title": "Threshold log",
+    "count": {
+      "one": "{count} entry",
+      "other": "{count} entries"
+    },
+    "clear": "Clear",
+    "empty": "No latency above the thresholds yet"
+  },
+  "modules": {
+    "title": "Driver modules",
+    "count": {
+      "one": "{count} module",
+      "other": "{count} modules"
+    },
+    "empty": "No module information yet"
+  },
+  "yes": "Yes",
+  "no": "No",
+  "history": {
+    "title": "Latency history",
+    "range": "Range",
+    "peak": "Peak",
+    "chart": "Latency over time",
+    "thresholds": "Thresholds",
+    "now": "now",
+    "1min": "1 min",
+    "5min": "5 min",
+    "15min": "15 min",
+    "ago": {
+      "1": "-1 min",
+      "5": "-5 min",
+      "15": "-15 min"
+    }
+  },
+  "threadedDisabled": "Disabled in OS",
+  "threadedHint": "Readings appear only when a driver explicitly calls KeInitializeThreadedDpc and kernel threaded DPC is enabled; almost all mainstream drivers use standard DPC and timer DPC, so 0 here is completely normal.",
+  "wake": {
+    "title": "Scheduler wake latency",
+    "current": "Current",
+    "average": "Average",
+    "min": "Min",
+    "max": "Max",
+    "samples": "Samples",
+    "recent": "Last 60 seconds peak",
+    "unavailable": "Waiting for the first sample…",
+    "hint": "Measures timer-expiry-to-thread-wake scheduling delay with a 1 ms high-resolution timer. It includes ISR/DPC blocking and preemption by high-priority work, so it captures system stutter and high-priority blocking even when each DPC routine is short.",
+    "status": {
+      "normal": "Normal",
+      "warning": "Elevated",
+      "critical": "Blocked",
+      "unavailable": "Unavailable"
+    }
+  },
+  "tweaks": {
+    "title": "DPC latency tweaks",
+    "desc": "Common system adjustments for DPC and interrupt latency; applying and reverting require administrator rights",
+    "loading": "Reading current system state…",
+    "status": {
+      "active": "{count}/{total} applied"
+    },
+    "preset": {
+      "gentle": "Gentle",
+      "balanced": "Balanced",
+      "deep": "Deep",
+      "custom": "Custom"
+    },
+    "risk": {
+      "low": "Low risk",
+      "medium": "Medium risk",
+      "high": "High risk"
+    },
+    "state": {
+      "applied": "Applied",
+      "default": "Default",
+      "unavailable": "Unavailable"
+    },
+    "rebootBadge": "Reboot",
+    "hint": "Click a tweak to select it; editing switches the preset to Custom. Revert only undoes tweaks applied by this app; timer, network and other boot settings take effect after restarting Windows.",
+    "actions": {
+      "apply": "Apply selected",
+      "applying": "Applying…",
+      "revert": "Revert",
+      "selected": "{count} selected",
+      "adminHint": "Admin rights required"
+    },
+    "mmcss": {
+      "name": "MMCSS multimedia scheduling",
+      "desc": "Sets MMCSS SystemResponsiveness to 0 and disables network throttling to prioritize multimedia and low-latency work"
+    },
+    "timerCore": {
+      "name": "System timer fix",
+      "desc": "Disables dynamic ticks (disabledynamictick) and removes forced platform clock/tick settings (useplatformclock / useplatformtick) (requires reboot)"
+    },
+    "timerTsc": {
+      "name": "TSC sync policy",
+      "desc": "Sets tscsyncpolicy to Enhanced so time-stamp counters stay synchronized across cores (requires reboot)"
+    },
+    "timerPci": {
+      "name": "Ignore firmware PCI settings",
+      "desc": "Sets usefirmwarepcisettings to false so firmware PCI settings no longer restrict devices (requires reboot)"
+    },
+    "network": {
+      "name": "Disable NIC interrupt moderation",
+      "desc": "Turns off network adapter interrupt moderation so network interrupts are serviced sooner (requires reboot)"
+    },
+    "mitigations": {
+      "name": "Disable CPU security mitigations",
+      "desc": "Turns off NX/DEP and CPU vulnerability mitigations such as Spectre and Meltdown (nx AlwaysOff, spectremitigation disabled, mitigations off); may reduce system security, enable with care (requires reboot)"
+    },
+    "toast": {
+      "applied": "Applied {count} latency tweaks",
+      "appliedReboot": "Applied {count} latency tweaks; reboot to take effect",
+      "appliedNone": "All selected tweaks are already applied",
+      "applyFailed": "{failed} tweaks failed to apply",
+      "reverted": "Reverted {count} tweaks",
+      "revertedNone": "Nothing to revert",
+      "revertFailed": "{failed} tweaks failed to revert"
+    }
+  }
+}

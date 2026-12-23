@@ -4,48 +4,15 @@
 
 use super::*;
 
-/// A failure shown on a card, with the section of the guide that tells how to
-/// resolve it, where there is one.
-#[derive(Clone, Debug, PartialEq)]
-pub(in crate::frontend) struct CardError {
-    pub text: String,
-    pub help: Option<crate::help::Help>,
-}
-
-impl CardError {
-    pub fn new(text: String, help: Option<crate::help::Help>) -> Self {
-        Self { text, help }
-    }
-}
-
-impl From<String> for CardError {
-    fn from(text: String) -> Self {
-        Self { text, help: None }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub(in crate::frontend) struct ProcessChromeMeasurement {
-    pub bar_width: Pixels,
-    pub reserved_height: Pixels,
-    pub top_navigation: bool,
-}
-
 /// Process list state: rows, query/view/sort/folds, row selection/picks,
 /// details pane sizing, process icons, and window picker tracking.
 pub(in crate::frontend) struct ProcessPageState {
-    pub view: ProcessView,
-    /// What the distribution view shows when that view is chosen.
-    pub treemap_mode: TreemapMode,
-    /// The distribution view's box, as last laid out.
-    pub treemap_area: Rc<Cell<Size<Pixels>>>,
-    /// The block under the pointer, by its panel and key: kept by the block's
-    /// own hover, so that it survives a sample reordering the blocks.
-    pub treemap_hovered: Rc<RefCell<Option<String>>>,
-    /// The order of each list page, the process list's among them.
-    pub sorts: tables::Sorts,
+    pub view: String,
+    pub sort: String,
+    pub descending: bool,
+    pub sorts: HashMap<String, (String, bool)>,
     pub query: String,
-    pub queries: HashMap<Page, String>,
+    pub queries: HashMap<String, String>,
     pub search: Entity<InputState>,
     pub composing: Option<type_search::ComposedSearch>,
     pub expanded: HashSet<String>,
@@ -53,10 +20,13 @@ pub(in crate::frontend) struct ProcessPageState {
     pub sections: HashSet<String>,
     /// Folded user groups of the process list (`collapsedUsers`).
     pub user_folds: HashSet<String>,
+    /// Programs kept in view (`processes.featured`), and whether only they show.
+    pub featured: argus_view_logic::featured::Featured,
+    pub featured_only: bool,
+    /// What the distribution view measures: `"cpu"` or `"memory"`.
+    pub treemap_metric: String,
     pub rows: Arc<Vec<Row>>,
     pub rows_epoch: u64,
-    /// The latest sample arrived while the main process table was hidden.
-    pub rows_deferred: bool,
     /// Process list as automatic column widths measure it (`tables::WidthRows`).
     pub width_rows: Option<tables::WidthRows>,
     /// A build of `width_rows` is under way off the UI thread.
@@ -64,24 +34,20 @@ pub(in crate::frontend) struct ProcessPageState {
     /// Full process page height, independent of whether the overview band
     /// exists; `None` until the page area was first laid out.
     pub page_height: Rc<Cell<Option<Pixels>>>,
-    pub regular_chrome: Rc<Cell<Option<ProcessChromeMeasurement>>>,
-    pub selected: HashMap<Page, String>,
+    pub selected: HashMap<String, String>,
     /// Process rows picked together with the selected one (`picks`).
     pub picks: argus_view_logic::selection::Picks,
-    /// A row that can still receive the second press of a double click.
-    pub details_hold: Option<row_click::DetailsHold>,
-    /// The outgoing pane's content during a close, never a selection.
-    pub closing_details: Option<String>,
+    pub last_select: Option<(String, Instant)>,
+    /// Pending click on the selected process row that will deselect it unless a
+    /// second click makes it a double-click (`Desktop::deselect_later`).
+    pub deselect_due: Option<Task<()>>,
     pub details_mode: DetailsMode,
-    /// The row whose details were asked for while the pane is hidden: the
-    /// pane shows while it stays selected, without changing the saved mode.
-    pub details_peek: Option<String>,
     pub details_width: f32,
     /// What the details pane's overview of the machine showed when a sample
     /// last drew it (`Desktop::details_follow_sample`).
     pub overview_seen: Cell<Option<u64>>,
     /// The sample each running process first appeared in; 0 for those present at start.
-    pub first_seen: HashMap<Arc<str>, u64>,
+    pub first_seen: HashMap<String, u64>,
     pub leaks: Arc<leaks::LeakAnnotations>,
     pub icons: RefCell<process_icons::ProcessIcons>,
     /// Whether the crosshair window picker is currently held down / targeting.
@@ -90,22 +56,12 @@ pub(in crate::frontend) struct ProcessPageState {
     pub pending_window_pick: Option<(u64, Option<i64>)>,
 }
 
-impl ProcessPageState {
-    /// Whether the search box narrows the list: it names at least one term
-    /// (`a|b`), not just separators or spaces.
-    pub fn searching(&self) -> bool {
-        !argus_view_logic::search_fold::is_blank(&self.query)
-    }
-}
-
 /// Secondary list pages state: services, startup entries, and network connections.
 pub(in crate::frontend) struct NetworkListState {
     pub services: Option<lists::ServiceList>,
     pub startup: Option<Arc<Vec<Arc<argus_core::startup::StartupItem>>>>,
     /// Connection list as last read, shared with row builds off the UI thread.
     pub connections: Option<Arc<Vec<Arc<argus_core::connections::Connection>>>>,
-    /// Precomputed `(listen, established, udp)` counts for the Network page footer.
-    pub connection_counts: (usize, usize, usize),
     /// Reads of the connection list that changed it.
     pub connections_read: u64,
     /// Owners of the connections in the current snapshot, and how often they changed.
@@ -113,9 +69,9 @@ pub(in crate::frontend) struct NetworkListState {
     pub owners_read: u64,
     /// The sample and list read the owners were last taken from.
     pub owners_sequence: Option<(u64, u64)>,
-    /// How the connection list shows: every connection on its own, or
-    /// gathered under their programs, of which `connection_folds` are opened.
-    pub connection_view: ConnectionView,
+    /// How the connection list shows: `"list"`, or `"apps"` gathered under
+    /// their programs, of which `connection_folds` are opened.
+    pub connection_view: String,
     pub connection_folds: HashSet<String>,
     /// Network page rows as last built, shown or not.
     pub connection_rows: Option<lists::ConnectionRows>,
@@ -127,10 +83,11 @@ pub(in crate::frontend) struct NetworkListState {
 
 /// Performance, vitals, and history/watch page state.
 pub(in crate::frontend) struct PerformanceState {
+    pub memory: pages::memory::MemoryPage,
     pub device: String,
-    pub cpu_mode: CpuMode,
-    pub cpu_page: DevicePage,
-    pub disk_page: DevicePage,
+    pub cpu_mode: String,
+    pub cpu_page: String,
+    pub disk_page: String,
     /// Whether SMART raw values display in hexadecimal rather than decimal.
     pub disk_raw_hex: bool,
     /// Currently open disk details subpage, if one is open.
@@ -144,50 +101,20 @@ pub(in crate::frontend) struct PerformanceState {
     pub core_grid_size: Rc<Cell<(Size<Pixels>, Pixels)>>,
     pub core_columns: Cell<usize>,
     pub core_caption: Cell<model::CoreCaption>,
-    /// Kind of reading or individual reading dragged on Components to arrange a monitor.
-    pub readings_order: reorder::Reorder,
-    /// The history subpage shown, the system's or the observation's
-    /// (`HistoryState::source`).
+    pub history_page: String,
     pub history: pages::history::HistoryState,
     /// Inactive history subpage (system or watch) preserved across switches.
     pub history_parked: pages::history::HistoryState,
     pub history_glide_queued: bool,
     pub history_pixel_timer: Option<Task<()>>,
-    /// Where the history is about to move, while its card asks: an empty
-    /// path for the default folder.
-    pub history_move_to: Option<String>,
-    /// Whether the records move along with it.
-    pub history_move_records: bool,
-    /// Why the process watch's last status query failed.
-    pub watch_error: Option<String>,
-    /// Counts the watch actions sent, so that the answer to an earlier one
-    /// is dropped; none until the first.
-    pub watch_generation: Option<u64>,
-    /// When the watch was last asked for its status, Unix ms.
-    pub watch_query_at: Option<i64>,
+    pub vram: pages::vram::VramPage,
+    pub dpc: pages::dpc::DpcPage,
+    pub memory_timing: pages::memory_timing::MemoryTimingPage,
+    pub governor_scroll: ScrollHandle,
+    pub governor_events_scroll: ScrollHandle,
+    pub xlst_expanded: bool,
     /// Where the About page left room for the hundred dots (`hundred`).
     pub hundred_place: Rc<RefCell<hundred::Place>>,
-}
-
-/// What a fixture run keeps in place of an effect on the system, or is told
-/// in place of the system's state. The layout report reads it; the interface
-/// itself only `disk_reads_held`.
-#[derive(Default)]
-pub(in crate::frontend) struct FixtureTrace {
-    /// The diagnostic summary a copy would have put on the clipboard.
-    pub diagnostic_copy: Option<String>,
-    /// What any other copy would have put there (`Desktop::copy_text`).
-    pub last_copy: Option<String>,
-    /// The CSV an export would have written, with its suggested name.
-    pub table_csv: Option<Value>,
-    /// The configuration JSON an export or import would have written or read.
-    pub config_transfer: Option<Value>,
-    /// The last command a fixture did not carry out, with its arguments.
-    pub skipped_request: Option<Value>,
-    /// The last process watch action sent.
-    pub watch_action: Option<Value>,
-    /// Stands in for `disk_reads::held` (the `diskReadsHeld` test control).
-    pub disk_reads_held: bool,
 }
 
 /// Retained chart runtime: timeline, sensor masks, clocks, sprites, and active transforms.
@@ -196,7 +123,6 @@ pub(in crate::frontend) struct ChartRuntime {
     pub sensor_layout: model::SensorFieldMask,
     pub clock: Rc<RefCell<motion::Clock>>,
     pub entries: RefCell<HashMap<String, charts::ChartEntry>>,
-    pub preview_count: Cell<usize>,
     pub layer: Option<Entity<charts::ChartLayer>>,
     pub active: Rc<RefCell<HashSet<String>>>,
     pub placements: charts::Placements,
@@ -220,15 +146,12 @@ pub(in crate::frontend) struct ChartRuntime {
 pub(in crate::frontend) struct TableChromeState {
     pub table: Option<Entity<gpui_kit::component::table::TableState<tables::NativeTable>>>,
     pub table_frame: Option<Entity<tables::TableFrame>>,
-    pub tables: HashMap<Page, TablePair>,
+    pub tables: HashMap<String, TablePair>,
     pub list: ListState,
     /// Column filters in force by preference key (`tables::ColumnFilter`).
     pub filters: HashMap<&'static str, String>,
     pub pointer_in_table: bool,
     pub held_order: bool,
-    /// The row to bring into view, how, and whether by gliding there, once
-    /// the table shows the selection (`Desktop::bring_into_view`).
-    pub reveal: Option<(String, ScrollStrategy, bool)>,
     pub horizontal: f32,
     pub header_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     /// Table item under a touch contact, retained while live rows reorder.
@@ -243,7 +166,7 @@ pub(in crate::frontend) struct NavigationChromeState {
     pub palette: Palette,
     pub ui_scale: u32,
     pub font_size: u32,
-    pub page: Page,
+    pub page: String,
     pub page_epoch: u64,
     /// Where the last page change came from: -1, 0 (start-up), or 1.
     pub page_direction: f32,
@@ -270,7 +193,6 @@ pub(in crate::frontend) struct NavigationChromeState {
     /// Narrowest search box: placeholder, text size, and width (`Desktop::search_fit`).
     pub search_fit: RefCell<Option<(String, Pixels, Pixels)>>,
     pub settings_rail: pages::section_rail::SectionRail,
-    pub components_rail: pages::section_rail::SectionRail,
     pub about_scroll: ScrollHandle,
     pub focus: FocusHandle,
     pub widget_focus: RefCell<HashMap<SharedString, FocusHandle>>,
@@ -286,14 +208,9 @@ pub(in crate::frontend) struct NavigationChromeState {
     pub system_motion: Option<bool>,
     pub ticks: u64,
     pub located: Option<(String, Instant)>,
-    /// Whether the settings card of the marks beside names shows its switches.
-    pub name_marks_open: bool,
     pub focus_rule: Option<(String, Instant)>,
     /// Page epoch when the About page last polled privileged service status.
     pub about_epoch: Option<u64>,
-    /// A check for updates asked for on the About page, followed until its
-    /// outcome is told.
-    pub update_check: pages::UpdateCheck,
     /// Page epoch when Settings last polled history usage and taskmgr status.
     pub settings_epoch: Option<u64>,
 }
@@ -329,14 +246,7 @@ pub(in crate::frontend) struct OverlayModalState {
     pub release_hover: RefCell<Option<SharedString>>,
     pub toasts: Vec<widgets::Toast>,
     pub toast_seq: u64,
-    pub star: star::State,
-    pub portable_ready: Option<Instant>,
     pub welcome_checked: bool,
-    /// Recovery notices wait for a visible window and any startup dialogs.
-    pub recovery_checked: bool,
-    /// The notice that the saved settings could not be read has been shown
-    /// (`check_welcome`).
-    pub unread_noticed: bool,
     /// Whether start-up noticed an older privileged service to offer updating once visible.
     pub offer_service: bool,
     pub administrator_announced: bool,
@@ -348,20 +258,14 @@ pub(in crate::frontend) struct OverlayModalState {
     pub proxy_draft: Option<String>,
     pub spin: Option<widgets::Spin>,
     pub spin_hover: Option<(&'static str, bool)>,
-    pub color_picker: Option<ColorPickerState>,
     pub hotkey: widgets::HotkeyCard,
     pub busy: HashSet<String>,
-    pub file_picker: super::file_picker::Slot,
     /// Memory dumps being written, keyed by process instance (`pid:createTime`).
     pub dumps: HashMap<String, u64>,
     /// File-lock searches started.
     pub lock_searches: u64,
-    pub inspector_generation: u64,
-    pub inspector_table: Option<
-        Entity<gpui_kit::component::table::TableState<super::dialogs::inspector::InspectionTable>>,
-    >,
     /// Error messages surfaced on settings cards and inline controls.
-    pub errors: HashMap<String, CardError>,
+    pub errors: HashMap<String, String>,
     /// Whether the active Explorer restart was triggered from file-lock detection.
     pub explorer_locker: bool,
     /// Pending "restarting Explorer" toast ID while the operation runs.
@@ -380,57 +284,8 @@ pub(in crate::frontend) struct OverlayModalState {
     pub privilege_damage_noticed: bool,
     /// Whether an unexpected service stop warning toast was already shown this run.
     pub privilege_stop_noticed: bool,
-    /// The service manager's answer, still to come, on whether the service
-    /// stopped once the kernel sensors lost it (`Desktop::notice_service_stop`).
-    pub privilege_stop_check: Option<smol::Task<bool>>,
     /// Sample timestamp when the last privileged service action finished.
     pub privilege_acted_at: Option<i64>,
-    /// Imported preferences waiting for settings persistence before replacement.
-    pub pending_import_prefs: Option<argus_app::preferences::Preferences>,
-    /// Pre-import in-memory preferences kept for rollback if writing fails.
-    pub import_prefs_backup: Option<argus_app::preferences::Preferences>,
-    /// The installed families the font dialog lists.
-    pub fonts: FontCatalog,
-}
-
-/// Which monitor colour field is being edited in the colour picker popover.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::frontend) enum ColorTarget {
-    DesktopValue,
-    TaskbarLabel,
-    TaskbarValue,
-}
-
-/// Active mouse drag inside the colour picker popover.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::frontend) enum ColorDrag {
-    Sv,
-    Hue,
-}
-
-/// Open state and HSV working coordinates of the colour picker popover.
-#[derive(Debug, Clone, Copy)]
-pub(in crate::frontend) struct ColorPickerState {
-    pub target: ColorTarget,
-    pub hue: f32,
-    pub sat: f32,
-    pub val: f32,
-    pub drag: Option<ColorDrag>,
-    /// Whether the hex field has a user edit not yet submitted.
-    pub hex_dirty: bool,
-}
-
-/// The installed font families the font dialog lists, read off the
-/// interface's thread (`system_fonts::installed_families`) each time it opens;
-/// the last list shows meanwhile, if it was read in the same language.
-#[derive(Default)]
-pub(in crate::frontend) struct FontCatalog {
-    pub families: Option<(
-        argus_core::i18n::Locale,
-        Rc<Vec<argus_view_logic::fonts::Family>>,
-    )>,
-    pub reading: Option<Task<()>>,
-    pub scroll: UniformListScrollHandle,
 }
 
 /// RAII guard that pops/truncates entries pushed onto `ChartRuntime::lives` on drop.

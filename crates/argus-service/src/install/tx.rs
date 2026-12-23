@@ -1,16 +1,23 @@
 use std::fs;
+use std::os::windows::io::FromRawHandle;
 use std::path::{Path, PathBuf};
+
+use windows::Win32::Storage::FileSystem::{
+    CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE, FILE_SHARE_READ,
+};
+use windows::core::PCWSTR;
 
 use super::health::{OWNER_FILE, OwnerStore, Record, image_missing};
 use super::scm::{Machine, ScmControl};
-use crate::util::{DAMAGED, OTHER_OWNER, Result, TASK_MANAGER_CONFLICT, io};
+use crate::security;
+use crate::util::{DAMAGED, OTHER_OWNER, Result, TASK_MANAGER_CONFLICT, io, wide, win};
 
 /// The service's executable, which the registration names. Argus 0.5 and
 /// earlier gave every copy a name of its own (`legacy_image_name`).
-pub(crate) const IMAGE: &str = "argus-service.exe";
-pub(super) const STEM: &str = "argus-service";
+pub(crate) const IMAGE: &str = "argusx-service.exe";
+pub(super) const STEM: &str = "argusx-service";
 /// A new executable, written in full before it takes `IMAGE`'s place.
-pub(super) const STAGED: &str = "argus-service.new.exe";
+pub(super) const STAGED: &str = "argusx-service.new.exe";
 
 /// Image-store operations required by service installation, update, and removal.
 pub(super) trait ImageStore {
@@ -100,7 +107,32 @@ fn write_binary_inner(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(crate) use crate::layout::new_protected_file;
+pub(crate) fn new_protected_file(path: &Path) -> Result<fs::File> {
+    let sd = security::directory_descriptor()?;
+    let h = unsafe {
+        CreateFileW(
+            PCWSTR(wide(&path.to_string_lossy()).as_ptr()),
+            FILE_GENERIC_WRITE.0,
+            FILE_SHARE_READ,
+            Some(&sd.attributes()),
+            CREATE_NEW,
+            FILE_ATTRIBUTE_NORMAL,
+            None,
+        )
+    }
+    .map_err(win)
+    .inspect_err(|code| {
+        argus_core::diagnostics::warn(
+            "protected file CreateFileW",
+            format!(
+                "{}; path={}",
+                argus_core::diagnostics::code(*code),
+                argus_core::diagnostics::path(path)
+            ),
+        )
+    })?;
+    Ok(unsafe { fs::File::from_raw_handle(h.0) })
+}
 
 /// The service's executables in its folder: `IMAGE`, a new one on its way
 /// there (`STAGED`), the one it replaced (`argus-service.old.exe`, see
@@ -115,7 +147,7 @@ pub(super) fn image_name(name: &str) -> bool {
 /// The names Argus 0.5 and earlier gave the service's copies:
 /// argus-service-<process>-<time>.exe.
 fn legacy_image_name(name: &str) -> bool {
-    name.strip_prefix("argus-service-")
+    name.strip_prefix("argusx-service-")
         .and_then(|rest| rest.strip_suffix(".exe"))
         .and_then(|stamp| stamp.split_once('-'))
         .is_some_and(|(process, time)| {
@@ -201,31 +233,6 @@ fn swap<S: ScmControl + ImageStore>(
     was_running: bool,
 ) -> Result<()> {
     system.stop()?;
-    // A service stopped before the update stays stopped if it fails, so its
-    // failure actions go first: a replacement that dies while starting would
-    // otherwise queue a restart the SCM runs after the rollback, bringing back
-    // the image the rollback restores. The clear has to take effect to protect
-    // anything, so a refusal ends the update here with the image untouched. A
-    // running one keeps them, and the update starts it either way.
-    if !was_running {
-        system.clear_failure_actions()?;
-    }
-    let result = replace(system, image, staged, was_running);
-    // Written back whatever the outcome: the replacement has run by now, and
-    // what it did was measured against no actions. An in-place update never
-    // reaches `point`, so this is also where an earlier version's registration
-    // gets them.
-    system.set_failure_actions();
-    result
-}
-
-/// `swap` once the service is stopped.
-fn replace<S: ScmControl + ImageStore>(
-    system: &mut S,
-    image: &Path,
-    staged: &Path,
-    was_running: bool,
-) -> Result<()> {
     let swapped = (|| {
         let backup = if system.present(image) {
             Some(system.backup(image)?)
@@ -245,14 +252,6 @@ fn replace<S: ScmControl + ImageStore>(
             return Err(error);
         }
     };
-    // A restart the SCM queued for a failure before the update cannot be
-    // cancelled, and it runs after the stop above as easily as before it. An
-    // instance it started holds the image the name had then, and the name can
-    // be replaced under it: the process keeps running what it loaded. Nothing
-    // here has started the service yet, so anything up now is that instance,
-    // and it is stopped before the start below: what runs from then on loads
-    // the new image, whether this start begins it or the SCM does.
-    system.stop()?;
     if let Err(error) = system.start() {
         if let Some(backup) = backup {
             system.stop()?;
@@ -287,22 +286,13 @@ fn change<S: ScmControl + ImageStore + OwnerStore>(
         }
         return Ok(());
     };
-    // The registration is pointed before anything is stopped. A restart the SCM
-    // queued for a failure before the update runs at its delay, after the stop
-    // as easily as before it, and starts whatever the registration names at
-    // that moment. Pointed first, that is the image being installed, and the
-    // start below only has to wait for it. Pointed after, it would be the image
-    // being replaced: it would come back up under a registration naming the
-    // new one, and a start finding it running could not tell them apart.
-    system.point(new)?;
-    if let Err(error) = system.stop().and_then(|()| system.start()) {
+    system.stop()?;
+    if let Err(error) = system.point(new).and_then(|_| system.start()) {
         // An image that is gone is nothing to go back to: a new one that
-        // got registered stays, and may start the next time. Going back names
-        // `old` first, for the same reason, and even when the service refuses
-        // to stop: what runs then is what the registration has to name.
+        // got registered stays, and may start the next time.
         if system.present(old) {
-            system.point(old)?;
             system.stop()?;
+            system.point(old)?;
             if was_running {
                 system.start()?;
             }
@@ -355,27 +345,15 @@ pub(super) fn unregister<S: ScmControl>(system: &mut S) -> Result<bool> {
 /// Deletes what a removed service leaves in its folder: the authorization
 /// record first, which without a service authorizes nobody and must not meet
 /// a later installation for another account, then every service executable,
-/// including those an update could not delete, and the record of hardware
-/// probes to skip. Tries every file and reports the first failure. Retires
-/// the recovery files only after the caller
-/// has checked their journal and the live task manager entry.
-pub(super) fn clean(
-    directory: &crate::cleanup::Directory,
-    recovery_files_unused: bool,
-) -> Result<()> {
+/// including those an update could not delete. Goes on past a file that
+/// cannot be deleted and reports the first such failure.
+pub(super) fn clean(directory: &crate::cleanup::Directory) -> Result<()> {
     let mut result = directory.remove_file(OWNER_FILE);
     for image in directory.names(image_name)? {
         result = result.and(directory.remove_file(&image));
     }
     for name in crate::sensors::guard::FILES {
         result = result.and(directory.remove_file(name));
-    }
-    if recovery_files_unused {
-        result = result.and(
-            crate::taskmgr::RECOVERY_FILES
-                .into_iter()
-                .try_for_each(|name| directory.remove_file(name)),
-        );
     }
     result
 }

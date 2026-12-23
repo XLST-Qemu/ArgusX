@@ -8,7 +8,7 @@
 //! through the platform window rather than through GPUI. Keeping on top is
 //! an ordinary control of the client area.
 use super::*;
-use gpui_kit::component::{ActiveTheme, GlobalState, Icon, IconName, Sizable};
+use gpui_kit::component::{ActiveTheme, GlobalState, IconName, IconNamed};
 
 /// A caption button, as Windows draws its own.
 const BUTTON_WIDTH: f32 = 46.;
@@ -98,6 +98,7 @@ impl Desktop {
         let button = move |id: &'static str, (hover, press, hover_ink): (Hsla, Hsla, Hsla)| {
             div()
                 .id(id)
+                .group(id)
                 .relative()
                 .flex_shrink_0()
                 .w(px(BUTTON_WIDTH))
@@ -109,10 +110,15 @@ impl Desktop {
                 .hover(move |s| s.bg(hover).text_color(hover_ink))
                 .active(move |s| s.bg(press).text_color(hover_ink))
         };
-        let native = |id, area, glyph: IconName, colors| {
-            button(id, colors)
-                .window_control_area(area)
-                .child(Icon::new(glyph).small())
+        let native = |id: &'static str, area, glyph: IconName, colors: (Hsla, Hsla, Hsla)| {
+            let hover_ink = colors.2;
+            button(id, colors).window_control_area(area).child(
+                gpui_kit::gpui::svg()
+                    .path(glyph.path())
+                    .size(px(14.))
+                    .text_color(ink)
+                    .group_hover(id, move |s| s.text_color(hover_ink)),
+            )
         };
         let on_top = self.keeps_on_top();
         let control: SharedString = KEEP_ON_TOP_BUTTON.into();

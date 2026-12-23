@@ -1,0 +1,99 @@
+{
+  "title": "VRAM",
+  "search": "プロセス名、PID、説明、またはパスを検索",
+  "none": "ディスプレイ アダプターが検出されません",
+  "driver": "ドライバー",
+  "adapter": "アダプター",
+  "updated": "更新時刻",
+  "total": "VRAM 容量",
+  "system": {
+    "title": "VRAM — システム使用量（専用）",
+    "unifiedTitle": "VRAM — システム使用量（統合 / 共有メモリ）"
+  },
+  "used": "専用（使用中）",
+  "shared": "共有（使用中）",
+  "available": "利用可能",
+  "diagnosis": {
+    "title": "診断"
+  },
+  "health": {
+    "good": "VRAM の状態は良好です。対処の必要はありません。",
+    "high": "VRAM 使用量は高めですが動作に問題はありません。未使用のオーバーレイやブラウザータブを閉じると解放できます。",
+    "saturated": "VRAM がほぼ上限に達しています。ゲームや制作アプリでカクつきが生じる可能性があります。使用量の大きいプロセスの終了を検討してください。"
+  },
+  "processes": {
+    "title": "VRAM プロセス",
+    "hint": "使用量順・右クリックで操作メニューを表示"
+  },
+  "col": {
+    "process": "プロセス",
+    "pid": "PID",
+    "dedicated": "専用",
+    "shared": "共有",
+    "total": "合計",
+    "gpu": "GPU",
+    "trend": "推移",
+    "peak": "ピーク"
+  },
+  "empty": "VRAM または GPU を使用している一致プロセスはありません",
+  "legend": {
+    "leakers": "VRAM 使用量が多い代表的なアプリ（オーバーレイ / ブラウザー / 録画）",
+    "filter": "1 MB 以上の VRAM または 5% 以上の GPU を使用中のプロセスを表示"
+  },
+  "kill": {
+    "tip": "プロセスを終了…"
+  },
+  "tip": {
+    "dwm": "デスクトップ ウィンドウ マネージャーはウィンドウ合成を担当するため、VRAM 使用は正常な動作です。",
+    "csrss": "クライアント/サーバー ランタイム サブシステムはグラフィックス処理の一部を担います。",
+    "browser": "ハードウェア アクセラレーションにより VRAM を使用します。無効化や不要タブを閉じると解放できます。",
+    "chat": "通話や画面共有は VRAM を使用し、オーバーレイを描画する場合があります。",
+    "recorder": "プレビューと録画中は継続的に VRAM を使用します。"
+  },
+  "viewHistory": "履歴を表示",
+  "breakdown": {
+    "process": "プロセス",
+    "shared": "共有",
+    "unattributed": "未割り当て",
+    "free": "空き"
+  },
+  "trend": {
+    "title": "VRAM の推移",
+    "window": "期間",
+    "1m": "1 分",
+    "5m": "5 分",
+    "15m": "15 分",
+    "collecting": "サンプルを収集中…",
+    "peak": "ピーク {percent}%（{time}）· {name} {value}",
+    "toggleOn": "プロセスの推移を隠す",
+    "toggleOff": "プロセスの推移を表示",
+    "legend": {
+      "used": "使用済み",
+      "process": "プロセス",
+      "threshold": "アラートしきい値"
+    }
+  },
+  "release": {
+    "button": "安全に解放",
+    "tip": "VRAM 使用量が多く重要でないプロセスのワーキング セットをトリムし、前後の VRAM を比較します。",
+    "none": "安全に解放できるプロセスがありません。",
+    "running": "解放中 {done}/{total}…",
+    "done": "{count} 個のプロセスをトリムしました。ワーキング セット {ws} を回収、VRAM {freed} を解放。"
+  },
+  "alert": {
+    "label": "プレッシャー通知",
+    "off": "オフ",
+    "banner": "VRAM 使用率 {percent}% が {threshold}% のしきい値に達しました。上位：{top}",
+    "notifyTitle": "VRAM プレッシャー",
+    "notifyBody": "{percent}% 使用中（{used} / {total}）。上位：{top}"
+  },
+  "featured": {
+    "title": "注目プロセスの VRAM",
+    "hint": "下のプロセスを右クリックし、[注目プロセスに追加] を選択してください。",
+    "notRunning": "実行されていません",
+    "name": "プロセス",
+    "current": "現在",
+    "peak": "ピーク",
+    "total": "合計"
+  }
+}

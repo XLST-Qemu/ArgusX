@@ -1,36 +1,32 @@
 //! Page composition keeps domain queries separate from native widgets.
 mod about;
-pub(in crate::frontend) mod components;
 mod details;
+pub(in crate::frontend) mod dpc;
+pub(in crate::frontend) mod governor;
 pub(in crate::frontend) mod history;
+pub(in crate::frontend) mod memory;
+pub(in crate::frontend) mod memory_timing;
 pub(in crate::frontend) mod performance;
 pub(in crate::frontend) mod section_rail;
 mod settings;
 mod vitals;
+pub(in crate::frontend) mod vram;
 pub(in crate::frontend) mod watch;
 use super::*;
-pub(super) use about::UpdateCheck;
-use argus_view_logic::fonts::FontRole;
 pub(super) use details::{cpu_time, date_time};
 use gpui_kit::component::ActiveTheme;
-pub(super) use settings::AdapterListing;
 impl Desktop {
     pub(in crate::frontend) fn page_content(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if self.nav.page != Page::History {
+        if self.nav.page != "history" {
             self.perf.history.release_detached();
             self.perf.history_parked.release_detached();
         }
-        // The taskbar name box is the components page's: another page (a
-        // key can switch with it open) leaves the name as it was.
-        if self.nav.page != Page::Components {
-            self.monitors.naming = None;
-        }
-        match self.nav.page {
-            Page::Processes => {
+        match self.nav.page.as_str() {
+            "processes" => {
                 if self.snapshot.is_none() {
                     return div()
                         .flex_1()
@@ -41,21 +37,17 @@ impl Desktop {
                         .into_any_element();
                 }
                 let vitals = self.vitals_band(window, cx);
-                let table = self.table_view(window, cx);
+                let table = if self.process.view == "map" {
+                    self.treemap_view(window, cx)
+                } else {
+                    self.table_view(window, cx)
+                };
                 // The pane follows its handle without easing while dragged.
                 let dragging = self
                     .nav
                     .drag
                     .as_ref()
                     .is_some_and(|drag| drag.0 == "details");
-                // A hidden pane shown for one row (`details_peek`) is done
-                // with once that row is no longer selected: selecting it
-                // again later keeps the pane hidden.
-                if self.process.details_peek.is_some()
-                    && self.details_target() != self.process.details_peek.as_deref()
-                {
-                    self.process.details_peek = None;
-                }
                 let target = if self.details_shown() {
                     px(self.details_display_width(window))
                 } else {
@@ -66,10 +58,6 @@ impl Desktop {
                     target,
                     if dragging {
                         gpui_kit::base::motion::Transition::new(Duration::ZERO)
-                    } else if target == px(0.) && self.process.details_hold.is_some() {
-                        // Move on the first frame, gently enough for a second
-                        // press to reverse the same transition near its start.
-                        theme::fluent(220, details::close_progress)
                     } else {
                         theme::transition()
                     },
@@ -82,14 +70,6 @@ impl Desktop {
                 // both replay their last paint instead of laying out their rows
                 // again every frame, and settle at the end.
                 let sliding = (width - target).abs() > px(0.01);
-                // Keep the same visual offset through an in-flight reversal.
-                if !sliding
-                    || width <= px(0.5)
-                    || (target > px(0.)
-                        && self.process_focus() != self.process.closing_details.as_deref())
-                {
-                    self.process.closing_details = None;
-                }
                 let (reserved, hidden) = if sliding {
                     (px(0.), width)
                 } else {
@@ -97,13 +77,7 @@ impl Desktop {
                 };
                 let details = (width > px(0.5)).then(|| {
                     (
-                        div()
-                            .w(width)
-                            .h_full()
-                            .flex_shrink_0()
-                            .when(self.process.closing_details.is_some(), |d| {
-                                d.border_l_1().border_color(self.nav.palette.stroke)
-                            }),
+                        div().w(width).h_full().flex_shrink_0(),
                         self.details_pane(width, window, cx),
                     )
                 });
@@ -119,16 +93,12 @@ impl Desktop {
                     px(0.),
                     hidden,
                 );
-                // Drawn here rather than in the table, at the edge the list
-                // shows: the bar, and under it the list's groups beside it.
+                // Drawn here rather than in the table, at the edge the list shows.
                 let bar = self
                     .table_scrollbar(cx)
                     .map(|bar| super::shift::shifted(bar, point(-hidden, px(0.)), 1.));
-                let rail = self
-                    .table_group_rail()
-                    .map(|rail| super::shift::shifted(rail, point(-hidden, px(0.)), 1.));
                 // A search narrows the list: an accent ring around it says so at a glance.
-                let filtered = self.process.searching();
+                let filtered = !self.process.query.trim().is_empty();
                 let accent = self.nav.palette.accent;
                 div()
                     .relative()
@@ -185,7 +155,7 @@ impl Desktop {
                                             .relative()
                                             // The accent header separator, over the
                                             // table's own (its component colour).
-                                            .when(filtered && !self.shows_treemap(), |d| {
+                                            .when(filtered, |d| {
                                                 d.child(
                                                     div()
                                                         .absolute()
@@ -202,21 +172,24 @@ impl Desktop {
                                     )
                                     .children(spacer)
                                     .children(pane)
-                                    .children(rail)
                                     .children(bar),
                             ),
                     )
                     .into_any_element()
             }
-            Page::Performance => self.performance_view(window, cx),
-            Page::History => self.history_view(window, cx),
-            Page::Components => self.components_view(window, cx),
-            Page::Settings => self.settings_view(window, cx),
-            Page::About => self.about_view(window, cx),
-            Page::Services | Page::Startup | Page::Network => {
+            "performance" => self.performance_view(window, cx),
+            "memory" => self.memory_cleaner_view(window, cx),
+            "vram" => self.vram_view(window, cx),
+            "dpc" => self.dpc_view(window, cx),
+            "memoryTiming" => self.memory_timing_view(window, cx),
+            "governor" => self.governor_view(window, cx),
+            "history" => self.history_view(window, cx),
+            "settings" => self.settings_view(window, cx),
+            "about" => self.about_view(window, cx),
+            "services" | "startup" | "network" => {
                 let table = self.table_view(window, cx);
-                let footer = match self.nav.page {
-                    Page::Services => {
+                let footer = match self.nav.page.as_str() {
+                    "services" => {
                         let items = self
                             .net_lists
                             .services
@@ -229,21 +202,37 @@ impl Desktop {
                             label("services.manageHint"),
                         ))
                     }
-                    Page::Startup => {
+                    "startup" => {
+                        let scope = self.startup_filter();
                         let items = self
                             .net_lists
                             .startup
                             .as_deref()
                             .map(Vec::as_slice)
                             .unwrap_or(&[]);
-                        let enabled = items.iter().filter(|s| s.enabled).count();
+                        let scoped = items
+                            .iter()
+                            .filter(|s| scope == "all" || !lists::is_system_startup_item(s));
+                        let total = scoped.clone().count();
+                        let enabled = scoped.filter(|s| s.enabled).count();
                         Some((
-                            tr!("startup.summary", enabled = enabled, total = items.len()),
+                            tr!("startup.summary", enabled = enabled, total = total),
                             label("startup.note"),
                         ))
                     }
-                    Page::Network => {
-                        let (listen, est, udp) = self.net_lists.connection_counts;
+                    "network" => {
+                        let items = self
+                            .net_lists
+                            .connections
+                            .as_deref()
+                            .map(Vec::as_slice)
+                            .unwrap_or(&[]);
+                        let listen = items.iter().filter(|c| c.state == Some("listen")).count();
+                        let est = items
+                            .iter()
+                            .filter(|c| c.state == Some("established"))
+                            .count();
+                        let udp = items.iter().filter(|c| c.protocol == "udp").count();
                         Some((
                             format!(
                                 "{} {} · {} {} · {} {}",
@@ -293,6 +282,7 @@ impl Desktop {
                     })
                     .into_any_element()
             }
+            _ => div().into_any_element(),
         }
     }
     /// A column filter of the page's list as its header menu offers it: each
@@ -321,13 +311,39 @@ impl Desktop {
     }
     /// The history page's time range in the page bar (`compact`: as a
     /// drop-down), and its "Latest".
+    pub(in crate::frontend) fn startup_filter(&self) -> String {
+        let saved = self
+            .prefs
+            .get::<String>("startup.filter", "thirdParty".into());
+        if saved == "all" {
+            "all".into()
+        } else {
+            "thirdParty".into()
+        }
+    }
+
     pub(in crate::frontend) fn page_controls(
         &self,
         _compact: bool,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if self.nav.page == Page::History {
+        if self.nav.page == "startup" {
+            let current = self.startup_filter();
+            let choices = ["thirdParty", "all"]
+                .into_iter()
+                .map(|mode| {
+                    (
+                        label(&format!("startup.filter.{mode}")),
+                        None,
+                        FrontendAction::Preference("startup.filter".into(), json!(mode)),
+                        current == mode,
+                    )
+                })
+                .collect();
+            return self.segments("startup-filter", choices, cx);
+        }
+        if self.nav.page == "history" {
             return self.history_controls(cx);
         }
         div().into_any_element()
@@ -344,7 +360,7 @@ impl Desktop {
                     .as_u64()
                     .unwrap_or(0) as u32,
             },
-            Some(Answer::Settings),
+            Some("settings"),
             crate::app_command::RequestMeta::default(),
             window,
             cx,
@@ -355,12 +371,12 @@ impl Desktop {
 
     pub(in crate::frontend) fn set_history_page_and_load(
         &mut self,
-        next: history::Source,
+        next: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.set_history_page(next) && self.nav.page == Page::History {
-            self.release_hidden_input_focus(window, cx);
+        let next = if next == "watch" { "watch" } else { "system" };
+        if self.set_history_page(next) && self.nav.page == "history" {
             self.load_history(window, cx);
         }
         cx.notify();
@@ -380,10 +396,16 @@ impl Desktop {
         }) {
             return;
         }
-        let generation = self.perf.watch_generation.unwrap_or(0) + 1;
-        self.perf.watch_generation = Some(generation);
+        let generation = self
+            .data
+            .get("watchGeneration")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            + 1;
+        self.data
+            .insert("watchGeneration".into(), json!(generation));
         if self.options.fixture.is_some() {
-            self.trace.watch_action = Some(value.clone());
+            self.data.insert("watchLastAction".into(), value.clone());
         }
         if let Ok(action) = serde_json::from_value::<argus_core::watch::WatchAction>(value) {
             self.request(
@@ -405,12 +427,12 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.act(FrontendAction::Page(Page::Services), window, cx);
+        self.act(FrontendAction::Page("services".into()), window, cx);
         // Like showService: a remembered search or filter must not
         // hide the service being shown.
         self.clear_search(window, cx);
-        self.clear_filters(Page::Services, cx);
-        self.process.selected.insert(Page::Services, name.into());
+        self.set_filter("services", "all", cx);
+        self.process.selected.insert("services".into(), name.into());
     }
 
     pub(in crate::frontend) fn clear_search(
@@ -454,7 +476,7 @@ impl Desktop {
         });
         if let Some(process) = found {
             self.act(FrontendAction::CloseOverlay, window, cx);
-            self.act(FrontendAction::Page(Page::Processes), window, cx);
+            self.act(FrontendAction::Page("processes".into()), window, cx);
             self.reveal(&process, window, cx);
         } else {
             self.notify_toast(
@@ -471,21 +493,25 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A rule's id is a text: anything else names none of them.
-        let id = id.as_str().map(str::to_owned);
-        let edit = crate::frontend::backend::settings_edit::rules(move |rules| {
-            let id = id.as_deref();
-            if delete {
-                rules.retain(|rule| Some(rule.id.as_str()) != id);
-            } else {
-                for rule in rules {
-                    if Some(rule.id.as_str()) == id {
-                        rule.enabled = !rule.enabled;
-                    }
+        let mut rules = values(&self.data["settings"]["rules"]).to_vec();
+        if delete {
+            rules.retain(|r| r["id"] != id);
+        } else {
+            for rule in &mut rules {
+                if rule["id"] == id {
+                    rule["enabled"] = json!(!boolean(rule, "enabled"));
                 }
             }
-        });
-        self.edit_settings(edit, window, cx);
+        }
+        if let Ok(rules) = serde_json::from_value(Value::Array(rules)) {
+            self.request(
+                crate::app_command::AppCommand::SetRules { rules },
+                Some("settings"),
+                crate::app_command::RequestMeta::default(),
+                window,
+                cx,
+            );
+        }
     }
 
     pub(in crate::frontend) fn open_details_key(
@@ -494,12 +520,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(peek) = key
-            .map(str::to_owned)
-            .or_else(|| self.process.selected.get(&Page::Processes).cloned())
-        {
-            self.reveal_details(&peek);
-        }
+        self.reveal_details();
         if let Some(key) = key
             && self
                 .process
@@ -528,12 +549,11 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.clear_section_search("settings", window, cx);
         if let Some(index) = settings::SECTIONS.iter().position(|s| *s == section) {
             self.nav.settings_rail.open_at(index);
         }
-        if self.nav.page != Page::Settings {
-            self.act(FrontendAction::Page(Page::Settings), window, cx);
+        if self.nav.page != "settings" {
+            self.act(FrontendAction::Page("settings".into()), window, cx);
         }
     }
 
@@ -556,21 +576,13 @@ impl Desktop {
                 cx.notify();
                 return;
             }
-            // The marks after the names: the rows and their widths are laid
-            // out again; the history table reads them as it is drawn.
-            argus_view_logic::name_marks::HUNG
-            | argus_view_logic::name_marks::SIGNATURE
-            | argus_view_logic::name_marks::X86
-            | argus_view_logic::name_marks::ELEVATED => {
-                self.prefs.set(key, value.as_bool().unwrap_or(true));
-                // Programs are checked while their mark is shown.
-                self.sync_extra_counters(false);
-                self.rebuild_rows(false, cx);
-                cx.notify();
-                return;
-            }
-            argus_view_logic::featured::ONLY | argus_view_logic::featured::PREFERENCE => {
-                self.prefs.set(key, value);
+            "startup.filter" => {
+                let mode = if value.as_str() == Some("all") {
+                    "all"
+                } else {
+                    "thirdParty"
+                };
+                self.prefs.set(key, mode);
                 self.rebuild_rows(false, cx);
                 cx.notify();
                 return;
@@ -578,7 +590,7 @@ impl Desktop {
             tables::HOLD_ORDER => {
                 self.prefs.set(key, value.as_bool().unwrap_or(true));
                 // Turned off under the pointer: the rows re-sort at once.
-                if self.nav.page == Page::Processes {
+                if self.nav.page == "processes" {
                     self.rebuild_rows(self.holds_order(), cx);
                 }
                 cx.notify();
@@ -680,40 +692,16 @@ impl Desktop {
                 appearance::apply_font_size(size);
                 // Applying the theme again carries the size to the components;
                 // every view draws its text again.
-                self.set_theme(self.nav.palette.dark, window, cx);
+                self.set_theme(self.nav.palette.dark, theme::is_black(), window, cx);
                 window.refresh();
                 return;
             }
-            appearance::FONT_FAMILY | appearance::MONO_FAMILY => {
-                let Some(role) = FontRole::of_key(key) else {
-                    return;
-                };
-                // Null for the theme's family: a name that is no family's
-                // saves as that too.
-                let family = argus_view_logic::fonts::saved(&value);
-                self.prefs.set(key, &family);
-                theme::choose_font(role, family);
-                // As for the font size; measurements kept across frames
-                // follow `theme::font_epoch`.
-                self.set_theme(self.nav.palette.dark, window, cx);
-                window.refresh();
-                return;
-            }
-            "diskPage" => {
-                self.perf.disk_page = DevicePage::saved(value.as_str().unwrap_or_default());
-            }
+            "diskPage" => self.perf.disk_page = value.as_str().unwrap_or("overview").into(),
             "historyPage" => {
-                let page = history::Source::named(value.as_str().unwrap_or_default());
-                self.set_history_page_and_load(page, window, cx);
+                self.set_history_page_and_load(value.as_str().unwrap_or("system"), window, cx);
                 return;
             }
             DISK_RAW_HEX => self.perf.disk_raw_hex = value.as_bool().unwrap_or(false),
-            star::REMIND => {
-                // Turned off while its card shows: the card leaves.
-                if value.as_bool() == Some(false) {
-                    self.dismiss_star();
-                }
-            }
             "navPosition" => self.nav.nav_top = value.as_str() != Some("side"),
             "navExpanded" => self.nav.nav_expanded = value.as_bool().unwrap_or(false),
             "historyRange" => {
@@ -722,23 +710,24 @@ impl Desktop {
                 }
             }
             "updateCheck" | "updateChannel" | "updateRoute" | "updateProxy" => {
-                use crate::frontend::backend::settings_edit::{UpdateChange, update_settings};
-                // The update settings are saved together: those held as the
-                // command is sent, with the one named changed.
-                let change = match key {
-                    "updateCheck" => Some(UpdateChange::Check(value.as_bool().unwrap_or(false))),
-                    "updateChannel" => serde_json::from_value(value)
-                        .ok()
-                        .map(UpdateChange::Channel),
-                    "updateRoute" => serde_json::from_value(value).ok().map(UpdateChange::Route),
-                    // "updateProxy", the last of the four.
-                    _ => Some(UpdateChange::Proxy(
-                        value.as_str().unwrap_or_default().to_owned(),
-                    )),
-                };
-                // A channel or a route that is none saves nothing.
-                if let Some(change) = change {
-                    self.edit_settings(update_settings(change), window, cx);
+                let mut settings = self.data["settings"].clone();
+                settings[key] = value;
+                if let (Ok(channel), Ok(route)) = (
+                    serde_json::from_value(settings["updateChannel"].clone()),
+                    serde_json::from_value(settings["updateRoute"].clone()),
+                ) {
+                    self.request(
+                        crate::app_command::AppCommand::SetUpdateSettings {
+                            check: boolean(&settings, "updateCheck"),
+                            channel,
+                            route,
+                            proxy: text(&settings, "updateProxy").to_owned(),
+                        },
+                        Some("settings"),
+                        crate::app_command::RequestMeta::default(),
+                        window,
+                        cx,
+                    );
                 }
                 return;
             }
@@ -761,18 +750,11 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         if self
-            .visibility_rules(Page::Processes)
+            .visibility_rules("processes")
             .is_some_and(|rules| rules.hides_process(process))
         {
-            self.prefs
-                .set(visibility::preference(Page::Processes), false);
-        }
-        // Likewise a process the featured filter leaves out.
-        if self
-            .featured_filter()
-            .is_some_and(|featured| !featured.features(process))
-        {
-            self.prefs.set(argus_view_logic::featured::ONLY, false);
+            self.prefs.set(visibility::preference("processes"), false);
+            self.prefs.set(visibility::WINDOW_ONLY, false);
         }
         self.process.query.clear();
         self.process
@@ -784,9 +766,9 @@ impl Desktop {
         }
         let app = self.app_row_key(process);
         let identity = model::identity(process);
-        if self.process.view == ProcessView::Apps {
-            self.process.expanded.insert(app.clone());
-        } else if self.process.view == ProcessView::Tree
+        if self.process.view == "apps" {
+            self.process.expanded.insert(app);
+        } else if self.process.view == "tree"
             && let Some(snapshot) = self.snapshot.as_ref()
         {
             let mut child = process;
@@ -795,9 +777,11 @@ impl Desktop {
                 if child.ppid == 0 {
                     break;
                 }
-                let Some(next) = snapshot.processes.iter().find(|p| {
-                    p.pid != child.pid && p.pid == child.ppid && model::parent_predates(p, child)
-                }) else {
+                let Some(next) = snapshot
+                    .processes
+                    .iter()
+                    .find(|p| p.pid == child.ppid && p.create_time <= child.create_time)
+                else {
                     break;
                 };
                 let next_id = model::identity(next);
@@ -808,53 +792,26 @@ impl Desktop {
                 child = next;
             }
         }
-        // The category of the row it is listed in: its app's, in the apps view,
-        // from the members the list shows (as `process_rows` files the row).
-        let section = match self.snapshot.as_deref() {
-            Some(snapshot) if self.process.view == ProcessView::Apps => {
-                let keys = model::AppKeys::of(&snapshot.processes);
-                let (key, _) = model::split_scope(&app);
-                let rules = self.visibility_rules(Page::Processes);
-                let featured = self.featured_filter();
-                let shown: Vec<&argus_core::ProcessRow> = keys
-                    .members(&snapshot.processes, key)
-                    .filter(|p| {
-                        rules.as_ref().is_none_or(|rules| !rules.hides_process(p))
-                            && featured
-                                .as_ref()
-                                .is_none_or(|featured| featured.features(p))
-                    })
-                    .collect();
-                if shown.is_empty() {
-                    model::SectionKind::of([process])
-                } else {
-                    model::SectionKind::of(shown)
-                }
-            }
-            _ => model::SectionKind::of([process]),
+        let section = if process.app_window {
+            "apps"
+        } else if process.windows_process {
+            "windows"
+        } else {
+            "background"
         };
-        self.process.sections.remove(section.key());
+        self.process.sections.remove(section);
         self.prefs.set(
             "collapsedSections",
             self.process.sections.iter().collect::<Vec<_>>(),
         );
         self.rebuild_rows(false, cx);
-        // The distribution view has a block for the program, none for one of
-        // its processes.
-        if self.shows_treemap()
-            && let Some(row) = self.process.rows.iter().find(|row| {
-                row.section.is_none() && row.members().any(|p| model::identity(p) == identity)
-            })
-        {
-            let key = row.key.clone();
-            self.reveal_details(&key);
-            self.act(FrontendAction::Select(key), window, cx);
-            return;
-        }
-        self.reveal_details(&identity);
+        self.reveal_details();
+        self.process.last_select = None;
         self.act(FrontendAction::Select(identity.clone()), window, cx);
-        // In the middle of the list, clear of the headings held at its top;
-        // a row that shows already stays where it is.
-        self.bring_into_view(identity, ScrollStrategy::Center, false, cx);
+        if let Some(index) = self.process.rows.iter().position(|row| row.key == identity)
+            && let Some(table) = &self.table_chrome.table
+        {
+            table.update(cx, |state, cx| state.scroll_to_row(index, cx));
+        }
     }
 }

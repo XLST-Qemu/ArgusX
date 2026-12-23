@@ -36,16 +36,7 @@ use windows::Win32::System::Power::{
 use windows::core::PCWSTR;
 
 #[cfg(windows)]
-use crate::bounded_worker::{BoundedWorker, SampleOutcome};
-#[cfg(windows)]
 use crate::util::{AlignedBuf, OwnedHandle};
-
-#[cfg(windows)]
-const INIT_WAIT_BUDGET: Duration = Duration::from_millis(300);
-#[cfg(windows)]
-const WAIT_BUDGET: Duration = Duration::from_millis(50);
-#[cfg(windows)]
-const STALE_AFTER: Duration = Duration::from_secs(15);
 
 /// Capacity and identity change rarely (full charge capacity drifts with wear).
 #[cfg(windows)]
@@ -141,23 +132,20 @@ struct Battery {
 }
 
 #[cfg(windows)]
-struct InnerBatteryTracker {
+pub(crate) struct BatteryTracker {
     batteries: Vec<Battery>,
     scanned_at: Instant,
 }
 
 #[cfg(windows)]
-impl InnerBatteryTracker {
-    fn new(initial_paths: Vec<Vec<u16>>) -> Self {
-        let batteries = initial_paths
-            .into_iter()
-            .enumerate()
-            .filter_map(|(i, path)| open(i, &path))
-            .collect();
-        Self {
-            batteries,
+impl BatteryTracker {
+    pub fn new() -> Self {
+        let mut t = Self {
+            batteries: Vec::new(),
             scanned_at: Instant::now(),
-        }
+        };
+        t.rescan();
+        t
     }
 
     fn rescan(&mut self) {
@@ -169,7 +157,7 @@ impl InnerBatteryTracker {
         self.scanned_at = Instant::now();
     }
 
-    fn sample(&mut self) -> Vec<BatteryStats> {
+    pub fn sample(&mut self) -> Vec<BatteryStats> {
         if self.scanned_at.elapsed() > RESCAN_EVERY {
             self.rescan();
         }
@@ -231,68 +219,6 @@ impl InnerBatteryTracker {
                     .then_some(power.BatteryLifeTime),
                 temperature,
             });
-        }
-        out
-    }
-}
-
-/// Runs synchronous battery class driver IOCTLs on a bounded worker thread,
-/// spawned lazily only when at least one battery interface is present.
-#[cfg(windows)]
-pub(crate) struct BatteryTracker {
-    worker: Option<BoundedWorker<(), Vec<BatteryStats>>>,
-    scanned_at: Instant,
-}
-
-#[cfg(windows)]
-impl BatteryTracker {
-    pub fn new() -> Self {
-        let mut tracker = Self {
-            worker: None,
-            scanned_at: Instant::now(),
-        };
-        tracker.maybe_spawn();
-        tracker
-    }
-
-    fn maybe_spawn(&mut self) {
-        self.scanned_at = Instant::now();
-        let paths = device_paths();
-        if paths.is_empty() {
-            return;
-        }
-        self.worker = BoundedWorker::spawn_with_context(
-            "argus-battery",
-            "battery ioctl",
-            "battery",
-            INIT_WAIT_BUDGET,
-            WAIT_BUDGET,
-            STALE_AFTER,
-            move || Some(InnerBatteryTracker::new(paths)),
-            |inner, ()| SampleOutcome::keep(Some(inner.sample())),
-        );
-    }
-
-    pub fn sample(&mut self) -> Vec<BatteryStats> {
-        if self.worker.is_none() {
-            if self.scanned_at.elapsed() > RESCAN_EVERY {
-                self.maybe_spawn();
-            }
-            if self.worker.is_none() {
-                return Vec::new();
-            }
-        }
-        let Some(worker) = self.worker.as_mut() else {
-            return Vec::new();
-        };
-        let started = Instant::now();
-        worker.start_poll(());
-        let out = worker
-            .finish_poll(started, || ())
-            .map(|reading| reading.value.clone())
-            .unwrap_or_default();
-        if worker.is_stopped() {
-            self.worker = None;
         }
         out
     }

@@ -144,22 +144,6 @@ thread_local! {
         const { RefCell::new(Vec::new()) };
 }
 
-pub(super) fn retained_rasters(cx: &App) -> argus_core::diagnostics::memory::Estimate {
-    let mut size =
-        argus_core::diagnostics::memory::Estimate::new(0, super::sprites::reserved_bytes());
-    CACHES.with_borrow(|entries| {
-        for (cache, _) in entries {
-            if let Some(cache) = cache.upgrade()
-                && let Some(texture) = &cache.read(cx).texture
-            {
-                size.count += 1;
-                size.bytes += texture.image.as_bytes(0).map_or(0, <[u8]>::len);
-            }
-        }
-    });
-    size
-}
-
 /// CPU pixel ownership at an explicit test inspection. One image can be held
 /// both by its cache and by the surface still on screen during a handoff.
 pub(in crate::frontend) fn memory_snapshot(cx: &App) -> Value {
@@ -280,15 +264,10 @@ pub(super) fn prepare(
     let density = if reduced {
         reduced_density(bounds.size, window.scale_factor())
     } else {
-        let preferred = if plot.dense_grid {
-            density(window).min(window.scale_factor())
-        } else {
-            density(window)
-        };
         super::geometry::plot_density(
             bounds.size,
             window.scale_factor(),
-            preferred,
+            density(window),
             plot.large_chart_layer,
         )
     };
@@ -570,10 +549,8 @@ mod tests {
             curve_fade: None,
             background_separate: false,
             large_chart_layer: false,
-            dense_grid: false,
             smooth: true,
             ticks: None,
-            hatch: None,
             geometry_start: 0.,
             measured_width: Rc::new(Cell::new(100.)),
             live_clock: None,

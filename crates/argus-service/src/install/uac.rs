@@ -10,12 +10,11 @@ use windows::Win32::System::Threading::INFINITE;
 use windows::core::PCWSTR;
 
 use super::health::{Health, OwnerStore, Record, ServiceStatus, directory, examine, status};
-use super::scm::{Machine, ScmControl, binary, unless_orphaned};
+use super::scm::{Machine, ScmControl, binary, open, scm, unless_orphaned};
 use super::tx::{
     clean, install_or_update, prepare_task_manager_update, replacement_failure,
     restore_for_removal, restore_task_manager, unregister,
 };
-use crate::registration::{open, scm};
 use crate::security;
 use crate::util::{
     DAMAGED, OTHER_OWNER, Result, ServiceIssue, TASK_MANAGER_FOLLOW, io, issue, wide, win,
@@ -221,6 +220,8 @@ fn uninstall() -> Result<()> {
             crate::taskmgr::maintenance_error(&dir)
         })?;
     }
+    // Remove any IFEO `ArgusXBlocked` entries before deleting the service binary.
+    let _ = argus_core::block::sync_blocked_programs(&[], Path::new(""), false);
     let mut machine = Machine {
         manager: &manager,
         service: existing,
@@ -236,8 +237,7 @@ fn uninstall() -> Result<()> {
     let Some(directory) = crate::cleanup::Directory::open(&dir)? else {
         return Ok(());
     };
-    let recovery_files_unused = lock.is_some() && crate::taskmgr::recovery_files_unused(&dir);
-    let removed = clean(&directory, recovery_files_unused);
+    let removed = clean(&directory);
     drop(lock);
     drop(pins);
     directory.remove_file(LOCK_FILE)?;
@@ -298,7 +298,7 @@ pub fn manage(action: ManageServiceAction) -> std::result::Result<ServiceStatus,
     struct Busy;
     impl Drop for Busy {
         fn drop(&mut self) {
-            crate::service().invalidate();
+            crate::verified::global().invalidate();
             MANAGING.store(false, Ordering::Release);
         }
     }
@@ -342,6 +342,8 @@ pub fn manage(action: ManageServiceAction) -> std::result::Result<ServiceStatus,
         .map_err(|err| match err {
             crate::uac::Error::Shell(code) | crate::uac::Error::ExitCode(code) => map_code(code),
             crate::uac::Error::NoProcessHandle | crate::uac::Error::Timeout => map_code(6),
+            crate::uac::Error::ShellMessage(message)
+            | crate::uac::Error::ExitCodeMessage(message) => ServiceIssue::Text { message },
         })?;
         if exit != 0 {
             return Err(map_code(exit));

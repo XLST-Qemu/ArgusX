@@ -21,7 +21,7 @@ const LIT: (f32, f32) = (440., 720.);
 const TURN: f32 = 860.;
 const TURNED: f32 = 1560.;
 /// The dots' size on the about page.
-pub(super) const ABOUT_SIZE: f32 = 72.;
+const ABOUT_SIZE: f32 = 72.;
 /// The radii, of the pitch: the A's dots, the rest of the lattice and every
 /// dot of the chart.
 const BIG: f32 = 0.43;
@@ -316,7 +316,7 @@ impl Render for HundredLayer {
             let place = self.place.borrow();
             match place.shown {
                 Some(shown)
-                    if desktop.nav.page == Page::About
+                    if desktop.nav.page == "about"
                         && place.epoch == Some(desktop.nav.page_epoch) =>
                 {
                     shown

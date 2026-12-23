@@ -7,24 +7,23 @@ import Hundred from "./Hundred";
 import { language, translate } from "./i18n";
 import { Icon, type UiIcon } from "./icons";
 import { appVersion } from "./model";
-import type { ThemeChoice } from "./Pages";
-import { setMonitor, setWidgets, useShared } from "./store";
-import { Button, Segments, Select, slideIn, Switch, useIsoLayoutEffect, useRefreshRate } from "./widgets";
+import { setWidgets, useShared } from "./store";
+import { Button, FeatureCard, Segments, Select, slideIn, Switch, useIsoLayoutEffect, useRefreshRate } from "./widgets";
 
-// The onboarding (onboarding.rs `onboarding_dialog`), as the demo runs it: as
+// The onboarding (welcome.rs `onboarding_dialog`), as the demo runs it: as
 // administrator, with the privileged service and the kernel sensors on.
-const steps = ["welcome", "display", "background", "components", "update", "administrator", "privilege", "sensors", "taskManager", "tips"] as const;
+const steps = ["welcome", "display", "background", "update", "administrator", "privilege", "sensors", "taskManager", "tips"] as const;
 type Step = (typeof steps)[number];
 
 // A step's heading: its icon on an accent tile, the title and the introduction.
-function Heading({ icon, title, body }: { icon: UiIcon; title: string; body?: string }) {
+function Heading({ icon, title, body }: { icon: UiIcon; title: string; body: string }) {
   return (
     <div className="a-onboarding-heading">
       <span className="a-onboarding-glyph">
         <Icon name={icon} size={22} />
       </span>
       <h3 id="a-dialog-title">{title}</h3>
-      {body && <p>{body}</p>}
+      <p>{body}</p>
     </div>
   );
 }
@@ -41,7 +40,7 @@ function Row({ title, hint, children }: { title: string; hint?: string; children
   );
 }
 // A state with a check once done, and what it means below.
-function State({ text, hint, done, children }: { text: string; hint?: string; done: boolean; children?: ReactNode }) {
+function State({ text, hint, done, children }: { text: string; hint: string; done: boolean; children?: ReactNode }) {
   return (
     <div className="a-onboarding-row">
       <div className="a-onboarding-text">
@@ -89,7 +88,7 @@ function Rich({ text, parts }: { text: string; parts: Record<string, ReactNode> 
   );
 }
 const seconds = (ms: number) => `每 ${ms / 1000} 秒`;
-const trayIcons = ["应用图标", "走势", "占比", "数字", "奔跑"].map((icon) => ({ value: icon, label: icon }));
+const background = [500, 1000, 2000, 5000, 10000, 30000].map((ms) => ({ value: ms, label: seconds(ms) }));
 
 export default function Welcome({
   tick,
@@ -97,8 +96,6 @@ export default function Welcome({
   navLeft,
   onNav,
   onInterval,
-  theme,
-  onTheme,
   motion,
   onMotion,
   uiMotion,
@@ -110,8 +107,6 @@ export default function Welcome({
   navLeft: boolean;
   onNav: (left: boolean) => void;
   onInterval: (v: number) => void;
-  theme: ThemeChoice;
-  onTheme: (t: ThemeChoice) => void;
   motion: Motion;
   onMotion: (m: Motion) => void;
   uiMotion: boolean;
@@ -122,7 +117,7 @@ export default function Welcome({
   const dir = useRef(0);
   const body = useRef<HTMLDivElement>(null);
   const { widgets } = useShared();
-  const [values, setValues] = useState({ autostart: false, check: true, notify: true, channel: "stable", route: "auto", taskManager: false });
+  const [values, setValues] = useState({ autostart: false, minimized: 5000, check: true, channel: "stable", route: "auto", taskManager: false });
   const set = <K extends keyof typeof values>(key: K, value: (typeof values)[K]) => setValues((v) => ({ ...v, [key]: value }));
   const [languageChoice, setLanguageChoice] = useState<Language | "system">(language);
   const hz = useRefreshRate();
@@ -165,23 +160,11 @@ export default function Welcome({
             />
           </span>
         </Row>
-        <Row title="主题">
-          <Segments
-            label="主题"
-            value={theme}
-            onChange={onTheme}
-            items={[
-              { value: "site", label: "跟随系统" },
-              { value: "light", label: "浅色" },
-              { value: "dark", label: "深色" },
-            ]}
-          />
-        </Row>
       </>
     ),
     display: (
       <>
-        <Heading icon="theme" title="显示与刷新" />
+        <Heading icon="theme" title="显示与刷新" body="选择导航栏的位置、动画效果与数据的刷新频率。" />
         <Row title="导航栏位置" hint="侧边导航栏默认仅显示图标，可展开显示页面名称。">
           <Segments
             label="导航栏位置"
@@ -220,27 +203,18 @@ export default function Welcome({
         <Row title="登录 Windows 时启动" hint="在托盘中静默启动，不显示窗口。">
           <Switch state label="登录 Windows 时启动" checked={values.autostart} onChange={(v) => set("autostart", v)} />
         </Row>
-        <Row title="关闭窗口后继续在后台运行">
-          <Switch state label="关闭窗口后继续在后台运行" checked={widgets.closeToTray} onChange={(closeToTray) => setWidgets({ closeToTray })} />
+        <Row title="关闭窗口时保留在托盘" hint="关闭此项后，关闭窗口即退出 Argus。">
+          <Switch state label="关闭窗口时保留在托盘" checked={widgets.closeToTray} onChange={(closeToTray) => setWidgets({ closeToTray })} />
+        </Row>
+        <Row title="最小化时的刷新间隔" hint="默认 5 秒；更短的间隔会增加后台开销。">
+          <Select label="最小化时的刷新间隔" value={values.minimized} onChange={(v) => set("minimized", v)} options={background} />
+        </Row>
+        <Row title="后台常驻时的刷新间隔" hint="长于 5 秒时，历史记录随之变稀。">
+          <Select label="后台常驻时的刷新间隔" value={widgets.slow} onChange={(slow) => setWidgets({ slow })} options={background} />
         </Row>
         <p className="a-onboarding-note is-rich">
           <Rich text="按 {hotkey} 可随时显示或隐藏 Argus，可在设置中更改。" parts={{ hotkey: <Keycaps keys={["Ctrl", "Alt", "Esc"]} /> }} />
         </p>
-      </>
-    ),
-    components: (
-      <>
-        <Heading icon="blocks" title="托盘与监控" body="无需打开窗口也能掌握系统状态：托盘、任务栏与桌面均可实时显示读数。" />
-        <Row title="托盘图标" hint="除应用图标外，其余样式均实时反映 CPU 占用。">
-          <Select label="托盘图标" value={widgets.icon} onChange={(icon) => setWidgets({ icon })} options={trayIcons} />
-        </Row>
-        <Row title="任务栏监控" hint="在任务栏上常驻显示 CPU、内存等读数。">
-          <Switch state label="任务栏监控" checked={widgets.taskbar.enabled} onChange={(enabled) => setMonitor("taskbar", { enabled })} />
-        </Row>
-        <Row title="桌面监控" hint="在桌面上以小窗口常驻显示读数。">
-          <Switch state label="桌面监控" checked={widgets.desktop.enabled} onChange={(enabled) => setMonitor("desktop", { enabled })} />
-        </Row>
-        <Note>显示的读数、样式与阈值可在“组件”页中调整。</Note>
       </>
     ),
     update: (
@@ -248,9 +222,6 @@ export default function Welcome({
         <Heading icon="update" title="保持最新" body="Argus 从 GitHub Releases 获取新版本。安装包须通过签名校验，安装前需手动确认。" />
         <Row title="自动检查更新" hint="启动约 1 分钟后检查一次，此后每天检查一次。">
           <Switch state label="自动检查更新" checked={values.check} onChange={(v) => set("check", v)} />
-        </Row>
-        <Row title="有新版本时发送通知" hint="窗口隐藏或不在前台时，通过 Windows 通知提示新版本。">
-          <Switch state label="有新版本时发送通知" checked={values.notify} onChange={(v) => set("notify", v)} />
         </Row>
         <Row title="更新通道" hint={values.channel === "beta" ? "测试版同时接收预发布版本，提前提供新功能，稳定性可能不及稳定版。" : undefined}>
           <Segments
@@ -275,9 +246,7 @@ export default function Welcome({
             ]}
           />
         </Row>
-        {values.route !== "direct" && (
-          <Note>加速代理由第三方提供，可获知本机的 IP 地址及所下载的文件；安装包须通过签名与版本号校验。</Note>
-        )}
+        <Note>加速代理由第三方提供，可获知本机的 IP 地址及所下载的文件；安装包须通过签名与版本号校验。</Note>
       </>
     ),
     administrator: (
@@ -285,11 +254,22 @@ export default function Welcome({
         <Heading
           icon="shield"
           title="管理员运行"
-          body="授权一次后，登录启动、快捷键及任务管理器入口将以管理员身份运行。"
+          body="可允许 Argus 自动以管理员身份运行，以管理其他账户的进程与启动项。默认关闭；首次开启时由 Windows 请求授权。"
         />
-        <State text="已授权" hint="当前进程：管理员权限" done>
-          <Switch state label="允许以管理员身份运行" checked onChange={() => {}} />
-        </State>
+        <FeatureCard
+          icon="shield"
+          title="管理员运行"
+          desc="授权一次后，登录启动、快捷键及任务管理器入口将以管理员身份运行。"
+          state="已授权"
+          tone="ok"
+          note={
+            <>
+              <span>当前进程：管理员权限</span>
+              <span>授权后可继续完成引导，结束引导时重新启动并应用权限。</span>
+            </>
+          }
+          controls={<Switch state label="允许以管理员身份运行" checked onChange={() => {}} />}
+        />
       </>
     ),
     privilege: (
@@ -297,20 +277,21 @@ export default function Welcome({
         <Heading
           icon="shield"
           title="特权服务（可选）"
-          body="Argus 当前以管理员身份运行，进程管理操作无需特权服务；内核传感器和任务管理器替换仍需安装服务。可选的特权服务在后台以 SYSTEM 身份运行，安装后可以："
+          body="Argus 默认以标准权限运行，部分系统进程的信息无法读取，也无法结束或调整。可选的特权服务在后台以 SYSTEM 身份运行，安装后可以："
         />
         <List
           items={[
             "结束、暂停或恢复其他用户的进程（系统关键进程除外）",
-            "设置进程优先级与效率模式（包括由规则自动应用），以及 I/O 与内存优先级",
-            "查询文件占用与磁盘 SMART 信息，采集每进程的网络流量与磁盘读写",
-            "控制与删除 Windows 服务，断开网络连接",
+            "设置进程优先级与效率模式，并由规则自动应用",
+            "查询所有进程的文件占用，采集每进程网络流量与磁盘读写",
+            "控制 Windows 服务，断开网络连接",
             "为内核传感器提供采集通道（驱动另行启用）",
           ]}
         />
         <Note warning>
           授权属于当前 Windows 账户：此账户下的任何程序都能调用这些功能，相当于获得部分管理员权限。请只在自己使用的账户上安装。
         </Note>
+        <Note>Argus 当前以管理员身份运行，进程管理操作无需特权服务；内核传感器和任务管理器替换仍需安装服务。</Note>
         <State text={`已连接 · ${appVersion}`} hint="接下来可以选择内核传感器和系统任务管理器替换。" done />
       </>
     ),
@@ -332,7 +313,7 @@ export default function Welcome({
         <Note>可随时在“设置 → 权限”中恢复；界面或服务无法运行时，还可使用独立的恢复程序。</Note>
         <State
           text={values.taskManager ? "已替换为 Argus" : "使用 Windows 任务管理器"}
-          hint={values.taskManager ? "任务管理器入口已交给 Argus；启动失败时尝试打开原生任务管理器。" : undefined}
+          hint={values.taskManager ? "任务管理器入口已交给 Argus；启动失败时尝试打开原生任务管理器。" : "开启需要管理员授权；也可跳过，之后在“设置 → 权限”中开启。"}
           done={values.taskManager}
         >
           {!values.taskManager && <Button onClick={() => set("taskManager", true)}>启用替换</Button>}
@@ -346,22 +327,19 @@ export default function Welcome({
           items={[
             <Rich
               key="pages"
-              text="{keys} 或 {cycle} 切换页面，{search} 在当前页面中搜索"
+              text="{keys} 切换页面，{search} 搜索进程"
               parts={{
                 keys: (
                   <span className="a-onboarding-keys">
-                    <Keycaps keys={["Ctrl", "1"]} />–<Keycaps keys={["9"]} />
+                    <Keycaps keys={["Ctrl", "1"]} />–<Keycaps keys={["7"]} />
                   </span>
                 ),
-                cycle: <Keycaps keys={["Ctrl", "Tab"]} />,
                 search: <Keycaps keys={["Ctrl", "F"]} />,
               }}
             />,
-            "右键单击进程，可结束、调整优先级、开启效率模式或添加规则；按住 Ctrl 或 Shift 单击可选中多个进程，一并操作",
-            "按住右上角的准星按钮并拖到任一窗口上，可定位该窗口所属的进程",
+            "右键单击进程，可结束进程、调整优先级、开启效率模式或添加规则",
             "将文件或文件夹拖放到窗口，查找占用它的进程",
-            "历史页记录资源占用以及当时最忙的进程；在进程的右键菜单中选择“观察进程”，可持续记录该程序的读数",
-            "在“设置 → AI 访问”中开启后，本机的 AI 客户端可通过 MCP 只读查询进程、性能与历史记录",
+            "历史页记录资源占用以及当时最忙的进程",
           ]}
         />
         <Note>可随时在“关于”页重新打开本引导。</Note>

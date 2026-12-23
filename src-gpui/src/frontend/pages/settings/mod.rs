@@ -6,41 +6,31 @@
 //! in a submodule named for its section. `cards` holds the card frames and
 //! controls the sections share (other pages build their cards with them
 //! too), and `results` what the host's answers to settings commands change.
-use super::section_rail::{RailEntry, RailSection, SectionCard};
+use super::section_rail::RailEntry;
 use super::*;
 use crate::frontend::widgets::Tone;
-use crate::updater::UpdatePhase;
 
-mod ai;
 mod animation;
 mod cards;
 mod data;
-mod fonts;
 mod hotkey;
 mod language;
-mod name_marks;
 mod privilege;
 mod results;
 mod rules;
 mod shortcuts;
 mod startup;
-mod transfer;
 mod update;
 
-pub(in crate::frontend) use animation::AdapterListing;
-pub(in crate::frontend) use cards::BODY_INDENT;
-
-pub(super) const SECTIONS: [&str; 10] = [
+pub(super) const SECTIONS: [&str; 8] = [
     "language",
     "startup",
     "hotkey",
     "privilege",
     "motion",
     "data",
-    "ai",
     "rules",
     "update",
-    "transfer",
 ];
 fn section_icon(section: &str) -> &'static str {
     match section {
@@ -50,10 +40,8 @@ fn section_icon(section: &str) -> &'static str {
         "privilege" => "ShieldIcon",
         "motion" => "SparkleIcon",
         "data" => "HistoryIcon",
-        "ai" => "BotIcon",
         "rules" => "BoltIcon",
         "update" => "UpdateIcon",
-        "transfer" => "ArchiveIcon",
         _ => "InfoIcon",
     }
 }
@@ -63,7 +51,7 @@ pub(super) fn short_time(ms: i64) -> String {
     let Ok(value) = time::OffsetDateTime::from_unix_timestamp(ms.div_euclid(1000)) else {
         return label("format.missing");
     };
-    let offset = time::UtcOffset::local_offset_at(value).unwrap_or(time::UtcOffset::UTC);
+    let offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
     let value = value.to_offset(offset);
     format!(
         "{:02}-{:02} {:02}:{:02}",
@@ -75,8 +63,7 @@ pub(super) fn short_time(ms: i64) -> String {
 }
 
 impl Desktop {
-    /// Settings polls once on arrival; only the rule statistics and the
-    /// state of AI access follow.
+    /// Settings polls once on arrival; only the rule statistics follow.
     pub(in crate::frontend) fn poll_settings(
         &mut self,
         window: &mut Window,
@@ -87,51 +74,43 @@ impl Desktop {
             self.nav.settings_epoch = Some(self.nav.page_epoch);
             self.request(
                 AppCommand::HistoryUsage,
-                Some(Answer::HistoryUsage),
+                Some("historyUsage"),
                 RequestMeta::default(),
                 window,
                 cx,
             );
             self.request(
                 AppCommand::TaskManagerStatus,
-                Some(Answer::Taskmgr),
+                Some("taskmgr"),
                 RequestMeta::default(),
                 window,
                 cx,
             );
             self.request(
                 AppCommand::PrivilegedServiceStatus,
-                Some(Answer::Privilege),
+                Some("privilege"),
                 RequestMeta::default(),
                 window,
                 cx,
             );
             self.request(
                 AppCommand::AdministratorStatus,
-                Some(Answer::Administrator),
+                Some("administrator"),
                 RequestMeta::default(),
                 window,
                 cx,
             );
             self.request(
                 AppCommand::UpdateStatus,
-                Some(Answer::Updates),
+                Some("updates"),
                 RequestMeta::default(),
                 window,
                 cx,
             );
-            self.read_graphics_adapters(cx);
         }
         self.request(
             crate::app_command::AppCommand::RuleStats,
-            Some(Answer::RuleStats),
-            crate::app_command::RequestMeta::default(),
-            window,
-            cx,
-        );
-        self.request(
-            crate::app_command::AppCommand::AiAccessStatus,
-            Some(Answer::AiAccess),
+            Some("ruleStats"),
             crate::app_command::RequestMeta::default(),
             window,
             cx,
@@ -155,12 +134,7 @@ impl Desktop {
         {
             self.close_overlay(window, cx);
         }
-        // The tray's settings are on the Components page, in its first section.
-        if section == "components" {
-            self.open_components("tray", window, cx);
-        } else {
-            self.set_settings_section(section, window, cx);
-        }
+        self.set_settings_section(section, window, cx);
         self.nav.located = Some((item.to_owned(), Instant::now()));
     }
 
@@ -192,80 +166,75 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let settings = self.data["settings"].clone();
         if self.nav.located.is_some() || self.nav.focus_rule.is_some() {
             window.request_animation_frame();
         }
-        let pending_update = self.held.updates.get().is_some_and(|status| {
-            matches!(status.state, UpdatePhase::Ready | UpdatePhase::Available)
-                && status.version.is_some()
-        });
         let sections = SECTIONS
             .into_iter()
-            .map(|section| RailSection {
-                entry: RailEntry {
-                    key: section,
-                    name: label(&format!("settings.sections.{section}")),
-                    icon: section_icon(section),
-                    dot: (section == "update").then_some(pending_update),
-                },
-                cards: self.settings_section_cards(section, window, cx),
-                overlays: Vec::new(),
+            .enumerate()
+            .map(|(index, section)| {
+                self.settings_section_view(index, section, &settings, window, cx)
             })
             .collect();
+        let pending_update = self.data.get("updates").is_some_and(|s| {
+            matches!(text(s, "state"), "ready" | "available") && s["version"].is_string()
+        });
+        let entries = SECTIONS
+            .map(|section| RailEntry {
+                key: section,
+                name: label(&format!("settings.sections.{section}")),
+                icon: section_icon(section),
+                dot: (section == "update").then_some(pending_update),
+            })
+            .into();
         self.section_page(
             "settings",
             |this| &mut this.nav.settings_rail,
+            entries,
             sections,
             window,
             cx,
         )
     }
 
-    fn settings_section_cards(
+    fn settings_section_view(
         &mut self,
+        index: usize,
         section: &str,
+        settings: &Value,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<SectionCard> {
-        let mut cards: Vec<SectionCard> = vec![];
+    ) -> AnyElement {
+        let p = self.nav.palette;
+        let mut cards: Vec<AnyElement> = vec![];
         match section {
             "language" => {
-                let lang_title = label("settings.language.title");
-                cards.push(SectionCard::new(
-                    self.setting(
-                        "language",
-                        self.glyph("GlobeIcon"),
-                        lang_title.clone(),
-                        None,
-                        None,
-                        vec![self.language_select("settings-language", cx)],
-                    ),
-                    [lang_title],
+                cards.push(self.setting(
+                    "language",
+                    self.glyph("GlobeIcon"),
+                    label("settings.language.title"),
+                    None,
+                    None,
+                    vec![self.language_select("settings-language", cx)],
                 ));
-                let themes = ["system", "light", "dark"]
+                let themes = ["system", "light", "dark", "black"]
                     .map(|value| (value, label(&format!("settings.theme.{value}"))));
-                let theme = String::from(self.held.settings.theme);
-                let theme_title = label("settings.theme.title");
-                let mut theme_terms = vec![theme_title.clone()];
-                theme_terms.extend(themes.iter().map(|(_, text)| text.clone()));
-                cards.push(SectionCard::new(
-                    self.setting(
+                cards.push(self.setting(
+                    "theme",
+                    self.glyph("ThemeIcon"),
+                    label("settings.theme.title"),
+                    None,
+                    None,
+                    vec![self.setting_choices(
                         "theme",
-                        self.glyph("ThemeIcon"),
-                        theme_title,
-                        None,
-                        None,
-                        vec![self.setting_choices(
-                            "theme",
-                            &theme,
-                            &themes,
-                            Some(|theme| crate::app_command::UiCommand::SetTheme {
-                                theme: serde_json::from_value(json!(theme)).unwrap_or_default(),
-                            }),
-                            cx,
-                        )],
-                    ),
-                    theme_terms,
+                        text(settings, "theme"),
+                        &themes,
+                        Some(|theme| crate::app_command::UiCommand::SetTheme {
+                            theme: serde_json::from_value(json!(theme)).unwrap_or_default(),
+                        }),
+                        cx,
+                    )],
                 ));
                 let positions = [("side", "NavSideIcon"), ("top", "NavTopIcon")];
                 cards.push(self.setting_text(
@@ -313,8 +282,6 @@ impl Desktop {
                     window,
                     cx,
                 ));
-                cards.push(self.font_setting(FontRole::Interface, cx));
-                cards.push(self.font_setting(FontRole::Mono, cx));
                 cards.push(self.setting_text(
                     "vitalsMode",
                     "GaugeIcon",
@@ -365,74 +332,53 @@ impl Desktop {
                     window,
                     cx,
                 );
-                let confirm_end_title = label("settings.confirmEnd.title");
-                cards.push(SectionCard::new(
-                    self.setting(
-                        "confirmEnd",
-                        self.glyph("EndIcon"),
-                        confirm_end_title.clone(),
-                        None,
-                        None,
-                        vec![confirm_end],
-                    ),
-                    [confirm_end_title],
+                cards.push(self.setting_text(
+                    "confirmEnd",
+                    "EndIcon",
+                    "settings.confirmEnd.title",
+                    "settings.confirmEnd.desc",
+                    vec![confirm_end],
                 ));
                 cards.push(self.leak_setting(window, cx));
-                cards.push(self.name_marks_setting(window, cx));
             }
             "startup" => {
                 let autostart = self.setting_toggle(
                     "autostart",
                     "settings.startup.autostart.title",
-                    self.held.settings.autostart,
+                    boolean(settings, "autostart"),
                     |enabled| crate::app_command::AppCommand::SetAutostart { enabled },
                     window,
                     cx,
                 );
-                if self.portable() {
-                    let title = label("settings.startup.autostart.title");
-                    let desc = label("settings.startup.autostart.desc");
-                    let note = label("settings.startup.autostart.portableNote");
-                    let p = self.nav.palette;
-                    cards.push(SectionCard::new(
-                        self.setting(
-                            "autostart",
-                            self.glyph("PowerIcon"),
-                            title.clone(),
-                            Some(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(2.))
-                                    .child(desc.clone())
-                                    .child(
-                                        div()
-                                            .text_size(theme::font(12.))
-                                            .text_color(p.muted)
-                                            .child(note.clone()),
-                                    )
-                                    .into_any_element(),
-                            ),
-                            None,
-                            vec![autostart],
-                        ),
-                        [title, desc, note],
-                    ));
-                } else {
-                    cards.push(self.setting_text(
-                        "autostart",
-                        "PowerIcon",
-                        "settings.startup.autostart.title",
-                        "settings.startup.autostart.desc",
-                        vec![autostart],
-                    ));
-                }
+                cards.push(self.setting_text(
+                    "autostart",
+                    "PowerIcon",
+                    "settings.startup.autostart.title",
+                    "settings.startup.autostart.desc",
+                    vec![autostart],
+                ));
                 cards.push(self.start_page_setting(cx));
-                // The tray's settings are on the Components page.
-                cards.push(self.components_link(cx));
+                let close_to_tray = self.setting_toggle(
+                    "closeToTray",
+                    "settings.startup.closeToTray.title",
+                    boolean(settings, "closeToTray"),
+                    |enabled| crate::app_command::AppCommand::SetCloseToTray { enabled },
+                    window,
+                    cx,
+                );
+                cards.push(self.setting_text(
+                    "closeToTray",
+                    "CloseIcon",
+                    "settings.startup.closeToTray.title",
+                    "settings.startup.closeToTray.desc",
+                    vec![close_to_tray],
+                ));
+                cards.push(self.tray_page_setting(cx));
+                cards.push(self.tray_visible_setting(settings, window, cx));
+                cards.push(self.tray_icon_setting(settings, cx));
             }
             "hotkey" => {
-                cards.push(self.hotkey_card(window, cx));
+                cards.push(self.hotkey_card(settings, window, cx));
                 let view = self
                     .btn(
                         "shortcuts",
@@ -444,33 +390,22 @@ impl Desktop {
                         this.open_dialog("shortcuts", json!({}), window, cx)
                     }))
                     .into_any_element();
-                let shortcuts_title = label("settings.shortcuts.title");
-                cards.push(SectionCard::new(
-                    self.setting(
-                        "shortcuts",
-                        self.glyph("KeyboardIcon"),
-                        shortcuts_title.clone(),
-                        None,
-                        None,
-                        vec![view],
-                    ),
-                    [
-                        shortcuts_title,
-                        label("settings.shortcuts.view"),
-                        label("settings.shortcuts.scope"),
-                    ],
+                cards.push(self.setting(
+                    "shortcuts",
+                    self.glyph("KeyboardIcon"),
+                    label("settings.shortcuts.title"),
+                    None,
+                    None,
+                    vec![view],
                 ));
             }
             "privilege" => {
-                cards.push(self.administrator_card(window, cx));
+                cards.push(self.administrator_card(false, window, cx));
                 cards.push(self.service_card(cx));
                 if self.kernel_sensors_supported() {
-                    cards.push(self.sensors_card(window, cx));
+                    cards.push(self.sensors_card(settings, window, cx));
                 }
                 cards.push(self.task_manager_card(cx));
-                if self.portable() {
-                    cards.push(self.portable_cleanup_card(cx));
-                }
             }
             "motion" => {
                 let window_motion = self.toggle(
@@ -496,30 +431,6 @@ impl Desktop {
                     "settings.motion.window.desc",
                     vec![window_motion],
                 ));
-                // The Task Manager entries fade in only with the window fades on;
-                // the choice is kept while they are off.
-                use crate::frontend::backend::TASK_MANAGER_FADE;
-                let task_manager_fade = self.toggle(
-                    "task-manager-fade",
-                    label("settings.motion.taskManager.title"),
-                    self.prefs.get::<bool>(TASK_MANAGER_FADE, false),
-                    false,
-                    |this, on, window, cx| {
-                        this.preference(TASK_MANAGER_FADE, json!(on), window, cx);
-                    },
-                    window,
-                    cx,
-                );
-                cards.push(
-                    self.setting_text(
-                        "taskManagerFade",
-                        "KeyboardIcon",
-                        "settings.motion.taskManager.title",
-                        "settings.motion.taskManager.desc",
-                        vec![task_manager_fade],
-                    )
-                    .folded("taskManagerFade", crate::window_motion::enabled()),
-                );
                 let motion = self.motion_toggle("ui-motion", window, cx);
                 cards.push(self.setting_text(
                     "uiMotion",
@@ -536,16 +447,17 @@ impl Desktop {
                     "settings.motion.chart.desc",
                     vec![chart],
                 ));
-                let acceleration_on = self.held.settings.hardware_acceleration;
+                let acceleration_on = settings["hardwareAcceleration"].as_bool().unwrap_or(true);
                 let acceleration = self.toggle(
                     "hardwareAcceleration",
                     label("settings.motion.acceleration.title"),
+                    // Until the settings are read, as saved settings without it.
                     acceleration_on,
                     false,
                     |this, on, window, cx| {
                         this.request(
                             crate::app_command::AppCommand::SetHardwareAcceleration { enabled: on },
-                            Some(Answer::Settings),
+                            Some("settings"),
                             crate::app_command::RequestMeta::default(),
                             window,
                             cx,
@@ -561,52 +473,37 @@ impl Desktop {
                     "settings.motion.acceleration.desc",
                     vec![acceleration],
                 ));
-                // Which graphics card draws matters only while one does; the
-                // choice is kept for when it does again.
-                let gpu = self.gpu_select(!acceleration_on, cx);
-                cards.push(
-                    self.setting_text(
-                        "graphicsAdapter",
-                        "GpuIcon",
-                        "settings.motion.gpu.title",
-                        "settings.motion.gpu.desc",
-                        vec![gpu],
-                    )
-                    .folded("graphicsAdapter", acceleration_on),
-                );
+                let gpu = self.gpu_select(settings, !acceleration_on, cx);
+                cards.push(self.setting_text(
+                    "graphicsAdapter",
+                    "GpuIcon",
+                    "settings.motion.gpu.title",
+                    "settings.motion.gpu.desc",
+                    vec![gpu],
+                ));
             }
-            "data" => self.data_cards(&mut cards, window, cx),
-            "ai" => self.ai_cards(&mut cards, window, cx),
-            "rules" => self.rule_cards(&mut cards, window, cx),
-            "update" => self.update_cards(&mut cards, window, cx),
-            "transfer" => self.transfer_cards(&mut cards, cx),
+            "data" => self.data_cards(settings, &mut cards, window, cx),
+            "rules" => self.rule_cards(settings, &mut cards, window, cx),
+            "update" => self.update_cards(settings, &mut cards, window, cx),
             _ => {}
         }
-        cards
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::short_time;
-
-    #[test]
-    fn short_time_uses_each_dates_local_offset() {
-        // January and July exercise both offsets in DST zones.
-        for seconds in [1_768_478_400, 1_784_116_800] {
-            let value = time::OffsetDateTime::from_unix_timestamp(seconds).unwrap();
-            let expected = value
-                .to_offset(time::UtcOffset::local_offset_at(value).unwrap_or(time::UtcOffset::UTC));
-            assert_eq!(
-                short_time(seconds * 1000),
-                format!(
-                    "{:02}-{:02} {:02}:{:02}",
-                    u8::from(expected.month()),
-                    expected.day(),
-                    expected.hour(),
-                    expected.minute()
-                )
-            );
-        }
+        div()
+            .id(SharedString::from(format!("settings-{section}")))
+            .w_full()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .gap(px(4.))
+            .child(
+                div()
+                    .mt(px(if index == 0 { 6. } else { 28. }))
+                    .mb(px(6.))
+                    .text_size(theme::font(14.))
+                    .font_weight(theme::LABEL_WEIGHT)
+                    .text_color(p.ink)
+                    .child(label(&format!("settings.sections.{section}"))),
+            )
+            .children(cards)
+            .into_any_element()
     }
 }

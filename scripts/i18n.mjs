@@ -17,7 +17,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { macroCalls } from "./lib/rust-calls.mjs";
-import { maySpellCount, sharedKeys, textErrors } from "./lib/locale-validation.mjs";
+import { maySpellOne, sharedKeys, textErrors } from "./lib/locale-validation.mjs";
 import { installerLanguages } from "./lib/installer-locales.mjs";
 import { terminology, terminologyErrors } from "./lib/terminology.mjs";
 
@@ -134,7 +134,7 @@ for (const [locale, namespaces] of catalogs) {
         const label = form === "text" ? key : `${key}.${form}`;
         const got = placeholders(text);
         // A plural form may spell its count out ("one process").
-        if (maySpellCount(locale, form) && want.has("count")) got.add("count");
+        if (form === "one" && maySpellOne(locale) && want.has("count")) got.add("count");
         if (!same(got, want)) error(file, `${label}: placeholders ${list(got)}, ${SOURCE} has ${list(want)}`);
         if (tags(text) !== tags(original)) error(file, `${label}: tags differ from ${SOURCE}`);
         if (!/^(zh|ja)(-|$)/.test(locale) && !(ns === "common" && key.startsWith("languageName.")) && HAN.test(text)) error(file, `${label}: untranslated Chinese text`);
@@ -196,15 +196,9 @@ for (const file of rustFiles) {
   }
 }
 
-// Native view adapters and shared view logic also look up labels without placeholders.
-for (const file of rustFiles.filter(desktop)) {
+// Native view adapters also look up labels without placeholders.
+for (const file of rustFiles.filter(views)) {
   const text = readFileSync(file, "utf8");
-  for (const match of text.matchAll(/\bi18n::text\(\s*"([\w.]+)"\s*\)/g)) {
-    const key = match[1];
-    if (!native.has(key) && !application.has(key)) error(rel(file), `unknown i18n::text key: ${key}`);
-    else if (placeholders(native.get(key) ?? application.get(key)).size) error(rel(file), `i18n::text needs formatted arguments: ${key}`);
-  }
-  if (!views(file)) continue;
   for (const match of text.matchAll(/\b(?:counted|quantity)\(\s*"([\w.]+)"/g)) {
     const template = application.get(match[1]) ?? native.get(match[1]);
     if (template === undefined || !placeholders(template).has("count")) error(rel(file), `counted needs a catalog key with {count}: ${match[1]}`);

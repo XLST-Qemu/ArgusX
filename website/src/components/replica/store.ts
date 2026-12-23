@@ -1,6 +1,5 @@
 "use client";
 import { useSyncExternalStore } from "react";
-import type { Limits } from "./limits";
 import { adapters, disks, gpus, machine, transferred } from "./model";
 
 // Shared between the parts of the home page: the accent picker recolours the
@@ -31,8 +30,6 @@ export interface Request {
   cores?: boolean;
   range?: "1h" | "6h" | "1d" | "7d";
   pid?: number;
-  /** A group of the settings page. */
-  section?: string;
   at: number;
 }
 // The monitors' readings by kind, as the components page offers them (components.rs
@@ -85,10 +82,7 @@ const monitor = (keys: string[]) => ({
   keys,
   order: monitorGroups.flatMap((g) => g.keys),
 });
-export const initialMarks = { hung: true, signature: true, elevated: true, x86: true };
-export type MarkPrefs = typeof initialMarks;
 export const initialWidgets = {
-  limits: {} as Record<string, Limits>,
   section: "托盘",
   // The app icon, as in the app since 0.7.0 (settings.rs `TrayIcon` default).
   icon: "应用图标",
@@ -125,9 +119,7 @@ export function setMonitor<K extends MonitorKind>(kind: K, patch: Partial<Widget
   setWidgets({ [kind]: { ...store.get().widgets[kind], ...patch } });
 }
 interface State {
-  exited: boolean;
   widgets: WidgetPrefs;
-  marks: MarkPrefs;
   paused: boolean;
   lanes: { id: number; key: string; overlay?: string }[];
   recording: {
@@ -156,8 +148,6 @@ interface State {
 }
 let state: State = {
   widgets: initialWidgets,
-  exited: false,
-  marks: initialMarks,
   paused: false,
   lanes: [{ id: 1, key: "cpu", overlay: "temp" }],
   recording: {
@@ -191,10 +181,3 @@ export const store = {
   },
 };
 export const useShared = () => useSyncExternalStore(store.subscribe, store.get, store.get);
-export function useSharedSelector<T>(select: (s: State) => T): T {
-  return useSyncExternalStore(
-    store.subscribe,
-    () => select(store.get()),
-    () => select(store.get()),
-  );
-}

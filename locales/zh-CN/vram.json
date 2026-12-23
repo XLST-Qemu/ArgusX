@@ -1,0 +1,99 @@
+{
+  "title": "VRAM",
+  "search": "搜索进程名称、PID、描述或路径",
+  "none": "未检测到显卡",
+  "driver": "驱动",
+  "adapter": "显卡",
+  "updated": "已更新",
+  "total": "显存容量",
+  "system": {
+    "title": "显存 — 系统占用（专用）",
+    "unifiedTitle": "显存 — 系统占用（统一 / 共享内存）"
+  },
+  "used": "已用专用",
+  "shared": "已用共享",
+  "available": "可用",
+  "diagnosis": {
+    "title": "诊断"
+  },
+  "health": {
+    "good": "显存状态良好，无需任何操作。",
+    "high": "显存占用较高，但仍可正常工作。关闭未使用的覆盖层或浏览器标签页可释放显存。",
+    "saturated": "显存接近耗尽，游戏或创作程序可能出现卡顿。建议结束占用最高的进程。"
+  },
+  "processes": {
+    "title": "显存进程",
+    "hint": "按占用排列，支持右键菜单操作"
+  },
+  "col": {
+    "process": "进程",
+    "pid": "PID",
+    "dedicated": "专用",
+    "shared": "共享",
+    "total": "总计",
+    "gpu": "GPU",
+    "trend": "趋势",
+    "peak": "峰值"
+  },
+  "empty": "暂无匹配或占用显存 / GPU 的进程",
+  "legend": {
+    "leakers": "常见高显存程序（覆盖层 / 浏览器 / 录制）",
+    "filter": "显示所有使用 ≥ 1 MB 显存或 ≥ 5% GPU 的进程"
+  },
+  "kill": {
+    "tip": "结束进程…"
+  },
+  "tip": {
+    "dwm": "桌面窗口管理器负责窗口合成，占用显存属正常现象。",
+    "csrss": "客户端/服务器运行时子系统参与图形子系统的部分工作。",
+    "browser": "浏览器启用硬件加速时会占用显存；关闭硬件加速或多余标签页可释放。",
+    "chat": "语音与屏幕共享功能会占用显存，并可能叠加覆盖层。",
+    "recorder": "预览与录制期间会持续占用显存。"
+  },
+  "viewHistory": "查看历史",
+  "breakdown": {
+    "process": "进程占用",
+    "shared": "共享",
+    "unattributed": "无进程归属",
+    "free": "可用"
+  },
+  "trend": {
+    "title": "显存趋势",
+    "window": "时间范围",
+    "1m": "1 分钟",
+    "5m": "5 分钟",
+    "15m": "15 分钟",
+    "collecting": "正在收集采样…",
+    "peak": "峰值 {percent}%（{time}）· {name} {value}",
+    "toggleOn": "隐藏进程趋势",
+    "toggleOff": "显示进程趋势",
+    "legend": {
+      "used": "已用",
+      "process": "进程占用",
+      "threshold": "提醒阈值"
+    }
+  },
+  "release": {
+    "button": "安全释放",
+    "tip": "对高显存且非关键的进程修剪工作集，并对比释放前后的显存占用。",
+    "none": "没有符合安全释放条件的进程。",
+    "running": "正在释放 {done}/{total}…",
+    "done": "已修剪 {count} 个进程，回收工作集 {ws}，显存释放 {freed}。"
+  },
+  "alert": {
+    "label": "压力提醒",
+    "off": "关闭",
+    "banner": "显存占用 {percent}% 已达到 {threshold}% 提醒阈值。占用最高：{top}",
+    "notifyTitle": "显存压力",
+    "notifyBody": "已用 {percent}%（{used} / {total}）。占用最高：{top}"
+  },
+  "featured": {
+    "title": "关注进程显存",
+    "hint": "在下方进程上右键选择“添加到关注进程”。",
+    "notRunning": "未运行",
+    "name": "进程",
+    "current": "当前",
+    "peak": "峰值",
+    "total": "合计"
+  }
+}

@@ -1,5 +1,6 @@
-/* Home styles are loaded only by the localized home routes.
-   history.css and monitors.css load on demand with their lazy components. */
+/* Home styles are loaded only by the localized home routes. */
 @import "./home.css" layer(site);
 @import "../components/replica/replica.css" layer(site);
+@import "../components/replica/history.css" layer(site);
+@import "../components/replica/monitors.css" layer(site);
 @import "../components/replica/curve.css" layer(site);

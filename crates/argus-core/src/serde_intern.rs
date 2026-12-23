@@ -76,8 +76,7 @@ pub(crate) const CPU_INSTRUCTIONS: &[&str] = &[
 ];
 pub(crate) const CPU_BASE_SOURCES: &[&str] = &["windows", "cpuid"];
 pub(crate) const DISK_BUSES: &[&str] = &[
-    "scsi", "iscsi", "ata", "usb", "raid", "sas", "sata", "sd", "mmc", "virtual", "spaces", "nvme",
-    "other",
+    "scsi", "ata", "usb", "raid", "sas", "sata", "sd", "mmc", "virtual", "spaces", "nvme", "other",
 ];
 pub(crate) const NIC_KINDS: &[&str] = &["ethernet", "wifi", "virtual", "other"];
 pub(crate) const SERVICE_STATES: &[&str] = &[
@@ -99,11 +98,14 @@ pub(crate) const SERVICE_START_TYPES: &[&str] = &[
 ];
 pub(crate) const STARTUP_LOCATIONS: &[&str] = &[
     "hkcuRun",
+    "hkcuRun32",
     "hklmRun",
     "hklmRun32",
     "userFolder",
     "commonFolder",
     "package",
+    "service",
+    "task",
     "userTask",
     "commonTask",
     "systemTask",

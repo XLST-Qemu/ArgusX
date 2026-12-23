@@ -1,11 +1,10 @@
 //! Application services and local notifications, independent of a browser runtime.
 use crate::{
     AppState, HistoryDir, Latest,
-    hotkey::HotkeyState,
+    hotkey::{GamemodeHotkeyState, HotkeyState, MemoryHotkeyState},
     settings::SettingsStore,
-    update_state::{UpdateStatus, Updates},
+    updater::{UpdateStatus, Updates},
 };
-use argus_app::settings::DeskStyle;
 use std::{
     collections::VecDeque,
     path::PathBuf,
@@ -48,7 +47,7 @@ impl Paths {
         base: &str,
         variable: impl Fn(&str) -> Option<std::ffi::OsString>,
     ) -> Result<PathBuf> {
-        if self.id.starts_with("dev.argus.taskmanager.test.")
+        if self.id.starts_with("dev.argusx.taskmanager.test.")
             && let Some(root) = variable(TEST_DATA_ROOT).filter(|root| !root.is_empty())
         {
             return Ok(PathBuf::from(root).join(base).join(&self.id));
@@ -69,36 +68,12 @@ impl Paths {
         Ok(self.app_local_data_dir()?.join("logs"))
     }
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DeskMenuAction {
-    Topmost,
-    Locked,
-    Hide,
-    Settings,
-    LookStrip,
-    LookPanel(DeskStyle),
-}
-
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RestoredInfo {
     pub from: String,
     pub away_ms: u64,
-    pub background_interval_ms: Option<u64>,
     pub first_show: Option<bool>,
-}
-
-#[derive(Clone, Debug)]
-pub enum DesktopMonitorEvent {
-    Moved([i32; 2]),
-    Menu(DeskMenuAction),
-    /// The pointer rests on a group of readings (`shell::desk_hovered`), or
-    /// moved on to another after resting: the card of its device opens
-    /// beside the monitor, or takes the place of the one open.
-    Rest,
-    /// A button went down on the monitor: the card that resting there
-    /// opened goes.
-    Press,
 }
 
 #[derive(Clone, Debug)]
@@ -113,57 +88,23 @@ pub enum HostEvent {
     UpdateStatus(UpdateStatus),
     ThemeChanged {
         dark: bool,
+        black: bool,
     },
     LanguageChanged,
     Blur,
     Restored(RestoredInfo),
+    WindowActive(bool),
     HotkeyChanged,
+    GamemodeToggled {
+        enabled: bool,
+        launched: usize,
+        errors: Vec<String>,
+    },
     ShowUpdate,
-    /// The main window was closed while that exits Argus and takes these
-    /// monitors with it (`Settings::closing_takes`): the interface asks
-    /// first.
-    CloseQuits(crate::settings::ShownMonitors),
-    TrayPanel(crate::tray_anchor::Anchor),
-    TrayCard {
-        open: bool,
-        anchor: Option<crate::tray_anchor::Anchor>,
-    },
-    TrayDismiss,
-    TrayWarm {
-        soon: bool,
-    },
-    DesktopMonitor(DesktopMonitorEvent),
-    TaskbarMonitor(crate::tray_anchor::Anchor),
-    /// The pointer rests on a reading of the taskbar monitor or on the mark
-    /// counting those it has no room for (true, `shell::taskbar_hovered`):
-    /// that reading's card or the card listing them opens, or takes the
-    /// place of the one open; or it clicked there, or the monitor went
-    /// (false). A card the pointer leaves for elsewhere goes by itself.
-    TaskbarCard(bool),
-    /// The readings the taskbar monitor has no room for changed
-    /// (`shell::taskbar_cut`).
-    TaskbarCut,
-    /// Where the taskbar monitor lies changed while the settings page
-    /// asks (`shell::taskbar_reach`).
-    TaskbarReach,
-    /// The taskbar monitor being moved along the taskbar changed, or
-    /// stopped being moved (`shell::taskbar_adjusted`).
-    TaskbarAdjust,
     FilesDropped(Vec<String>),
     TaskManagerReady,
     WindowPicked(WindowPickOutcome),
-    /// A change `command` made in effect at once was not saved (saved off
-    /// the interface thread, after the command answered).
-    SettingsNotSaved {
-        command: &'static str,
-        error: String,
-    },
-    /// The history recorder has started failing to write its folder
-    /// (`history::write_failures_begun`): the records are not being saved.
-    HistoryNotSaved(argus_core::history::WriteFailure),
-    /// A failure to write the history ended or changed its cause
-    /// (`history::write_failures_changed`): what the settings say of it is old.
-    HistorySavingChanged,
+    MemoryCleanFinished(Box<std::result::Result<argus_core::memory::MemoryCleanReport, String>>),
     TestControl(serde_json::Value),
 }
 
@@ -175,25 +116,14 @@ impl HostEvent {
             Self::LanguageChanged => "argus-language",
             Self::Blur => "argus-blur",
             Self::Restored(_) => "argus-restored",
+            Self::WindowActive(_) => "argus-window-active",
             Self::HotkeyChanged => "argus-hotkey-changed",
+            Self::GamemodeToggled { .. } => "argus-gamemode-toggled",
             Self::ShowUpdate => "argus-show-update",
-            Self::CloseQuits(_) => "argus-close-quits",
-            Self::TrayPanel(_) => "argus-tray-panel",
-            Self::TrayCard { .. } => "argus-tray-card",
-            Self::TrayDismiss => "argus-tray-dismiss",
-            Self::TrayWarm { .. } => "argus-tray-warm",
-            Self::DesktopMonitor(_) => "argus-desktop-monitor",
-            Self::TaskbarMonitor(_) => "argus-taskbar-monitor",
-            Self::TaskbarCard(_) => "argus-taskbar-card",
-            Self::TaskbarCut => "argus-taskbar-cut",
-            Self::TaskbarReach => "argus-taskbar-reach",
-            Self::TaskbarAdjust => "argus-taskbar-adjust",
             Self::FilesDropped(_) => "argus-files-dropped",
             Self::TaskManagerReady => "argus-taskmgr-ready",
             Self::WindowPicked(_) => "argus-window-picked",
-            Self::SettingsNotSaved { .. } => "argus-settings-not-saved",
-            Self::HistoryNotSaved(_) => "argus-history-not-saved",
-            Self::HistorySavingChanged => "argus-history-saving-changed",
+            Self::MemoryCleanFinished(_) => "argus-memory-clean-finished",
             Self::TestControl(_) => "test-control",
         }
     }
@@ -204,12 +134,7 @@ impl HostEvent {
             (Self::UpdateStatus(_), Self::UpdateStatus(_))
                 | (Self::ThemeChanged { .. }, Self::ThemeChanged { .. })
                 | (Self::LanguageChanged, Self::LanguageChanged)
-                | (Self::CloseQuits(_), Self::CloseQuits(_))
-                | (Self::TaskbarCut, Self::TaskbarCut)
-                | (Self::TaskbarReach, Self::TaskbarReach)
-                | (Self::TaskbarAdjust, Self::TaskbarAdjust)
-                | (Self::HistoryNotSaved(_), Self::HistoryNotSaved(_))
-                | (Self::HistorySavingChanged, Self::HistorySavingChanged)
+                | (Self::WindowActive(_), Self::WindowActive(_))
         )
     }
 }
@@ -221,6 +146,8 @@ struct Shared {
     app: AppState,
     settings: SettingsStore,
     hotkey: HotkeyState,
+    gamemode_hotkey: GamemodeHotkeyState,
+    memory_hotkey: MemoryHotkeyState,
     latest: Latest,
     history_dir: HistoryDir,
     updates: Updates,
@@ -260,6 +187,8 @@ impl HostServices {
             app,
             settings,
             hotkey,
+            gamemode_hotkey: GamemodeHotkeyState::default(),
+            memory_hotkey: MemoryHotkeyState::default(),
             latest,
             history_dir,
             updates,
@@ -275,15 +204,18 @@ impl HostServices {
 
     #[cfg(test)]
     pub fn for_test(identifier: impl Into<String>, root: &std::path::Path) -> Self {
+        let identifier = identifier.into();
         let app = AppState {
             sampler: crate::sampler::Sampler::inactive(),
             elevated: false,
             task_manager_start: false,
             meta: argus_core::meta::MetaStore::inactive(),
             signatures: argus_core::SignatureStore::inactive(),
-            signature_checks: false,
             services: argus_core::services::ServiceCatalog::default(),
             rules: Arc::new(argus_service::RuleRunner::inactive()),
+            dpc: argus_app::dpc::DpcSession::new(&identifier, false),
+            gamemode_active: std::sync::atomic::AtomicBool::new(false),
+            gamemode_lock: Mutex::new(()),
         };
         Self::for_test_with(identifier, &root.join("settings.json"), root, true, app)
     }
@@ -304,7 +236,7 @@ impl HostServices {
             default,
             recording_allowed,
         };
-        let (updates, _) = crate::updater::init_updates(&identifier, settings.unread());
+        let (updates, _) = crate::updater::init_updates(&identifier);
         Self::new(
             identifier,
             app,
@@ -333,6 +265,12 @@ impl HostServices {
     }
     pub fn hotkey(&self) -> &HotkeyState {
         &self.0.hotkey
+    }
+    pub fn gamemode_hotkey(&self) -> &GamemodeHotkeyState {
+        &self.0.gamemode_hotkey
+    }
+    pub fn memory_hotkey(&self) -> &MemoryHotkeyState {
+        &self.0.memory_hotkey
     }
     pub fn latest(&self) -> &Latest {
         &self.0.latest
@@ -394,6 +332,11 @@ impl HostServices {
         let code = self.0.exit.load(Ordering::Acquire);
         (code != i32::MIN).then_some(code)
     }
+    pub fn autolaunch(&self) -> AutoLaunch {
+        AutoLaunch {
+            product: self.package_info().name.clone(),
+        }
+    }
 }
 #[derive(Clone)]
 pub struct NativeWindow {
@@ -450,6 +393,21 @@ impl NativeWindow {
         Ok(())
     }
 }
+pub struct AutoLaunch {
+    product: String,
+}
+impl AutoLaunch {
+    pub fn is_enabled(&self) -> Result<bool> {
+        Ok(crate::autostart::enabled(&self.product))
+    }
+    pub fn enable(&self) -> Result<()> {
+        crate::autostart::enable_current(&self.product).map_err(anyhow::Error::msg)
+    }
+    pub fn disable(&self) -> Result<()> {
+        crate::autostart::disable(&self.product).map_err(anyhow::Error::msg)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Paths;
@@ -467,25 +425,27 @@ mod tests {
     #[test]
     fn only_test_identities_follow_the_test_data_root() {
         let test = Paths {
-            id: "dev.argus.taskmanager.test.shots".into(),
+            id: "dev.argusx.taskmanager.test.shots".into(),
         };
         let real = Paths {
-            id: "dev.argus.taskmanager".into(),
+            id: "dev.argusx.taskmanager".into(),
         };
         assert_eq!(
             test.directory_in("APPDATA", lookup(Some(r"D:\work\target\test-profiles")))
                 .unwrap(),
-            PathBuf::from(r"D:\work\target\test-profiles\APPDATA\dev.argus.taskmanager.test.shots")
+            PathBuf::from(
+                r"D:\work\target\test-profiles\APPDATA\dev.argusx.taskmanager.test.shots"
+            )
         );
         assert_eq!(
             real.directory_in("APPDATA", lookup(Some(r"D:\work\target\test-profiles")))
                 .unwrap(),
-            PathBuf::from(r"C:\Users\a\AppData\Roaming\dev.argus.taskmanager")
+            PathBuf::from(r"C:\Users\a\AppData\Roaming\dev.argusx.taskmanager")
         );
         for root in [None, Some("")] {
             assert_eq!(
                 test.directory_in("APPDATA", lookup(root)).unwrap(),
-                PathBuf::from(r"C:\Users\a\AppData\Roaming\dev.argus.taskmanager.test.shots")
+                PathBuf::from(r"C:\Users\a\AppData\Roaming\dev.argusx.taskmanager.test.shots")
             );
         }
         assert!(test.directory_in("LOCALAPPDATA", lookup(None)).is_err());

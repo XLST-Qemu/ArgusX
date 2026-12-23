@@ -1,10 +1,6 @@
 //! Native visibility tests run on an inactive desktop, without SwitchDesktop.
-use super::{GUARD, Motion, Op, SUBCLASS, Target, install, perform, procedure};
-use std::{
-    cell::Cell,
-    sync::mpsc,
-    time::{Duration, Instant},
-};
+use super::{Motion, Op, SUBCLASS, Target, install, perform, procedure};
+use std::{cell::Cell, sync::mpsc, time::Duration};
 use windows::{
     Win32::{
         Foundation::*,
@@ -26,14 +22,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
     unsafe { DefWindowProcW(hwnd, msg, w, l) }
 }
 
-/// Whether a change of visibility is under way, and the placement to save,
-/// are the process's, as is the name of the desktop: one window at a time.
-static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 fn with_window(test: impl FnOnce(HWND) + Send + 'static) {
-    let _alone = ONE_AT_A_TIME
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let name: Vec<u16> = format!("ArgusWindowMotion-{}", std::process::id())
         .encode_utf16()
         .chain(Some(0))
@@ -109,84 +98,9 @@ fn with_window(test: impl FnOnce(HWND) + Send + 'static) {
 
 #[test]
 #[ignore = "creates windows on an inactive desktop"]
-fn task_manager_opens_opaque_even_with_a_stalled_fade() {
-    with_window(|hwnd| unsafe {
-        install(hwnd, crate::shell::resync_visibility);
-        perform(hwnd, Op::Enable(true));
-        perform(hwnd, Op::Go(Target::Shown));
-        let raw = crate::subclass::data(hwnd, Some(procedure), SUBCLASS).unwrap();
-        let state = &*(raw as *const Motion);
-        // Do not pump any clock messages between these requests.
-        for target in [Target::Shown, Target::Hidden, Target::Minimized] {
-            perform(hwnd, Op::Go(target));
-            super::show_immediately(hwnd);
-            assert!(super::shown(hwnd));
-            assert!(state.fade.get().is_none());
-            assert!(state.ticker.borrow().is_none());
-            assert!(!state.layered.get());
-            assert!(state.enabled.get());
-        }
-    });
-}
-
-#[test]
-#[ignore = "creates windows on an inactive desktop"]
-fn a_guarded_fade_in_ends_opaque_when_its_clock_stalls() {
-    with_window(|hwnd| unsafe {
-        install(hwnd, crate::shell::resync_visibility);
-        perform(hwnd, Op::Enable(true));
-        let raw = crate::subclass::data(hwnd, Some(procedure), SUBCLASS).unwrap();
-        let state = &*(raw as *const Motion);
-        super::show_guarded(hwnd);
-        let started = Instant::now();
-        assert!(super::shown(hwnd));
-        assert!(
-            state
-                .fade
-                .get()
-                .is_some_and(|fade| fade.target == Target::Shown)
-        );
-        assert!(state.layered.get());
-        // A starved clock: no more frames reach the window, its timer still does.
-        state.stop_clock();
-        let mut message = MSG::default();
-        while state.fade.get().is_some() && started.elapsed() < Duration::from_secs(3) {
-            while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
-                DispatchMessageW(&message);
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(state.fade.get().is_none());
-        assert!(started.elapsed() >= Duration::from_millis(450));
-        assert!(!state.layered.get());
-        assert!(super::shown(hwnd));
-        // Shown already: nothing to fade, nothing to guard.
-        super::show_guarded(hwnd);
-        assert!(state.fade.get().is_none());
-        // A fade out begun before the timer fires is left to run.
-        perform(hwnd, Op::Go(Target::Hidden));
-        SendMessageW(hwnd, WM_TIMER, Some(WPARAM(GUARD)), Some(LPARAM(0)));
-        assert!(
-            state
-                .fade
-                .get()
-                .is_some_and(|fade| fade.target == Target::Hidden)
-        );
-        // With the fades off, a guarded show is an immediate one.
-        perform(hwnd, Op::Enable(false));
-        assert!(!IsWindowVisible(hwnd).as_bool());
-        super::show_guarded(hwnd);
-        assert!(super::shown(hwnd));
-        assert!(state.fade.get().is_none());
-        assert!(!state.layered.get());
-    });
-}
-
-#[test]
-#[ignore = "creates windows on an inactive desktop"]
 fn disabling_window_motion_releases_native_commands_and_cleans_an_active_fade() {
     with_window(|hwnd| unsafe {
-        install(hwnd, crate::shell::resync_visibility);
+        install(hwnd);
         perform(hwnd, Op::Enable(false));
         SetWindowPos(
             hwnd,
@@ -338,7 +252,7 @@ fn window_placement_survives_hiding_and_reopening() {
                 .unwrap();
             }
             window_state::install(hwnd, file.clone());
-            install(hwnd, crate::shell::resync_visibility);
+            install(hwnd);
             perform(hwnd, Op::Enable(false));
             assert_eq!(IsWindowVisible(hwnd).as_bool(), visible_start);
             window_state::prepare_show(hwnd);

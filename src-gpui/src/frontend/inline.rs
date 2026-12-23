@@ -58,6 +58,14 @@ pub(super) struct InlineText {
     slots: Vec<(Range<usize>, Size<Pixels>)>,
 }
 
+impl IntoElement for InlineText {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
 impl Element for InlineText {
     type RequestLayoutState = ();
     type PrepaintState = ();
@@ -242,29 +250,17 @@ impl InlineText {
         let layout = &self.layout;
         let line_height = layout.line_height();
         let last = layout.position_for_index(layout.len());
-        let right_to_left = gpui::is_right_to_left_paragraph(&self.text);
-        // Left to right, the word's end lies on the line holding the word,
-        // even where a line starts after it. Right to left, the word's first
-        // letter is its left edge: the word is Latin.
+        // The word's end lies on the line holding the word, even where a
+        // line starts after it.
         let (Some(at), Some(line)) = (
-            layout.position_for_index(if right_to_left {
-                range.start
-            } else {
-                range.end
-            }),
+            layout.position_for_index(range.end),
             layout.line_layout_for_index(range.start),
         ) else {
             return;
         };
         let part = &mut self.parts[index];
         let line = &line.unwrapped_layout;
-        // In right-to-left text the glyph after the word sits left of it:
-        // the word is about as wide as it was made to be.
-        let room = if right_to_left {
-            size.width + part.margin * 2.
-        } else {
-            line.x_for_index(range.end) - line.x_for_index(range.start)
-        };
+        let room = line.x_for_index(range.end) - line.x_for_index(range.start);
         let top = match part.align {
             Align::Middle => at.y + (line_height - size.height) / 2.,
             Align::Baseline { baseline, drop } => {
@@ -278,12 +274,7 @@ impl InlineText {
                 }
             }
         };
-        let middle = if right_to_left {
-            at.x + room / 2.
-        } else {
-            at.x - room / 2.
-        };
-        let left = middle - size.width / 2.;
+        let left = at.x - room / 2. - size.width / 2.;
         part.element
             .prepaint_at(window.pixel_snap_point(point(left, top)), window, cx);
     }
@@ -318,7 +309,7 @@ fn room_word(width: Pixels, size: Pixels, font: &Font, window: &Window) -> Strin
             };
             let width = window
                 .text_system()
-                .layout_line(c.to_string(), size, &[run], None)
+                .layout_line(&c.to_string(), size, &[run], None)
                 .width;
             (c, f32::from(width))
         })

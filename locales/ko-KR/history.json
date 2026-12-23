@@ -17,7 +17,7 @@
     "start": "프로세스 관찰",
     "stop": "관찰 중지",
     "delete": "관찰 기록 삭제",
-    "note": "기록은 최대 7일간 보관되며, Argus를 다시 시작하면 관찰을 새로 시작해야 합니다.",
+    "note": "같은 경로의 프로그램도 실행할 때마다 따로 기록합니다. 데이터는 최대 7일 동안 보관하며, 저장 용량 한도에 도달하면 오래된 기록부터 삭제합니다. 관찰을 중지해도 데이터는 남습니다. 삭제하면 관찰이 끝나고 기록이 지워집니다. ArgusX를 다시 시작한 후에는 관찰을 다시 시작하세요.",
     "metric": {
       "memory": "개인 작업 집합",
       "commit": "커밋 크기"
@@ -70,7 +70,6 @@
     "customMenu": "사용자 지정…"
   },
   "now": "현재",
-  "withOffset": "{time} ({offset})",
   "live": {
     "on": "실시간",
     "onTitle": "최신 측정값 자동 갱신 일시 중지",
@@ -122,13 +121,13 @@
       "memCompressed": "압축된 메모리",
       "pagedPool": "페이지 풀",
       "nonpagedPool": "비페이지 풀",
-      "memoryTemp": "메모리 온도",
       "batteryRate": "배터리 충전·방전 전력",
       "batteryVoltage": "배터리 전압",
       "batteryTemp": "배터리 온도",
       "processes": "프로세스 수",
       "threads": "스레드 수",
-      "handles": "핸들 수"
+      "handles": "핸들 수",
+      "vramUsed": "VRAM 사용량"
     },
     "short": {
       "cpuKernel": "커널 시간",
@@ -141,10 +140,10 @@
       "memCompressed": "압축됨",
       "pagedPool": "페이지 풀",
       "nonpagedPool": "비페이지 풀",
-      "memoryTemp": "메모리 온도",
       "batteryRate": "배터리 전력",
       "batteryVoltage": "배터리 전압",
-      "batteryTemp": "배터리 온도"
+      "batteryTemp": "배터리 온도",
+      "vramUsed": "VRAM"
     }
   },
   "device": {
@@ -159,8 +158,6 @@
     "gpuShared": "{name} 공유 GPU 메모리",
     "gpuPower": "{name} 소비 전력",
     "gpuClock": "{name} 클럭",
-    "gpuHotspot": "{name} 핫스팟 온도",
-    "gpuMemoryTemp": "{name} VRAM 온도",
     "gpuFan": "{name} 팬"
   },
   "part": {
@@ -172,7 +169,7 @@
   "gap": {
     "sleep": "절전 모드",
     "shutdown": "시스템 종료 또는 다시 시작",
-    "notRunning": "Argus가 실행되지 않음",
+    "notRunning": "ArgusX가 실행되지 않음",
     "off": "기록 꺼짐",
     "unknown": "기록 없음",
     "tip": "기록 없음: {reason}",
@@ -210,15 +207,14 @@
     "serviceHint": "서비스를 켠 뒤 첫 측정부터 기록합니다. 이전 구간은 빈 상태로 남습니다.",
     "install": "특권 서비스 설치…",
     "sensorsState": "커널 센서: {state}",
-    "sensorsOff": "커널 센서가 꺼져 있습니다."
+    "sensorsOff": "커널 센서가 꺼져 있습니다.",
+    "permissions": "권한 설정으로 이동"
   },
   "tip": {
     "second": "1초 단위 측정값",
     "every": "{seconds}초 간격 측정값",
     "frame": "5초 단위 기록",
     "average": "평균",
-    "allGpus": "모든 GPU 사용량(GPU별 기록 없음)",
-    "gpuMemoryPeaks": "모든 GPU · 프로세스별 전용 GPU 메모리 최댓값 합계",
     "hint": "클릭: 고정 · 오른쪽 클릭: 최신 기록으로 이동 · Esc: 커서 지우기",
     "otherPrograms": "그 외 프로그램 {count}개"
   },
@@ -232,7 +228,6 @@
     "moment": "{time} 시점의 프로세스",
     "range": "{range} 구간의 프로세스",
     "pid": "PID {pid}",
-    "lastSeen": "Argus가 마지막으로 실행을 확인했을 때: {mark}",
     "loading": "불러오는 중…",
     "modeMoment": "시점",
     "modeRange": "구간",
@@ -299,7 +294,6 @@
   },
   "error": {
     "directory": "파일을 쓸 수 있는 폴더의 전체 경로를 지정하세요. 새 폴더와 현재 폴더가 서로의 하위 폴더일 수는 없습니다.",
-    "standardRights": "표준 사용자 권한으로 실행한 Argus는 이 폴더에 쓸 수 없으므로 표준 사용자 권한으로 시작하면 기록을 저장할 수 없습니다. 다른 폴더를 선택하세요.",
     "move": "기록을 옮기지 못했습니다. 대상 폴더에 이름이 같은 파일이 있는지 확인하고, 두 폴더의 접근 권한을 확인하세요.",
     "save": "기록 설정을 저장하지 못했습니다.",
     "open": "파일 탐색기에서 기록 폴더를 열지 못했습니다.",
@@ -381,17 +375,9 @@
     "gpuShared": "공유 GPU 메모리",
     "gpuPower": "소비 전력",
     "gpuClock": "클럭",
-    "gpuHotspot": "핫스팟 온도",
-    "gpuMemoryTemp": "VRAM 온도",
     "gpuFan": "팬"
   },
   "page": {
     "system": "시스템 기록"
-  },
-  "notSaved": {
-    "denied": "기록을 저장하지 못했습니다. 저장 위치 폴더에 쓸 수 없습니다.",
-    "full": "기록을 저장하지 못했습니다. 저장 위치 드라이브의 공간이 부족합니다.",
-    "other": "기록을 저장하지 못했습니다. 저장 위치에 쓰는 중 오류가 발생했습니다. 자세한 내용은 진단 로그를 참고하세요.",
-    "locate": "저장 위치 변경"
   }
 }

@@ -1,0 +1,194 @@
+{
+  "tab": {
+    "live": "ライブ",
+    "drivers": "ドライバー",
+    "history": "履歴",
+    "tweaks": "最適化"
+  },
+  "eventsCount": "{count} 件のイベント",
+  "controls": {
+    "start": "開始",
+    "pause": "一時停止",
+    "paused": "一時停止中",
+    "background": "バックグラウンドで収集",
+    "backgroundHint": "最小化またはシステムトレイ格納中も収集を継続します（オフ時はウィンドウ表示中のみ自動収集し、非表示時は一時停止します）"
+  },
+  "warmup": "カーネル トレースを初期化しています…",
+  "stopped": {
+    "hint": "ライブ収集は一時停止中です。「開始」をクリックして再開します。"
+  },
+  "search": {
+    "drivers": "ドライバーまたはモジュールを絞り込む…"
+  },
+  "privilege": {
+    "title": "特権が必要です",
+    "desc": "DPC と割り込みのレイテンシは ETW カーネル トレースで収集されるため、特権サービスまたは管理者権限が必要です。",
+    "outdatedTitle": "特権サービスの更新が必要です",
+    "outdatedDesc": "実行中の特権サービスのバージョンがこのアプリと一致しません。権限設定で更新または再起動してください。",
+    "openSettings": "権限設定を開く"
+  },
+  "failed": {
+    "title": "DPC トレースを開始できませんでした",
+    "desc": "別のトレース ツールが使用中などの理由で、カーネル トレース セッションを開始できませんでした。もう一度お試しください。",
+    "retry": "再試行"
+  },
+  "warning": "警告",
+  "critical": "重大",
+  "unit": "μs",
+  "series": {
+    "interrupts": "割り込み",
+    "dpc": "DPC",
+    "timer": "タイマー DPC",
+    "threaded": "スレッド化 DPC",
+    "wake": "覚醒レイテンシ"
+  },
+  "group": {
+    "dpc": "DPC",
+    "timer": "タイマー DPC",
+    "interrupt": "ISR",
+    "wake": "覚醒"
+  },
+  "live": {
+    "title": "ライブ レイテンシ",
+    "max": "最大"
+  },
+  "stats": {
+    "title": "イベント統計",
+    "hint": "このセッションのドライバーとルーチン別の集計"
+  },
+  "col": {
+    "driver": "ドライバー",
+    "type": "イベント",
+    "offset": "オフセット",
+    "current": "現在 (μs)",
+    "average": "平均 (μs)",
+    "max": "最大 (μs)",
+    "routine": "ルーチン",
+    "base": "ベース",
+    "version": "バージョン",
+    "warnings": "警告",
+    "criticals": "重大",
+    "total": "イベント数",
+    "time": "時刻",
+    "duration": "所要時間 (μs)",
+    "cpu": "CPU",
+    "module": "モジュール",
+    "size": "サイズ",
+    "imageLoad": "セッション中に読み込み"
+  },
+  "empty": "データはまだありません",
+  "log": {
+    "title": "しきい値ログ",
+    "count": "{count} 件",
+    "clear": "クリア",
+    "empty": "しきい値を超えたレイテンシはまだありません"
+  },
+  "modules": {
+    "title": "ドライバー モジュール",
+    "count": "{count} 個のモジュール",
+    "empty": "モジュール情報はまだありません"
+  },
+  "yes": "はい",
+  "no": "いいえ",
+  "history": {
+    "title": "レイテンシ履歴",
+    "range": "範囲",
+    "peak": "ピーク",
+    "chart": "レイテンシ推移",
+    "thresholds": "しきい値",
+    "now": "現在",
+    "1min": "1 分",
+    "5min": "5 分",
+    "15min": "15 分",
+    "ago": {
+      "1": "-1 分",
+      "5": "-5 分",
+      "15": "-15 分"
+    }
+  },
+  "threadedDisabled": "OS で無効",
+  "threadedHint": "ドライバーが KeInitializeThreadedDpc を明示的に呼び出し、カーネルでスレッド化 DPC が有効な場合にのみ計測されます。一般的なドライバーは標準 DPC とタイマー DPC を使用するため、0 でも正常です。",
+  "wake": {
+    "title": "スケジューラ覚醒レイテンシ",
+    "current": "現在",
+    "average": "平均",
+    "min": "最小",
+    "max": "最大",
+    "samples": "サンプル数",
+    "recent": "直近 60 秒のピーク",
+    "unavailable": "最初のサンプルを待機中…",
+    "hint": "1 ms の高分解能タイマーで「タイマー満了からスレッドの覚醒まで」のスケジューリング待ちを計測します。ISR/DPC のブロックや高優先度タスクによる横取りを含むため、個々の DPC ルーチンが短くてもシステムのカクつきやブロックを反映します。",
+    "status": {
+      "normal": "正常",
+      "warning": "高め",
+      "critical": "ブロック",
+      "unavailable": "利用不可"
+    }
+  },
+  "tweaks": {
+    "title": "DPC レイテンシ最適化",
+    "desc": "DPC と割り込みレイテンシ向けの一般的なシステム調整です。適用と元に戻すには管理者権限が必要です",
+    "loading": "現在のシステム状態を読み取り中…",
+    "status": {
+      "active": "{count}/{total} 件適用済み"
+    },
+    "preset": {
+      "gentle": "控えめ",
+      "balanced": "バランス",
+      "deep": "詳細",
+      "custom": "カスタム"
+    },
+    "risk": {
+      "low": "低リスク",
+      "medium": "中リスク",
+      "high": "高リスク"
+    },
+    "state": {
+      "applied": "適用済み",
+      "default": "既定",
+      "unavailable": "利用不可"
+    },
+    "rebootBadge": "再起動",
+    "hint": "項目をクリックして選択できます。編集するとプリセットはカスタムに切り替わります。元に戻すは本アプリが適用した項目のみを取り消します。タイマーやネットワークなどの起動設定は Windows の再起動後に有効になります。",
+    "actions": {
+      "apply": "選択を適用",
+      "applying": "適用中…",
+      "revert": "元に戻す",
+      "selected": "{count} 件選択",
+      "adminHint": "管理者権限が必要"
+    },
+    "mmcss": {
+      "name": "MMCSS マルチメディア スケジューリング",
+      "desc": "MMCSS の SystemResponsiveness を 0 にし、ネットワーク スロットリングを無効化してマルチメディアと低レイテンシ処理を優先します"
+    },
+    "timerCore": {
+      "name": "システム タイマー修正",
+      "desc": "動的ティックを無効化し（disabledynamictick）、プラットフォーム クロック/ティックの強制設定（useplatformclock / useplatformtick）を削除します（再起動が必要）"
+    },
+    "timerTsc": {
+      "name": "TSC 同期ポリシー",
+      "desc": "tscsyncpolicy を Enhanced に設定し、マルチコアのタイムスタンプ カウンターを同期させます（再起動が必要）"
+    },
+    "timerPci": {
+      "name": "ファームウェア PCI 設定を無視",
+      "desc": "usefirmwarepcisettings を false に設定し、ファームウェアの PCI 設定でデバイスを制限しないようにします（再起動が必要）"
+    },
+    "network": {
+      "name": "NIC 割り込みモデレーションを無効化",
+      "desc": "ネットワーク アダプタの割り込みモデレーションをオフにし、ネットワーク割り込みを迅速に処理します（再起動が必要）"
+    },
+    "mitigations": {
+      "name": "CPU セキュリティ緩和を無効化",
+      "desc": "NX/DEP や Spectre・Meltdown などの CPU 脆弱性緩和を無効化します（nx AlwaysOff、spectremitigation disabled、mitigations off）。システムの安全性が低下する可能性があるため注意して有効にしてください（再起動が必要）"
+    },
+    "toast": {
+      "applied": "{count} 件のレイテンシ最適化を適用しました",
+      "appliedReboot": "{count} 件のレイテンシ最適化を適用しました。再起動後に有効になります",
+      "appliedNone": "選択した項目はすでにすべて適用されています",
+      "applyFailed": "{failed} 件の適用に失敗しました",
+      "reverted": "{count} 件の最適化を元に戻しました",
+      "revertedNone": "元に戻す項目はありません",
+      "revertFailed": "{failed} 件の復元に失敗しました"
+    }
+  }
+}

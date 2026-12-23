@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 import assert from "node:assert/strict";
 import { cleanupTestProfile, panics, testDirectories } from "./lib/owned-test.mjs";
 import { compareChartPixels, pixels } from "./lib/capture-pixels.mjs";
-import { outdatedSize, windowProbe } from "./lib/window-probe.mjs";
+import { windowProbe } from "./lib/window-probe.mjs";
 const root = resolve(import.meta.dirname, "..");
 process.chdir(root);
 const label = process.argv[2] ?? `smoke-${Date.now()}`;
@@ -133,9 +133,9 @@ const overviewStates = [
 ];
 const probeFlag = process.argv.indexOf("--probe");
 const probe = windowProbe(probeFlag >= 0 ? process.argv[probeFlag + 1] : undefined).path;
-const executable = resolve(output, "argus.exe");
+const executable = resolve(output, "argusx.exe");
 const executableFlag = process.argv.indexOf("--executable");
-copyFileSync(resolve(executableFlag >= 0 ? process.argv[executableFlag + 1] : process.argv.includes("--dev") ? "target/debug/argus.exe" : "target/release/argus.exe"), executable);
+copyFileSync(resolve(executableFlag >= 0 ? process.argv[executableFlag + 1] : process.argv.includes("--dev") ? "target/debug/argusx.exe" : "target/release/argusx.exe"), executable);
 const child = spawn(
   probe,
   [
@@ -146,10 +146,7 @@ const child = spawn(
     "--identifier",
     identifier,
     "--stop-after",
-    // The scroll-copy cases take 56 wheel steps, 112 stable images and 56
-    // comparisons: over three minutes on a slow machine, after which the
-    // instance would exit and the next capture find no window.
-    String(scrollCopy ? 600 : 180 + 12 * retainedDevices.length),
+    String(180 + 12 * retainedDevices.length),
     ...(opaqueWindow ? ["--opaque-window"] : []),
     ...(live ? [] : ["--fixture", resolve(output, "fixture.json")]),
     ...(preview ? ["--width", "1600", "--height", "1000"] : []),
@@ -188,23 +185,11 @@ createInterface({ input: child.stdout }).on("line", (line) => {
   }
 });
 const send = (control) => child.stdin.write(`app ${JSON.stringify(control)}\n`);
-const waitForReply = async (start, predicate, deadline, missing) => {
-  let cursor = start;
-  for (;;) {
-    while (cursor < events.length) {
-      const event = events[cursor++];
-      if (predicate(event)) return event;
-    }
-    if (exited || performance.now() >= deadline) throw Error(missing);
-    await sleep(25);
-  }
-};
-// The probe's `size` takes logical pixels, like the manifest's window bounds,
-// and physical ones followed by `px`.
-const resize = (width, height, physical = false) => {
-  const outdated = outdatedSize(events.find((event) => event.event === "started"), probe);
-  assert(!outdated, outdated);
-  child.stdin.write(`size ${width} ${height}${physical ? " px" : ""}\n`);
+const resizeLogical = (width, height) => {
+  // The probe accepts physical pixels; manifest window bounds are logical.
+  const scale = events.findLast((event) => event.event === "ui-conditions")?.dpiScale;
+  assert(Number.isFinite(scale) && scale > 0, "window scale missing before resize");
+  child.stdin.write(`size ${Math.ceil(width * scale)} ${Math.ceil(height * scale)}\n`);
 };
 const capture = async (name, keepPointer = false, inspect = true, references) => {
   if (inspect) {
@@ -263,11 +248,8 @@ try {
   if (preview) {
     // Render larger native glyphs rather than enlarging a captured bitmap.
     // Keep the five resource categories visible beside the hardware pane.
-    // The layout is 125 % on a 100 % display. On another display scale the
-    // interface scale (a content zoom) makes up the difference, so the
-    // 1600 x 1000 pixels still hold 1280 x 800 logical ones.
     send({ page: "processes", view: "apps", navPosition: "top", details: true, sort: "name",
-      preference: { uiScale: Math.round(125 * 96 / (shown.dpi ?? 96)), processColumns: {
+      preference: { uiScale: 125, processColumns: {
         selected: ["name", "pid", "cpu", "mem", "diskRead", "diskWrite", "net", "gpu"],
         overrides: { name: 304 },
       } } });
@@ -278,7 +260,7 @@ try {
     const width = shown.width + 1600 - header.readUInt32BE(16);
     const height = shown.height + 1000 - header.readUInt32BE(20);
     const resizeStart = events.length;
-    resize(width, height, true);
+    child.stdin.write(`size ${width} ${height}\n`);
     for (let i = 0; i < 100 && !events.slice(resizeStart).some(e => e.event === "resized" && e.width === width && e.height === height); i++) await sleep(50);
     assert(events.slice(resizeStart).some(e => e.event === "resized" && e.width === width && e.height === height), "README capture dimensions unavailable");
     const appearance = async command => {
@@ -337,10 +319,10 @@ try {
       await sleep(1000);
       await capture("hovered-performance",true);
       send({pointerOutside:true});
-      resize(metadata.window.minWidth, metadata.window.minHeight);
+      resizeLogical(metadata.window.minWidth, metadata.window.minHeight);
       await sleep(1800);
       await capture("live-narrow");
-      resize(metadata.window.width, metadata.window.height);
+      resizeLogical(metadata.window.width, metadata.window.height);
       await sleep(1800);
       await capture("live-resized");
     }
@@ -391,7 +373,7 @@ try {
     if (widthFlag >= 0 || heightFlag >= 0) {
       const width = Number(process.argv[widthFlag + 1]), height = Number(process.argv[heightFlag + 1]);
       assert(widthFlag >= 0 && heightFlag >= 0 && Number.isInteger(width) && width > 0 && Number.isInteger(height) && height > 0, "invalid chart test dimensions");
-      resize(width, height, true);
+      child.stdin.write(`size ${width} ${height}\n`);
       for (let i = 0; i < 100 && !events.some(e => e.event === "resized" && e.width === width && e.height === height); i++) await sleep(50);
       assert(events.some(e => e.event === "resized" && e.width === width && e.height === height), "chart test dimensions unavailable");
     }
@@ -482,6 +464,17 @@ try {
       }
     }
   } else if (snapshots) {
+    const waitForReply = async (start, predicate, deadline, missing) => {
+      let cursor = start;
+      for (;;) {
+        while (cursor < events.length) {
+          const event = events[cursor++];
+          if (predicate(event)) return event;
+        }
+        if (exited || performance.now() >= deadline) throw Error(missing);
+        await sleep(25);
+      }
+    };
     const compare = (left, right) => {
       const delta = compareCaptures(left, right);
       events.push({ event: "snapshot-comparison", left, right, ...delta });
@@ -613,31 +606,6 @@ try {
     // by whole pixels to the same pixels; the software rasterizer's edges can
     // differ by two code values from one drawn where it now is.
     const glyphRounding = softwareRendering ? 2 : 0;
-    // Keep the strict threshold and report every failing pose in the run,
-    // including reversals, sideways movement and the other display scales.
-    const mismatches = [];
-    // An idle UI can still have an older frame on screen. Wait for two
-    // identical captures before comparing this pose with the full paint.
-    const captureSettled = async (label) => {
-      const start = events.length;
-      send({ settle: label, within: 8000 });
-      const idle = await waitForReply(start, e => e.event === "ui-settled" && e.label === label,
-        performance.now() + 10000, `${label}: no settle reply`);
-      assert(idle.settled, `${label}: scene did not settle`);
-      const deadline = performance.now() + 6000;
-      let previous;
-      for (let captures = 1; performance.now() < deadline; captures++) {
-        await capture(label, true, false);
-        const picture = readFileSync(resolve(output, `${label}.png`));
-        if (previous?.equals(picture)) {
-          events.push({ event: "stable-capture", label, captures });
-          return;
-        }
-        previous = picture;
-        await sleep(300);
-      }
-      throw Error(`${label}: window image did not settle`);
-    };
     let copied = 0;
     // Group headers stick to the top, draw a gradient rule and name the
     // group beside the scrollbar for a while after a scroll: wait it out.
@@ -675,19 +643,18 @@ try {
         send({ wheel: { x: at[0], y: at[1], ...wheel }, passive: true });
         // A glide lasts at most 200 ms.
         await sleep(settle);
-        const before = `${name}-${step}-copied`, after = `${name}-${step}-full`;
-        await captureSettled(before);
         const frames = events.slice(start).filter((event) => event.event === "gpu-scroll-copy").length;
         copied += frames;
         caseCopied += frames;
+        const before = `${name}-${step}-copied`, after = `${name}-${step}-full`;
+        await capture(before, true, false);
         send({ fullPaint: true });
         await sleep(300);
-        await captureSettled(after);
+        await capture(after, true, false);
         const difference = compareCaptures(before, after);
         events.push({ event: "pixel-comparison", label: before, copiedFrames: frames, ...difference });
-        if (!(difference.maxChannelDelta <= glyphRounding)) {
-          mismatches.push(`${before}: a copied scroll frame differs from a complete paint: ${JSON.stringify(difference)}`);
-        }
+        assert(difference.maxChannelDelta <= glyphRounding,
+          `${before}: a copied scroll frame differs from a complete paint: ${JSON.stringify(difference)}`);
       }
       // The list scrolled: some frames were copied (the sideways steps move
       // each row on its own and are drawn the usual way).
@@ -695,7 +662,6 @@ try {
     }
     if (process.env.ARGUS_GPUI_DISABLE_SCROLL_COPY) assert.equal(copied, 0, "scroll copy ran while disabled");
     else assert(copied > 0, "no scroll frame was copied");
-    assert(mismatches.length === 0, mismatches.join("\n"));
   } else if (interactions) {
     for (const theme of ["dark", "light"]) {
       send({ page: "processes", theme, details: true, uiMotion: "off", motion: "fluid", pointerOutside: true });
@@ -739,9 +705,6 @@ try {
     }
   } else if (retained) {
     let expectedSteps = 0;
-    // Check every pose, so a card comparison in one theme cannot hide
-    // a separate chart readout regression in the other cases.
-    const mismatches = [];
     const gpu = fixture.snapshot.hardware?.gpus?.[0];
     const gpuPage = gpu ? { page: "performance", device: `gpu:${gpu.info.id}` } : null;
     // Light-theme cards are translucent white over the backdrop: composited
@@ -811,9 +774,8 @@ try {
           // The compositor interpolates 8-bit scroll phases. WARP can also
           // differ by two code values at antialiased edges in the foreground.
           const inkRounding = softwareRendering ? 2 : 1;
-          if (!(scoped.maxChannelDelta <= 2 && scoped.maxOutsideCharts <= inkRounding)) {
-            mismatches.push(`${picture}: retained rendering differs from a full paint: ${JSON.stringify(scoped)}`);
-          }
+          assert(scoped.maxChannelDelta <= 2 && scoped.maxOutsideCharts <= inkRounding,
+            `${picture}: retained rendering differs from a full paint: ${JSON.stringify(scoped)}`);
         }
       }
       // The main plot paints its readout dot at the curve's current height.
@@ -853,7 +815,6 @@ try {
     if (!process.env.ARGUS_GPUI_DISABLE_PREFIX_COMPOSITION)
       assert(chartLayers || events.some((event) => event.event === "gpu-scene-cache" && event.composed),
         "comparison did not exercise a retained composition path");
-    assert(mismatches.length === 0, mismatches.join("\n"));
   } else {
     for (const page of [
       "processes",
@@ -916,16 +877,16 @@ try {
       await capture(name);
     }
     send({ page: "processes", language: "zh-CN", theme: "light", navPosition: "top" });
-    resize(metadata.window.minWidth, metadata.window.minHeight);
+    resizeLogical(metadata.window.minWidth, metadata.window.minHeight);
     await sleep(800);
     await capture("narrow");
     send({ page: "performance", device: "cpu", cpuMode: "overall" });
     await sleep(800);
     await capture("narrow-performance");
-    resize(1600, 1000);
+    resizeLogical(1600, 1000);
     await sleep(800);
     await capture("large-performance");
-    resize(...COMPLETE_WINDOW);
+    resizeLogical(...COMPLETE_WINDOW);
     await sleep(800);
     for (const [name, state] of overviewStates) {
       send(state);

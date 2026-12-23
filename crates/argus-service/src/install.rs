@@ -3,11 +3,12 @@ mod scm;
 mod tx;
 mod uac;
 
-pub(crate) use crate::registration::flush_key;
 pub use health::{Damage, RepairAction, ServiceState, ServiceStatus, status};
-pub(crate) use health::{directory, owner, running_pid};
+pub(crate) use health::{directory, is_registered, owner, running_pid};
+pub(crate) use scm::flush_key;
 #[cfg(test)]
 pub(crate) use tx::IMAGE;
+pub(crate) use tx::new_protected_file;
 pub use uac::{ManageServiceAction, manage};
 pub(crate) use uac::{refresh, run_helper};
 
@@ -29,14 +30,15 @@ mod tests {
     use super::health::{
         Finding, Health, OWNER_FILE, OwnerStore, Record, describe, examine, note_ping, record,
     };
-    use super::scm::{ScmControl, retry_denied, runs_image_in};
+    use super::scm::{
+        RegKey, ScmControl, StoppedFailure, marked_for_deletion, retry_denied, runs_image_in, scm,
+    };
     use super::tx::{
         ImageStore, STAGED, clean, image_name, install_or_update, prepare_task_manager_update,
         unregister,
     };
     use super::uac::LOCK_FILE;
     use super::*;
-    use crate::registration::{RegKey, StoppedFailure, is_registered, marked_for_deletion, scm};
     use crate::security;
     use crate::util::{
         DAMAGED, Handle, INCOMPATIBLE, OTHER_OWNER, Result, START_DENIED, ServiceIssue,
@@ -169,7 +171,7 @@ mod tests {
             Self(root)
         }
         fn dir(&self) -> PathBuf {
-            self.0.join("Argus Privileged")
+            self.0.join("ArgusX Privileged")
         }
         fn image(&self) -> PathBuf {
             self.dir().join(IMAGE)
@@ -309,9 +311,9 @@ mod tests {
         let mut children = Vec::new();
         for (name, ours) in [
             (IMAGE, true),
-            ("argus-service-1234-5678.exe", true),
-            ("argus-service.old.exe", true),
-            ("argus.exe", false),
+            ("argusx-service-1234-5678.exe", true),
+            ("argusx-service.old.exe", true),
+            ("argusx.exe", false),
         ] {
             let child = spawn(name);
             assert_eq!(runs_image_in(child.id(), &dir), ours, "{name}");
@@ -333,10 +335,9 @@ mod tests {
     #[ignore = "read-only: needs this build's service installed for this account and running"]
     fn the_installed_service_is_examined_in_its_protected_folder() {
         let manager = scm(SC_MANAGER_CONNECT).unwrap();
-        let service =
-            crate::registration::open(&manager, SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG)
-                .unwrap()
-                .expect("the service is installed");
+        let service = super::scm::open(&manager, SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG)
+            .unwrap()
+            .expect("the service is installed");
         let dir = directory().unwrap();
         let image = super::scm::binary(&service, &dir).unwrap();
         let account = security::current_sid().unwrap();
@@ -356,14 +357,14 @@ mod tests {
 
         // What damage reads as there, with nothing touched: an image and a
         // folder that do not exist beside the real ones.
-        let absent = dir.join("argus-service-0-0.exe");
+        let absent = dir.join("argusx-service-0-0.exe");
         assert_eq!(
             examine(&dir, &absent, &check).1,
             damaged(Damage::Image, 2, Some(&account))
         );
-        let absent = dir.with_file_name(format!("Argus {}", crate::taskmgr::id().unwrap()));
+        let absent = dir.with_file_name(format!("ArgusX {}", crate::taskmgr::id().unwrap()));
         assert_eq!(
-            examine(&absent, &absent.join("argus-service-0-0.exe"), &check).1,
+            examine(&absent, &absent.join("argusx-service-0-0.exe"), &check).1,
             damaged(Damage::Directory, 2, None)
         );
     }
@@ -558,30 +559,30 @@ mod tests {
     #[test]
     fn only_copies_of_the_service_executable_are_swept() {
         for name in [
-            "argus-service.exe",
-            "Argus-Service.EXE",
-            "argus-service.new.exe",
-            "argus-service.old.exe",
-            "argus-service.old-2.exe",
-            "argus-service-4242-1.exe",
-            "argus-service-1-18446744073709551615.exe",
+            "argusx-service.exe",
+            "ArgusX-Service.EXE",
+            "argusx-service.new.exe",
+            "argusx-service.old.exe",
+            "argusx-service.old-2.exe",
+            "argusx-service-4242-1.exe",
+            "argusx-service-1-18446744073709551615.exe",
         ] {
             assert!(image_name(name), "{name}");
         }
         for name in [
-            "argus-service.exe.bak",
-            "argus-service.new",
-            "argus-service.old-0.exe",
-            "argus-service-.exe",
-            "argus-service--1.exe",
-            "argus-service-1-.exe",
-            "argus-service-1.exe",
-            "argus-service-1-2-3.exe",
-            "argus-service-a-1.exe",
-            "argus-service-1-2.exe.bak",
-            "argus-service-1-2.dll",
-            "argus-taskmgr-launcher.exe",
-            "argus-taskmgr-ui-01234567-89ab-cdef-0123-456789abcdef.exe",
+            "argusx-service.exe.bak",
+            "argusx-service.new",
+            "argusx-service.old-0.exe",
+            "argusx-service-.exe",
+            "argusx-service--1.exe",
+            "argusx-service-1-.exe",
+            "argusx-service-1.exe",
+            "argusx-service-1-2-3.exe",
+            "argusx-service-a-1.exe",
+            "argusx-service-1-2.exe.bak",
+            "argusx-service-1-2.dll",
+            "argusx-taskmgr-launcher.exe",
+            "argusx-taskmgr-ui-01234567-89ab-cdef-0123-456789abcdef.exe",
             "owner.sid",
             "install.lock",
             "",
@@ -693,24 +694,8 @@ mod tests {
         lost: Vec<PathBuf>,
         record: Record,
         running: bool,
-        /// Which build the running process loaded, if one runs: the image the
-        /// name held when it started, which a replacement can change under it.
-        running_build: Option<&'static str>,
-        /// Whether the SCM runs a failure recovery restart as the service
-        /// stops, which starts whatever the registration names at that moment.
-        queued_restart: bool,
-        /// The build that restart started.
-        restarted: Option<&'static str>,
         /// A handle of another program keeps a deleted registration.
         held: bool,
-        /// Whether the SCM holds failure actions: Some(true) after they are
-        /// written, Some(false) after they are cleared, None when untouched.
-        failure_actions: Option<bool>,
-        /// `failure_actions` at each start: what a start that fails is
-        /// measured against.
-        started_with: Vec<Option<bool>>,
-        /// Whether the SCM refuses to remove the failure actions.
-        policy_refused: bool,
         /// The calls that fail: the nth of a step, counted from one.
         refused: Vec<(&'static str, usize)>,
         calls: std::collections::HashMap<&'static str, usize>,
@@ -719,7 +704,7 @@ mod tests {
 
     const REFUSED: u32 = 0x00c0_ffee;
     /// Where `swap` keeps the image it replaces, unless something holds it.
-    const BACKUP: &str = "argus-service.old.exe";
+    const BACKUP: &str = "argusx-service.old.exe";
 
     impl World {
         /// A service registered with `image`, for `ACCOUNT`.
@@ -744,13 +729,7 @@ mod tests {
                 lost: Vec::new(),
                 record: Record::Unusable(2),
                 running: false,
-                running_build: None,
-                queued_restart: false,
-                restarted: None,
                 held: false,
-                failure_actions: None,
-                started_with: Vec::new(),
-                policy_refused: false,
                 refused: Vec::new(),
                 calls: Default::default(),
                 steps: Vec::new(),
@@ -759,19 +738,6 @@ mod tests {
 
         fn refusing(mut self, step: &'static str, nth: usize) -> Self {
             self.refused.push((step, nth));
-            self
-        }
-
-        /// The SCM refuses to remove the failure actions.
-        fn refusing_policy_clear(mut self) -> Self {
-            self.policy_refused = true;
-            self
-        }
-
-        /// The SCM runs a restart it had queued for a failure before the
-        /// update, as the service stops.
-        fn restarting_on_stop(mut self) -> Self {
-            self.queued_restart = true;
             self
         }
 
@@ -839,30 +805,14 @@ mod tests {
         fn stop(&mut self) -> Result<()> {
             self.step("stop", &[])?;
             self.running = false;
-            self.running_build = None;
-            // A restart queued for an earlier failure runs at its delay, after
-            // the stop as easily as before it, and starts what the
-            // registration names at that moment.
-            if std::mem::take(&mut self.queued_restart) {
-                let build = self.build();
-                self.restarted = build;
-                self.running = build.is_some();
-                self.running_build = build;
-            }
             Ok(())
         }
         fn start(&mut self) -> Result<()> {
-            self.started_with.push(self.failure_actions);
             self.step("start", &[])?;
-            // A service already running is as started, whatever it loaded.
-            if self.running {
-                return Ok(());
-            }
             // An image that is not there cannot start.
             match &self.scm {
                 Some(image) if self.files.contains_key(image) => {
                     self.running = true;
-                    self.running_build = self.build();
                     Ok(())
                 }
                 Some(_) => Err(2),
@@ -877,19 +827,6 @@ mod tests {
         fn point(&mut self, image: &Path) -> Result<()> {
             self.step("point", &[image])?;
             self.register(Some(image.into()));
-            Ok(())
-        }
-        fn set_failure_actions(&mut self) {
-            // They live in the SCM, which the world does not model beyond
-            // whether they are there: nothing on disk changes and no later
-            // step depends on it.
-            self.failure_actions = Some(true);
-        }
-        fn clear_failure_actions(&mut self) -> Result<()> {
-            if self.policy_refused {
-                return Err(REFUSED);
-            }
-            self.failure_actions = Some(false);
             Ok(())
         }
         fn delete(&mut self) -> Result<()> {
@@ -973,10 +910,10 @@ mod tests {
             world.steps(),
             [
                 "registered",
-                "write argus-service.new.exe",
-                "rename argus-service.new.exe argus-service.exe",
-                "point argus-service.exe",
+                "write argusx-service.new.exe",
+                "rename argusx-service.new.exe argusx-service.exe",
                 "stop",
+                "point argusx-service.exe",
                 "start",
                 "registered",
                 "flush",
@@ -992,19 +929,6 @@ mod tests {
     }
 
     #[test]
-    fn a_restart_the_scm_runs_as_the_service_stops_gets_the_new_image() {
-        let mut world = World::installed("old.exe", true).restarting_on_stop();
-        world.running = true;
-        assert_eq!(install_or_update(&mut world, ACCOUNT), Ok(()));
-        // The registration names the new image before anything stops, so the
-        // restart that runs in between starts that one: a start finding the
-        // service running has to be able to take it for its own.
-        assert_eq!(world.restarted, Some("new"));
-        assert_eq!(world.build(), Some("new"));
-        assert!(world.running);
-    }
-
-    #[test]
     fn an_update_replaces_the_fixed_image_where_the_registration_names_it() {
         let mut world = World::installed(IMAGE, true);
         world.running = true;
@@ -1013,45 +937,25 @@ mod tests {
             world.steps(),
             [
                 "registered",
-                "write argus-service.new.exe",
+                "write argusx-service.new.exe",
                 "stop",
-                "link argus-service.exe argus-service.old.exe",
-                "rename argus-service.new.exe argus-service.exe",
-                "stop",
+                "link argusx-service.exe argusx-service.old.exe",
+                "rename argusx-service.new.exe argusx-service.exe",
                 "start",
                 "registered",
                 "flush",
-                "remove argus-service.old.exe",
+                "remove argusx-service.old.exe",
             ]
         );
         assert_eq!(world.files(), [IMAGE]);
         assert_eq!(world.build(), Some("new"));
-        assert_eq!(world.running_build, Some("new"));
         assert!(world.running);
-        assert_eq!(world.failure_actions, Some(true));
         // The registration never changed.
         assert_eq!(world.disk, vec![Some(PathBuf::from(IMAGE))]);
 
-        // A service that was stopped is started by its update, as before,
-        // without failure actions until it has started.
+        // A service that was stopped is started by its update, as before.
         let mut world = World::installed(IMAGE, true);
         assert_eq!(install_or_update(&mut world, ACCOUNT), Ok(()));
-        assert!(world.running);
-        assert_eq!(world.started_with, [Some(false)]);
-        assert_eq!(world.failure_actions, Some(true));
-    }
-
-    #[test]
-    fn a_restart_the_scm_runs_after_the_stop_does_not_leave_the_old_image_running() {
-        let mut world = World::installed(IMAGE, true).restarting_on_stop();
-        world.running = true;
-        assert_eq!(install_or_update(&mut world, ACCOUNT), Ok(()));
-        // The restart ran the image the name held then, and the replacement
-        // takes that name from under it: the process goes on running what it
-        // loaded. An update taking the service as started would report the new
-        // image while that one runs, so it is stopped before the start.
-        assert_eq!(world.restarted, Some("old"));
-        assert_eq!(world.running_build, Some("new"));
         assert!(world.running);
     }
 
@@ -1064,14 +968,13 @@ mod tests {
             world.steps(),
             [
                 "registered",
-                "write argus-service.new.exe",
+                "write argusx-service.new.exe",
                 "stop",
-                "link argus-service.exe argus-service.old.exe",
-                "rename argus-service.new.exe argus-service.exe",
-                "stop",
+                "link argusx-service.exe argusx-service.old.exe",
+                "rename argusx-service.new.exe argusx-service.exe",
                 "start",
                 "stop",
-                "rename argus-service.old.exe argus-service.exe",
+                "rename argusx-service.old.exe argusx-service.exe",
                 "start",
                 "registered",
                 "flush",
@@ -1080,16 +983,11 @@ mod tests {
         assert_eq!(world.files(), [IMAGE]);
         assert_eq!(world.build(), Some("old"));
         assert!(world.running);
-        assert_eq!(world.failure_actions, Some(true));
 
-        // Stopped before: stopped after. The replacement failed with no
-        // failure actions, so none queued a restart of the image put back,
-        // and the registration has them again.
+        // Stopped before: stopped after.
         let mut world = World::installed(IMAGE, true).refusing("start", 1);
         assert_eq!(install_or_update(&mut world, ACCOUNT), Err(REFUSED));
         assert_eq!((world.build(), world.running), (Some("old"), false));
-        assert_eq!(world.started_with, [Some(false)]);
-        assert_eq!(world.failure_actions, Some(true));
 
         // The image could not be kept aside, or not be replaced: it is as
         // it was, and runs again.
@@ -1117,19 +1015,6 @@ mod tests {
         assert_eq!(world.files(), [IMAGE]);
         assert_eq!(world.build(), Some("old"));
         assert!(world.running);
-    }
-
-    #[test]
-    fn an_update_stops_when_the_failure_actions_cannot_be_removed() {
-        // A replacement that runs with the actions still in place could queue
-        // a restart of the image a rollback puts back, so the update stops
-        // before anything is replaced.
-        let mut world = World::installed(IMAGE, true).refusing_policy_clear();
-        assert_eq!(install_or_update(&mut world, ACCOUNT), Err(REFUSED));
-        assert_eq!(world.files(), [IMAGE]);
-        assert_eq!(world.build(), Some("old"));
-        assert!(!world.running);
-        assert_eq!(world.failure_actions, None);
     }
 
     #[test]
@@ -1217,17 +1102,17 @@ mod tests {
             world.steps(),
             [
                 "registered",
-                "write argus-service.new.exe",
-                "rename argus-service.new.exe argus-service.exe",
-                "point argus-service.exe",
+                "write argusx-service.new.exe",
+                "rename argusx-service.new.exe argusx-service.exe",
                 "stop",
+                "point argusx-service.exe",
                 "start",
-                "point old.exe",
                 "stop",
+                "point old.exe",
                 "start",
                 "registered",
                 "flush",
-                "remove argus-service.exe",
+                "remove argusx-service.exe",
             ]
         );
         assert_eq!(world.files(), ["old.exe"]);
@@ -1251,7 +1136,10 @@ mod tests {
         // Nothing could be copied: nothing changed.
         let mut world = World::installed("old.exe", true).refusing("write", 1);
         assert_eq!(install_or_update(&mut world, ACCOUNT), Err(REFUSED));
-        assert_eq!(world.steps(), ["registered", "write argus-service.new.exe"]);
+        assert_eq!(
+            world.steps(),
+            ["registered", "write argusx-service.new.exe"]
+        );
     }
 
     #[test]
@@ -1307,10 +1195,10 @@ mod tests {
             world.steps(),
             [
                 "registered",
-                "write argus-service.new.exe",
-                "rename argus-service.new.exe argus-service.exe",
+                "write argusx-service.new.exe",
+                "rename argusx-service.new.exe argusx-service.exe",
                 "authorize",
-                "create argus-service.exe",
+                "create argusx-service.exe",
                 "start",
                 "registered",
                 "flush",
@@ -1345,16 +1233,16 @@ mod tests {
             world.steps(),
             [
                 "registered",
-                "write argus-service.new.exe",
-                "rename argus-service.new.exe argus-service.exe",
+                "write argusx-service.new.exe",
+                "rename argusx-service.new.exe argusx-service.exe",
                 "authorize",
-                "create argus-service.exe",
+                "create argusx-service.exe",
                 "start",
                 "stop",
                 "delete",
                 "registered",
                 "flush",
-                "remove argus-service.exe",
+                "remove argusx-service.exe",
                 "forget",
             ]
         );
@@ -1410,63 +1298,13 @@ mod tests {
     }
 
     #[test]
-    fn a_removal_after_taskmgr_restore_deletes_the_recovery_files_and_empty_directory() {
-        let folder = Folder::new();
-        let dir = folder.dir();
-        fs::create_dir(&dir).unwrap();
-        let recovery_files = [
-            "argus-taskmgr-launcher.exe",
-            "argus-taskmgr-recover.exe",
-            "taskmgr-recovery.json",
-            "taskmgr-recovery.txt",
-        ];
-        for name in recovery_files {
-            fs::write(dir.join(name), b"retired").unwrap();
-        }
-        let directory = crate::cleanup::Directory::open(&dir).unwrap().unwrap();
-        clean(&directory, true).unwrap();
-        directory.remove_empty().unwrap();
-        let remaining = recovery_files.map(|name| dir.join(name).exists());
-        assert_eq!(remaining, [false; 4], "{recovery_files:?}");
-        assert!(!dir.exists());
-    }
-
-    #[test]
-    fn a_removal_retries_a_busy_recovery_file_before_deleting_the_journal() {
-        let folder = Folder::new();
-        let dir = folder.dir();
-        fs::create_dir(&dir).unwrap();
-        for name in crate::taskmgr::RECOVERY_FILES {
-            fs::write(dir.join(name), b"retired").unwrap();
-        }
-        fs::write(dir.join("other.txt"), b"keep").unwrap();
-        let busy = OpenOptions::new()
-            .read(true)
-            .share_mode(0)
-            .open(dir.join(crate::taskmgr::RECOVER))
-            .unwrap();
-        let directory = crate::cleanup::Directory::open(&dir).unwrap().unwrap();
-        assert_eq!(clean(&directory, true), Err(32));
-        assert!(!dir.join(crate::taskmgr::LAUNCHER).exists());
-        assert!(dir.join("taskmgr-recovery.json").is_file());
-        drop(busy);
-        clean(&directory, true).unwrap();
-        clean(&directory, true).unwrap();
-        directory.remove_empty().unwrap();
-        assert_eq!(fs::read(dir.join("other.txt")).unwrap(), b"keep");
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
-    }
-
-    #[test]
     fn a_removal_deletes_the_record_and_every_service_executable() {
         let folder = Folder::new();
         let dir = folder.dir();
         fs::create_dir(&dir).unwrap();
         let kept = [
-            "argus-taskmgr-launcher.exe",
-            "argus-taskmgr-recover.exe",
+            "argusx-taskmgr-launcher.exe",
             "taskmgr-recovery.json",
-            "taskmgr-recovery.txt",
             LOCK_FILE,
         ];
         let removed = [
@@ -1474,8 +1312,8 @@ mod tests {
             IMAGE,
             STAGED,
             BACKUP,
-            "argus-service-4242-1.exe",
-            "argus-service-4242-2.exe",
+            "argusx-service-4242-1.exe",
+            "argusx-service-4242-2.exe",
         ];
         for name in kept.iter().chain(&removed) {
             fs::write(dir.join(name), b"file").unwrap();
@@ -1489,21 +1327,20 @@ mod tests {
             names
         };
         let directory = crate::cleanup::Directory::open(&dir).unwrap().unwrap();
-        // Service files can go even when the replacement still needs recovery.
-        assert_eq!(clean(&directory, false), Ok(()));
+        assert_eq!(clean(&directory), Ok(()));
         let mut expected = kept.map(str::to_owned).to_vec();
         expected.sort();
         assert_eq!(names(&dir), expected);
         // Again, with nothing left of the service: fine.
-        assert_eq!(clean(&directory, false), Ok(()));
+        assert_eq!(clean(&directory), Ok(()));
 
         // What cannot be deleted is reported, after everything else went.
         fs::write(dir.join(OWNER_FILE), ACCOUNT).unwrap();
-        fs::create_dir(dir.join("argus-service-1-1.exe")).unwrap();
-        fs::write(dir.join("argus-service-2-2.exe"), b"file").unwrap();
-        assert!(clean(&directory, false).is_err());
+        fs::create_dir(dir.join("argusx-service-1-1.exe")).unwrap();
+        fs::write(dir.join("argusx-service-2-2.exe"), b"file").unwrap();
+        assert!(clean(&directory).is_err());
         let mut expected = kept.map(str::to_owned).to_vec();
-        expected.push("argus-service-1-1.exe".into());
+        expected.push("argusx-service-1-1.exe".into());
         expected.sort();
         assert_eq!(names(&dir), expected);
         drop(directory);
@@ -1519,10 +1356,9 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let kept = [
             "taskmgr-recovery.json",
-            "taskmgr-recovery.txt",
-            "argus-taskmgr-launcher.exe",
-            "argus-taskmgr-recover.exe",
-            "argus-taskmgr-ui.exe",
+            "argusx-taskmgr-launcher.exe",
+            "argusx-taskmgr-recover.exe",
+            "argusx-taskmgr-ui.exe",
         ];
         for name in kept {
             fs::write(dir.join(name), b"preserved").unwrap();
@@ -1547,7 +1383,6 @@ mod tests {
         assert!(!swept.load(Ordering::Relaxed));
         for name in kept {
             assert!(dir.join(name).exists(), "missing preserved file {name}");
-            assert_eq!(fs::read(dir.join(name)).unwrap(), b"preserved");
         }
 
         // Proceeding with service update still succeeds and survives crashes.

@@ -9,19 +9,16 @@ mod igpu;
 mod intel;
 mod intel_threads;
 mod known_smu;
-pub(super) mod memory;
-mod pch;
 mod smn;
 mod smu;
 mod telemetry;
 
-use crate::platform::locks::{Bus, BusLock};
 use crate::util::Handle;
 use argus_core::hardware::{
     CoreTemperature, CpuMetricKind, CpuSensorSource, CpuSensors, SensorState,
 };
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
+use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE, WAIT_ABANDONED, WAIT_OBJECT_0};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
     OPEN_EXISTING,
@@ -29,7 +26,8 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::SystemInformation::GROUP_AFFINITY;
 use windows::Win32::System::Threading::{
-    GetActiveProcessorCount, GetActiveProcessorGroupCount, GetCurrentThread, SetThreadGroupAffinity,
+    CreateMutexW, GetActiveProcessorCount, GetActiveProcessorGroupCount, GetCurrentThread,
+    ReleaseMutex, SetThreadGroupAffinity, WaitForSingleObject,
 };
 use windows::core::w;
 
@@ -130,16 +128,10 @@ impl Module {
         output: &mut [u64],
     ) -> Result<(), (Option<u32>, u32)> {
         // Fixed-size ABI: 32-byte NUL-padded function name, then 64-bit cells.
-        // Only the fixed SMBus byte/word reads require four input cells.
-        let valid_input = if function == b"ioctl_smbus_xfer" {
-            memory::thermal::allowed(input) && output.len() == 1
-        } else {
-            input.len() <= 2
-        };
-        if function.len() >= 32 || !valid_input || output.len() > 512 {
+        if function.len() >= 32 || input.len() > 2 || output.len() > 512 {
             return Err((None, 0));
         }
-        let mut request = [0u64; 8];
+        let mut request = [0u64; 6];
         let name = unsafe { std::slice::from_raw_parts_mut(request.as_mut_ptr().cast::<u8>(), 32) };
         name[..function.len()].copy_from_slice(function);
         request[4..4 + input.len()].copy_from_slice(input);
@@ -216,10 +208,22 @@ impl Drop for Affinity {
 
 /// Coordinate the SMN selector with other hardware monitors. Skip this
 /// sample's bus access if the mutex is still busy after 20 ms.
-struct PciGuard;
+struct PciGuard(Handle);
 impl PciGuard {
-    fn acquire() -> Option<BusLock> {
-        BusLock::acquire(Bus::Pci, Duration::from_millis(20))
+    fn acquire() -> Option<Self> {
+        let handle = Handle(unsafe { CreateMutexW(None, false, w!(r"Global\Access_PCI")) }.ok()?);
+        matches!(
+            unsafe { WaitForSingleObject(handle.0, 20) },
+            WAIT_OBJECT_0 | WAIT_ABANDONED
+        )
+        .then(|| Self(handle))
+    }
+}
+impl Drop for PciGuard {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = ReleaseMutex(self.0.0);
+        }
     }
 }
 
@@ -277,12 +281,8 @@ pub(super) struct CpuReader {
     telemetry: telemetry::Telemetry,
     smu: smu::Smu,
     board: board::Board,
-    pch: pch::Pch,
     igpu: igpu::Reader,
     intel_threads: Option<intel_threads::Readers>,
-    /// Whether the core performance limit reasons are read; cleared once a
-    /// read fails, so an unreadable register is not asked every sample.
-    perf_limits: std::cell::Cell<bool>,
 }
 
 impl CpuReader {
@@ -351,10 +351,8 @@ impl CpuReader {
             telemetry,
             smu: smu::Smu::default(),
             board: board::Board::default(),
-            pch: pch::Pch::default(),
             igpu: igpu::Reader::new(&info),
             intel_threads,
-            perf_limits: intel::perf_limit_reasons_supported(id).into(),
         })
     }
 
@@ -385,9 +383,6 @@ impl CpuReader {
         }
         if started.elapsed().as_millis() < 500 {
             self.board.sample(&mut frame);
-        }
-        if self.id.intel && started.elapsed().as_millis() < 500 {
-            self.pch.sample(&mut frame);
         }
         self.package_power(&mut frame);
         finish(frame)
@@ -459,23 +454,30 @@ impl CpuReader {
                         target.and_then(|target| intel_temperature(status, target));
                     frame.limits = intel::limits(status, self.id.thermal, true);
                 }
-                if self.perf_limits.get() {
-                    match self.module.msr(0x64f) {
-                        Some(value) => {
-                            frame.limits = intel::with_perf_limit_reasons(
-                                std::mem::take(&mut frame.limits),
-                                value,
-                            );
-                        }
-                        None => self.perf_limits.set(false),
-                    }
-                }
                 // PERF_STATUS[47:32] VID is model specific. Never reinterpret
                 // its frequency fields or use this encoding on future models.
-                frame.core_vid = self
-                    .module
-                    .msr(0x198)
-                    .and_then(|v| counters::intel_vid(self.id, v));
+                if matches!(
+                    self.id.model,
+                    0x2a | 0x2d
+                        | 0x3a
+                        | 0x3c
+                        | 0x3f
+                        | 0x45
+                        | 0x46
+                        | 0x3d
+                        | 0x47
+                        | 0x4f
+                        | 0x56
+                        | 0x4e
+                        | 0x5e
+                        | 0x8e
+                        | 0x9e
+                ) {
+                    frame.core_vid = self
+                        .module
+                        .msr(0x198)
+                        .and_then(|v| valid(((v >> 32) & 0xffff) as f64 / 8192.0, 0.1, 2.0));
+                }
             }
         }
     }

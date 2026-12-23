@@ -1,11 +1,8 @@
 /** @jsxImportSource @/components/replica/i18n */
 "use client";
 import { store, useShared } from "./store";
-import { Alerts, nameMarks, Traits, type Marks } from "./NameMarks";
-import type { MarkPrefs } from "./store";
 import { dateLocale } from "@/lib/languages";
 import {
-  memo,
   useEffect,
   useMemo,
   useRef,
@@ -24,8 +21,6 @@ import {
   cellOf,
   columnDef,
   company,
-  commandLine,
-  signatureOf,
   MISSING,
   NAME_MIN,
   POWER_LEVELS,
@@ -41,31 +36,6 @@ import {
   type CellContext,
   type ColumnDef,
 } from "./Columns";
-
-const collatorCache = new Map<string, Intl.Collator>();
-function getCollator(locale: string) {
-  let c = collatorCache.get(locale);
-  if (!c) {
-    c = new Intl.Collator(locale, { numeric: true });
-    collatorCache.set(locale, c);
-  }
-  return c;
-}
-const listSumsCache = new WeakMap<Process[], { threads: number; handles: number }>();
-function listSums(list: Process[]) {
-  let cached = listSumsCache.get(list);
-  if (!cached) {
-    let threads = 1180,
-      handles = 52400;
-    for (let i = 0; i < list.length; i++) {
-      threads += list[i].threads;
-      handles += list[i].handles;
-    }
-    cached = { threads, handles };
-    listSumsCache.set(list, cached);
-  }
-  return cached;
-}
 import Curve, { type Motion } from "./Curve";
 import { language, translate } from "./i18n";
 import { Icon, ProcessIcon, type UiIcon } from "./icons";
@@ -106,13 +76,12 @@ import { scaleOf, slideIn, useIsoLayoutEffect } from "./widgets";
 /** The memory card's and the column's scope (processes.memoryScope). */
 const MEMORY_SCOPE = "整机已用物理内存为总量减去可用内存，包括使用中和已修改的内存。";
 
-export type View = "apps" | "tree" | "list" | "treemap";
+export type View = "apps" | "tree" | "list";
 /** A process column's key (Columns.tsx). */
 export type SortKey = string;
 export type Device = "cpu" | "memory" | "disk" | "disk1" | "wifi" | "wsl" | "gpu" | "gpu1" | "npu" | "battery";
 
 export interface Row {
-  marks?: Marks;
   key: string;
   /** A category heading, a user's heading (grouped by user), or a process or app. */
   kind: "group" | "user" | "unit";
@@ -173,38 +142,11 @@ function matches(proc: Process, query: string) {
     translate(proc.name).toLowerCase().includes(q) ||
     proc.exe.toLowerCase().includes(q) ||
     proc.path.toLowerCase().includes(q) ||
-    commandLine(proc).toLowerCase().includes(q) ||
     hostedServices(proc.pid).some((s) => s.toLowerCase().includes(q))
   );
 }
 
-// The fixture's parent processes precede their helpers. An independent
-// application window and Windows core hosts start a new group (app_keys.rs).
-const applications = new WeakMap<Process[], Process[][]>();
-function appGroups(list: Process[]) {
-  const cached = applications.get(list);
-  if (cached) return cached;
-  const roots = new Map<number, Process[]>();
-  const groups: Process[][] = [];
-  const core = (p: Process) => p.group === "windows" || p.exe === "explorer.exe";
-  const parents = new Map<number, Process>();
-  for (const p of list) {
-    const parent = parents.get(p.ppid);
-    const window = p.group === "app" && p.exe !== "msedgewebview2.exe";
-    const owner = parent && !core(parent) && !core(p) && (parent.exe === p.exe || !window)
-      ? roots.get(p.ppid) : undefined;
-    const members = owner ?? [];
-    if (!owner) groups.push(members);
-    members.push(p);
-    parents.set(p.pid, p);
-    roots.set(p.pid, members);
-  }
-  applications.set(list, groups);
-  return groups;
-}
-
 interface BuildOptions {
-  marks: MarkPrefs;
   view: View;
   sort: SortKey;
   descending: boolean;
@@ -261,7 +203,8 @@ export function buildRows(o: BuildOptions): Row[] {
     return out;
   }
   const byPid = new Map(o.list.map((p) => [p.pid, p]));
-  const collator = getCollator(dateLocale(language()));
+  // Names sort as they read in the page's language.
+  const collator = new Intl.Collator(dateLocale(language()), { numeric: true });
   const name = (row: Row) => translate(row.label);
   const scale: Record<Metric, number> = {
     cpu: 10,
@@ -272,25 +215,14 @@ export function buildRows(o: BuildOptions): Row[] {
     io: 1 / 1024,
     net: 1 / 1024,
   };
-  const sortValuesCache = o.sortReadings ? new WeakMap<Row, Reading>() : null;
-  const readingForSort = (row: Row) => {
-    if (!o.sortReadings || !sortValuesCache) return row.values;
-    let cached = sortValuesCache.get(row);
-    if (!cached) {
-      cached = sum(row.pids, o.sortReadings);
-      sortValuesCache.set(row, cached);
-    }
-    return cached;
-  };
   const compare = (a: Row, b: Row) => {
+    if(o.sortReadings){a={...a,values:sum(a.pids,o.sortReadings)};b={...b,values:sum(b.pids,o.sortReadings)}}
     let c: number;
     if (o.sort === "name") c = collator.compare(name(a), name(b));
     else if (o.sort === "pid") c = (a.count === 1 ? a.pids[0] : 1e9) - (b.count === 1 ? b.pids[0] : 1e9);
     else if (readingOf[o.sort]) {
       const k = readingOf[o.sort];
-      const va = readingForSort(a)[k],
-        vb = readingForSort(b)[k];
-      c = Math.round(va * scale[k]) - Math.round(vb * scale[k]);
+      c = Math.round(a.values[k] * scale[k]) - Math.round(b.values[k] * scale[k]);
       if (c === 0) return collator.compare(name(a), name(b)) || a.key.localeCompare(b.key);
     } else {
       const va = o.sortValue?.(a) ?? 0,
@@ -306,7 +238,6 @@ export function buildRows(o: BuildOptions): Row[] {
     return {
       key,
       kind: "unit",
-      marks: nameMarks(pids.map(pid => byPid.get(pid)!), o.marks),
       depth,
       label,
       detail,
@@ -328,9 +259,7 @@ export function buildRows(o: BuildOptions): Row[] {
     const children = new Map<number, Process[]>();
     for (const proc of o.list) {
       const parent = byPid.has(proc.ppid) && proc.ppid !== proc.pid ? proc.ppid : -1;
-      const list = children.get(parent);
-      if (list) list.push(proc);
-      else children.set(parent, [proc]);
+      children.set(parent, [...(children.get(parent) ?? []), proc]);
     }
     // While searching, the ancestors of matches stay in place.
     const keep = new Set<number>();
@@ -361,21 +290,25 @@ export function buildRows(o: BuildOptions): Row[] {
     return out;
   }
   let units: Row[];
-  if (o.view === "apps" || o.view === "treemap") {
+  if (o.view === "apps") {
+    const byApp = new Map<string, Process[]>();
+    for (const proc of o.list) {
+      const key = proc.group + "/" + proc.exe + "/" + (proc.exe === "svchost.exe" ? proc.pid : "");
+      byApp.set(key, [...(byApp.get(key) ?? []), proc]);
+    }
     units = [];
-    for (const members of appGroups(o.list)) {
-      const root = members[0];
+    for (const members of byApp.values()) {
+      const root = members.find((m) => !members.some((n) => n.pid === m.ppid)) ?? members[0];
       const q = o.query.trim().toLowerCase();
       // A search that names the app shows all of it; otherwise only the matches.
-      const named = !q || (!/^\d+$/.test(q) && (root.name.toLowerCase().includes(q) ||
-        translate(root.name).toLowerCase().includes(q) || root.exe.toLowerCase().includes(q)));
+      const named = !q || root.name.toLowerCase().includes(q) || root.exe.toLowerCase().includes(q);
       const shown = named ? members : members.filter((m) => matches(m, o.query));
       if (!shown.length) continue;
-      const pids = members.map(m => m.pid);
+      const pids = [root.pid, ...members.filter((m) => m !== root).map((m) => m.pid)];
       const row = unit("a:" + root.exe + ":" + root.pid, pids, 0, root.name, root.name !== root.exe ? root.exe : undefined);
       row.expandable = pids.length > 1;
-      row.expanded = o.view !== "treemap" && row.expandable && (o.openAll || o.open.has(row.key) || shown.length < members.length);
-      if (row.expanded) (row as Row & { shown?: number[] }).shown = shown.map((m) => m.pid);
+      row.expanded = row.expandable && (o.openAll || o.open.has(row.key) || shown.length < members.length);
+      (row as Row & { shown?: number[] }).shown = shown.map((m) => m.pid);
       units.push(row);
     }
   } else {
@@ -456,10 +389,7 @@ interface VitalProps {
   motion: Motion;
   onOpen: (device: Device) => void;
 }
-// Rendered again only when its props change: a re-render of the window that
-// leaves the sample alone (a sort, a selection) re-rendered the five curves,
-// each of which measures its box and sends the worker a frame again.
-export const Vitals = memo(function Vitals({ tick, interval, running, motion, onOpen }: VitalProps) {
+export function Vitals({ tick, interval, running, motion, onOpen }: VitalProps) {
   const s = sampleAt(tick);
   const h = useSystemHistory(tick);
   const curve = { tick, interval, running, motion };
@@ -602,7 +532,7 @@ export const Vitals = memo(function Vitals({ tick, interval, running, motion, on
       })}
     </div>
   );
-});
+}
 /** The overview curves' area fill at the top of the card, as the app's. */
 const VITAL_FILL = 0.2;
 /**
@@ -616,19 +546,6 @@ const USER_INSET = 20;
 /** The rows put in the page around the view: past it by at least OVERSCAN, in steps of STEP. */
 const WINDOW_OVERSCAN = 8;
 const WINDOW_STEP = 16;
-/*
- * What the table last measured, for the next one to mount (the page opened
- * again): its first render then lays out as it ends up. Measured again after
- * it, each figure re-rendered the table and restyled every row once more.
- * The server's render, and the hydration that follows it, start from the
- * defaults.
- */
-const lastMeasured = {
-  room: 0,
-  /** The rows rendered in initial SSR / top-of-list view (~20 covers 1600x900 cleanly while cutting 28 offscreen SSR rows). */
-  span: [0, 20] as [number, number],
-  frame: { top: 0, height: 0, total: 0, rowH: 30 },
-};
 interface TableProps {
   tick: number;
   rows: Row[];
@@ -690,10 +607,10 @@ export function ProcessTable(t: TableProps) {
   // Only the rows near the view are in the page, which keeps each refresh
   // cheap on a long list; spacers keep the others' height. The headings
   // (held at the top) and the selected row always are.
-  const [span, setSpan] = useState<[number, number]>(lastMeasured.span);
+  const [span, setSpan] = useState<[number, number]>([0, 3 * WINDOW_STEP]);
   const follow = (scrolled: boolean) => {
     const b = body.current;
-    if (!b || !b.clientHeight) return;
+    if (!b) return;
     const rowH = b.querySelector<HTMLElement>(":scope > .a-tr")?.offsetHeight || 30;
     const first = Math.floor(b.scrollTop / rowH),
       last = Math.ceil((b.scrollTop + b.clientHeight) / rowH);
@@ -701,15 +618,12 @@ export function ProcessTable(t: TableProps) {
       Math.max(0, Math.floor((first - WINDOW_OVERSCAN) / WINDOW_STEP) * WINDOW_STEP),
       Math.ceil((last + WINDOW_OVERSCAN) / WINDOW_STEP) * WINDOW_STEP,
     ];
-    if (b.scrollTop === 0) lastMeasured.span = next;
     if (next[0] === span[0] && next[1] === span[1]) return;
     // Scrolled past the rows in the page: they come in before the frame shows.
     if (scrolled && (first < span[0] || last > span[1])) flushSync(() => setSpan(next));
     else setSpan(next);
   };
-  const followRef = useRef(follow);
-  followRef.current = follow;
-  useIsoLayoutEffect(() => followRef.current(false), [t.rows.length]);
+  useIsoLayoutEffect(() => follow(false));
   const shown: { row: Row; index: number; gap: number }[] = [];
   t.rows.forEach((row, index) => {
     if (t.whole || row.kind !== "unit" || (index >= span[0] && index < span[1]) || row.key === t.selected)
@@ -717,26 +631,22 @@ export function ProcessTable(t: TableProps) {
     else if (shown.at(-1)?.gap) shown[shown.length - 1].gap++;
     else shown.push({ row, index, gap: 1 });
   });
-  const byPid = useMemo(() => new Map(t.list.map((p) => [p.pid, p])), [t.list]);
   const ctx = useMemo<CellContext>(
     () => ({
-      byPid,
+      byPid: new Map(t.list.map((p) => [p.pid, p])),
       tick: t.tick,
       efficiency: t.efficiency,
       priority: t.priority,
       resource: t.resource,
       leaks: t.leaks,
     }),
-    [byPid, t.tick, t.efficiency, t.priority, t.resource, t.leaks],
+    [t.list, t.tick, t.efficiency, t.priority, t.resource, t.leaks],
   );
-  const [room, setRoom] = useState(lastMeasured.room);
+  const [room, setRoom] = useState(0);
   useIsoLayoutEffect(() => {
     const b = body.current;
     if (!b) return;
-    const measure = () => {
-      if (!b.clientWidth) return;
-      setRoom((lastMeasured.room = b.clientWidth));
-    };
+    const measure = () => setRoom(b.clientWidth);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(b);
@@ -938,7 +848,7 @@ export function ProcessTable(t: TableProps) {
               )}
             </span>
             <span className="a-th-label">
-              <span data-i18n="column">名称</span>
+              <span>名称</span>
               {sortMark("name")}
             </span>
             {edge("name")}
@@ -1117,8 +1027,6 @@ export function ProcessTable(t: TableProps) {
                 </span>
                 {row.count > 1 && <span className="a-count">{row.count}</span>}
                 {row.detail && <span className="a-exe">{row.detail}</span>}
-                {row.marks && <Alerts marks={row.marks} />}
-                {leaking(row) && <span className="a-tag is-warn" title={LEAK.describe}>句柄泄漏</span>}
                 {efficient(row) > 0 && (
                   <span
                     title={row.count > 1 ? `${efficient(row)} 个进程处于效率模式` : "效率模式"}
@@ -1128,7 +1036,12 @@ export function ProcessTable(t: TableProps) {
                   </span>
                 )}
                 {row.suspended && <span className="a-tag">已暂停</span>}
-                {row.marks && <Traits marks={row.marks} />}
+                {/* A leak alert: the kind in amber, what it rests on under the pointer. */}
+                {leaking(row) && (
+                  <span className="a-tag is-warn" title={LEAK.describe}>
+                    句柄泄漏
+                  </span>
+                )}
               </span>
               {others.map((c) => {
                 const cell = cellOf(c, row, ctx);
@@ -1210,14 +1123,10 @@ function totalText(column: string, tick: number, list: Process[], total: number,
       return Math.round(s.gpu) + "%";
     case "net":
       return rate(s.rx + s.tx);
-    case "netReceived":
-      return s.rx < 1 ? "0" : rate(s.rx);
-    case "netSent":
-      return s.tx < 1 ? "0" : rate(s.tx);
     case "threads":
-      return thousands(listSums(list).threads);
+      return thousands(list.reduce((a, p) => a + p.threads, 1180));
     case "handles":
-      return thousands(listSums(list).handles);
+      return thousands(list.reduce((a, p) => a + p.handles, 52400));
     default:
       return "";
   }
@@ -1301,11 +1210,7 @@ function useGroupScroll(body: RefObject<HTMLDivElement | null>, rows: Row[], gro
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const last = useRef<number | null>(null);
   const covering = useRef(new Set<Element>());
-  const [frame, setFrame] = useState(lastMeasured.frame);
-  // The frame last asked for. Asked for again unchanged right after a sort,
-  // it still rendered the table once more: React cannot drop an update ahead
-  // of the render while the previous one is that recent.
-  const asked = useRef(frame);
+  const [frame, setFrame] = useState({ top: 0, height: 0, total: 0, rowH: 30 });
   const rowHeight = (b: HTMLElement) => b.querySelector<HTMLElement>(":scope > .a-tr")?.offsetHeight || 30;
   const place = (scrolled: boolean) => {
     const b = body.current;
@@ -1374,23 +1279,14 @@ function useGroupScroll(body: RefObject<HTMLDivElement | null>, rows: Row[], gro
   // Where the list is, as it lays out anew (rows, folds, the window's size).
   const measure = () => {
     const b = body.current;
-    if (!b || !b.clientWidth || !b.clientHeight) return;
+    if (!b) return;
     const next = { top: b.offsetTop, height: b.clientHeight, total: b.scrollHeight, rowH: rowHeight(b) };
-    lastMeasured.frame = next;
-    const f = asked.current;
-    const same = f.top === next.top && f.height === next.height && f.total === next.total && f.rowH === next.rowH;
-    // Without headings there is no track, and only the row height is drawn
-    // on: a sort that drops them (a shorter list) renders the table once.
-    // The track measures again when they return.
-    if (!same && (groups.length > 0 || f.rowH !== next.rowH)) {
-      asked.current = next;
-      setFrame(next);
-    }
+    setFrame((f) => (f.top === next.top && f.height === next.height && f.total === next.total && f.rowH === next.rowH ? f : next));
     place(false);
   };
   const latest = useRef(measure);
   latest.current = measure;
-  useIsoLayoutEffect(() => latest.current(), [rows.length, groups.length]);
+  useIsoLayoutEffect(() => latest.current());
   useIsoLayoutEffect(() => {
     const b = body.current;
     if (!b) return;
@@ -1567,16 +1463,6 @@ function detailsSheet(row: Row, proc: Process, ctx: SheetContext): Sheet {
     { name: "其他 I/O", value: cell("ioOtherTotal"), quiet: operations("ioOtherOpsTotal") },
   ];
   const version = versionInfo(proc);
-  const signer = signatureOf(proc);
-  const packaged = proc.path.includes("\\WindowsApps\\");
-  const signature = !signer ? [] : [{
-    name: "数字签名",
-    value: proc.signature === "invalid" ? "签名无效：文件在签名后被修改"
-      : proc.signature === "unsigned" ? "未签名"
-      : packaged ? `应用包 · ${signer}` : `已验证 · ${signer}`,
-    quiet: packaged ? "（由 Windows 安装时验证）" : undefined,
-    hint: proc.signature || packaged ? undefined : "签名与文件内容相符，证书受此计算机信任。校验在本机进行，不联网查询证书是否已被吊销。",
-  }];
   return {
     process,
     resources,
@@ -1587,9 +1473,8 @@ function detailsSheet(row: Row, proc: Process, ctx: SheetContext): Sheet {
       ? [
           { name: "产品", value: version[0] },
           { name: "版本", value: version[1] },
-          ...signature,
         ]
-      : signature,
+      : [],
   };
 }
 /** The row's details as text, as the pane lists them ("Copy details", Ctrl+Shift+C). */
@@ -1625,7 +1510,7 @@ export function detailsText(row: Row, ctx: SheetContext) {
       : []),
     ["文件位置", sheet.paths],
     ["命令行", sheet.command ? [sheet.command] : []],
-    ["版本与签名", lines(sheet.version)],
+    ["文件版本", lines(sheet.version)],
   ];
   const head = [translate(row.label), [translate(group ? `${proc.exe} · ${row.count} 个进程` : proc.exe), company(proc)].filter(Boolean).join(" · ")];
   return [
@@ -1908,7 +1793,7 @@ function ProcessDetails(d: DetailsProps & { row: Row; proc: Process }) {
         )}
         {sheet.version.length > 0 && (
           <>
-            <h4>版本与签名</h4>
+            <h4>文件版本</h4>
             <Facts facts={sheet.version} />
           </>
         )}
@@ -1992,12 +1877,9 @@ const parts: { device: Device; icon: UiIcon; color: string; kind: string; name: 
   })),
   { device: "battery", icon: "battery", color: "var(--a-bat)", kind: "电池", name: "Contoso CT-4410", detail: "设计容量 80 Wh · 健康度 90%" },
 ];
-// The tips show until closed, as the app's do; closed, they stay away while
-// the page stays open, the overview shown again or not.
-let tipsDismissed = false;
 function Overview({ onDevice, onCopy }: { onDevice: (device: Device) => void; onCopy: (text: string, what: string) => void }) {
   const [visible, setVisible] = useState(true);
-  const [tipsShown, setTipsShown] = useState(() => !tipsDismissed);
+  const [tipsOpen, setTipsOpen] = useState(true);
   const text = ["本机配置", ...parts.map((p) => `${p.kind}：${p.name}\n${p.detail}`)].join("\n\n");
   return (
     <div className="a-details-body" ref={settle}>
@@ -2025,24 +1907,19 @@ function Overview({ onDevice, onCopy }: { onDevice: (device: Device) => void; on
             </button>
           </div>
         </header>
-        {tipsShown && (
-          <div className="a-tips">
-            <div className="a-tips-head">
-              <Icon name="tip" size={14} />
-              <span>操作提示</span>
-              <button
-                type="button"
-                className="a-icon-btn"
-                title="不再显示操作提示"
-                aria-label="不再显示操作提示"
-                onClick={() => {
-                  tipsDismissed = true;
-                  setTipsShown(false);
-                }}
-              >
-                <Icon name="dismiss" size={14} />
-              </button>
-            </div>
+        <div className="a-tips">
+          <button
+            type="button"
+            className="a-tips-head"
+            aria-label={tipsOpen ? "收起操作提示" : "展开操作提示"}
+            aria-expanded={tipsOpen}
+            onClick={() => setTipsOpen(!tipsOpen)}
+          >
+            <Icon name="tip" size={14} />
+            <span>操作提示</span>
+            <Icon name={tipsOpen ? "chevronUp" : "chevronDown"} size={14} />
+          </button>
+          {tipsOpen && (
             <div className="a-tips-body">
               <p>
                 <Icon name="pointer" size={14} />
@@ -2059,8 +1936,8 @@ function Overview({ onDevice, onCopy }: { onDevice: (device: Device) => void; on
                 </span>
               </p>
             </div>
-          </div>
-        )}
+          )}
+        </div>
         {visible && (
           <ul className="a-hardware">
             {parts.map((part) => (

@@ -203,11 +203,6 @@ UninstPage custom un.ArgusPageDone
 !insertmacro MUI_LANGUAGE "Korean"
 !insertmacro MUI_LANGUAGE "French"
 !insertmacro MUI_LANGUAGE "Russian"
-!insertmacro MUI_LANGUAGE "Turkish"
-!insertmacro MUI_LANGUAGE "PortugueseBR"
-!insertmacro MUI_LANGUAGE "Hebrew"
-!insertmacro MUI_LANGUAGE "Ukrainian"
-!insertmacro MUI_LANGUAGE "Arabic"
 !insertmacro MUI_RESERVEFILE_LANGDLL
 !include "installer-locales.nsh"
 ; Argus: the pages; ARGUS_DIR is defined by installer-hooks.nsh.
@@ -482,8 +477,6 @@ Section Uninstall
 
   ; Delete the app directory and its content from disk
   Delete "$INSTDIR\${MAINBINARYNAME}.exe"
-  ; Argus: a new program the installer helper was still writing when it stopped.
-  Delete "$INSTDIR\${MAINBINARYNAME}.exe.partial"
 
   ; Delete uninstaller
   Delete "$INSTDIR\uninstall.exe"

@@ -2,30 +2,26 @@
 use crate::collation::{self, SortKey};
 use crate::columns::{Format, ProcessColumn};
 use crate::gpu_usage::GpuUsage;
-use crate::views::ProcessView;
-use argus_core::app_windows::TaskbarWindow;
 use argus_core::connections::Connection;
 use argus_core::hardware::DiskStats;
 use argus_core::services::ServiceInfo;
 use argus_core::startup::StartupItem;
-use argus_core::{ProcessRow, Snapshot, SubprocessRole, WebViewRole};
+use argus_core::{ProcessRow, Snapshot, WebViewRole};
 use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-mod app_keys;
 mod core_grid;
 mod process_rows;
 mod process_tree;
 mod sensor_layout;
 mod timeline;
 mod user_groups;
-pub use app_keys::{AppKeys, app_key, lead_order};
 pub use core_grid::{CoreArrangement, CoreCaption, CoreGrid, core_grid_columns};
-pub use process_rows::{process_rows, scoped_key, split_scope, summarize_services, window_key};
+pub use process_rows::{process_rows, scoped_key, split_scope, summarize_services};
 pub use process_tree::tree_parents;
 pub use sensor_layout::{PresentedCpuSensors, PresentedLimit, PresentedMetric, SensorFieldMask};
-pub use timeline::{CPU_TEMPERATURE_SERIES, SeriesKey, Timeline, battery_power, cpu_temperature};
+pub use timeline::{CPU_TEMPERATURE_SERIES, SeriesKey, Timeline, cpu_temperature};
 pub use user_groups::{
     USER_FOLDS, USER_GROUPING, USER_SECTION, UserGroup, UserGrouping, UserGroups, UserHeading,
 };
@@ -45,28 +41,36 @@ pub fn same_executable_name(left: &str, right: &str) -> bool {
     }
 }
 
-/// Case-insensitive substring match against a `needle` already folded with
-/// [`crate::search_fold::fold`], avoiding heap allocation when both strings
-/// are ASCII.
-pub fn contains_folded(haystack: &str, needle: &str) -> bool {
-    crate::search_fold::contains(haystack, needle)
+/// Case-insensitive substring match against an already lowercased `needle_lower`,
+/// avoiding heap allocation when both strings are ASCII.
+pub fn contains_folded(haystack: &str, needle_lower: &str) -> bool {
+    if needle_lower.is_empty() {
+        return true;
+    }
+    if haystack.is_ascii() && needle_lower.is_ascii() {
+        return haystack.len() >= needle_lower.len()
+            && haystack
+                .as_bytes()
+                .windows(needle_lower.len())
+                .any(|window| window.eq_ignore_ascii_case(needle_lower.as_bytes()));
+    }
+    haystack.to_lowercase().contains(needle_lower)
 }
 
-/// Whether the process list shows `process` at all, search aside: neither
-/// hidden by the visibility rules nor left out by the featured filter.
-pub(crate) fn shown_process(options: &ProcessOptions<'_>, process: &ProcessRow) -> bool {
-    options
-        .visibility
-        .is_none_or(|rules| !rules.hides_process(process))
-        && options
-            .featured
-            .is_none_or(|featured| featured.features(process))
+/// Checks whether decimal `pid` starts with `prefix` without heap allocation.
+pub fn pid_starts_with(mut pid: u32, prefix: &str) -> bool {
+    let mut buf = [0u8; 10];
+    let mut pos = buf.len();
+    loop {
+        pos -= 1;
+        buf[pos] = b'0' + (pid % 10) as u8;
+        pid /= 10;
+        if pid == 0 {
+            break;
+        }
+    }
+    buf[pos..].starts_with(prefix.as_bytes())
 }
-
-/// Lives with the search terms that use it (`search_fold::Query::finds_pid`),
-/// which this module depends on rather than the other way round.
-pub use crate::search_fold::pid_starts_with;
-
 pub fn boolean(value: &Value, key: &str) -> bool {
     value.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
@@ -135,6 +139,46 @@ pub fn parent_predates(parent: &ProcessRow, child: &ProcessRow) -> bool {
 /// Identity and independent GPU/network sources can precede native counters.
 pub fn process_metric(process: &ProcessRow, col: ProcessColumn) -> Option<f64> {
     col.process_metric(process)
+}
+
+pub fn shared_host(name: &str) -> bool {
+    const SHARED_HOSTS: &[&str] = &[
+        "msedgewebview2.exe",
+        "svchost.exe",
+        "dllhost.exe",
+        "rundll32.exe",
+        "conhost.exe",
+        "runtimebroker.exe",
+        "applicationframehost.exe",
+        "taskhostw.exe",
+        "taskhost.exe",
+        "wudfhost.exe",
+        "node.exe",
+        "python.exe",
+        "pythonw.exe",
+        "java.exe",
+        "javaw.exe",
+        "dotnet.exe",
+        "wscript.exe",
+        "cscript.exe",
+        "cmd.exe",
+        "powershell.exe",
+        "pwsh.exe",
+    ];
+    (7..=24).contains(&name.len())
+        && SHARED_HOSTS
+            .iter()
+            .any(|host| name.eq_ignore_ascii_case(host))
+}
+pub fn application_key(p: &ProcessRow) -> String {
+    if let Some(web) = &p.web_view {
+        return format!("g:webview:{}:{}", web.browser_pid, web.browser_create_time);
+    }
+    let path = p.path.as_deref().unwrap_or("");
+    if path.is_empty() || shared_host(&p.name) {
+        return format!("g:instance:{}", identity(p));
+    }
+    format!("g:image:{}", normalized_image_path(path))
 }
 
 pub fn normalized_image_path(path: &str) -> String {
@@ -206,58 +250,9 @@ pub(super) fn web_role(p: &ProcessRow) -> Option<String> {
         web.role.as_str()
     )))
 }
-/// Localized label for a command-line inferred subprocess role.
-pub fn subprocess_role_text(role: SubprocessRole) -> Option<String> {
-    let key = match role {
-        SubprocessRole::Browser => "processes.webView.role.browser",
-        SubprocessRole::Renderer => "processes.webView.role.renderer",
-        SubprocessRole::Extension => "processes.subprocess.role.extension",
-        SubprocessRole::Gpu => "processes.webView.role.gpu",
-        SubprocessRole::Network => "processes.webView.role.network",
-        SubprocessRole::Storage => "processes.webView.role.storage",
-        SubprocessRole::Audio => "processes.webView.role.audio",
-        SubprocessRole::Media => "processes.subprocess.role.media",
-        SubprocessRole::Utility => "processes.webView.role.utility",
-        SubprocessRole::Crashpad => "processes.webView.role.crashpad",
-        SubprocessRole::Plugin => "processes.subprocess.role.plugin",
-        SubprocessRole::Unknown => return None,
-    };
-    Some(argus_core::i18n::text(key))
-}
-/// Summary label for a subprocess: its primary Work Unit (with `+N` when more
-/// share the same process), or its fallback command-line role.
-pub fn subprocess_label(p: &ProcessRow) -> Option<String> {
-    let sub = p.subprocess.as_deref()?;
-    if let Some(first) = sub.work_units.first() {
-        let extra = sub.work_units.len() - 1;
-        return Some(if extra == 0 {
-            first.title.as_ref().to_owned()
-        } else {
-            argus_core::tr!(
-                "processes.subprocess.more",
-                title = first.title.as_ref(),
-                count = extra
-            )
-        });
-    }
-    sub.role.and_then(subprocess_role_text)
-}
-/// Fallback role label without dynamic Work Unit titles (used for column-width
-/// measurement so long tab titles do not widen the Name column).
-pub(super) fn subprocess_static_role(p: &ProcessRow) -> Option<String> {
-    p.subprocess
-        .as_deref()
-        .and_then(|s| s.role)
-        .and_then(subprocess_role_text)
-}
 /// The text beside a process titled by its executable name or WebView2 host.
-pub(super) fn process_detail(p: &ProcessRow, for_width: bool) -> String {
-    let label = if for_width {
-        subprocess_static_role(p)
-    } else {
-        subprocess_label(p)
-    };
-    match label.or_else(|| web_role(p)) {
+pub(super) fn process_detail(p: &ProcessRow) -> String {
+    match web_role(p) {
         Some(role) => format!("{} · {role}", p.name),
         None if web_title(p).is_some() => p.name.as_ref().to_owned(),
         None => p.description.as_deref().unwrap_or("").to_owned(),
@@ -286,28 +281,6 @@ pub enum SectionKind {
 }
 
 impl SectionKind {
-    /// The category a row of these processes goes under when the list is
-    /// sorted by name, as Task Manager files it: an app if any is one
-    /// (`ProcessRow::in_apps`); Windows if every process but the WebView2
-    /// an app started is one Task Manager lists as Windows'
-    /// (`ProcessRow::windows_core`); otherwise background.
-    pub fn of<'a>(members: impl IntoIterator<Item = &'a ProcessRow>) -> Self {
-        let mut windows = None;
-        for p in members {
-            if p.in_apps() {
-                return Self::Apps;
-            }
-            if p.web_view.is_none() {
-                windows = Some(windows.unwrap_or(true) && p.windows_core);
-            }
-        }
-        if windows == Some(true) {
-            Self::Windows
-        } else {
-            Self::Background
-        }
-    }
-
     pub const fn key(self) -> &'static str {
         match self {
             Self::Apps => "apps",
@@ -316,16 +289,6 @@ impl SectionKind {
             Self::User => USER_SECTION,
         }
     }
-}
-
-/// Why a row is one of Task Manager's apps (`Row::app_mark`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AppMark {
-    /// One of its processes owns a taskbar window.
-    Windows,
-    /// A packaged app listed in Start that Windows has suspended in the
-    /// background, its window taken away.
-    Suspended,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -349,16 +312,11 @@ pub enum RowKind {
         visible: Option<Vec<u32>>,
         group: GroupKind,
     },
-    /// A taskbar window under its app's row (`Snapshot::windows[window]`),
-    /// owned by `snapshot.processes[owner]`. It stands for no process: what
-    /// acts on processes passes it by.
-    Window {
-        snapshot: Arc<Snapshot>,
-        window: u32,
-        owner: u32,
-    },
     Service(Arc<ServiceInfo>),
     Startup(Arc<StartupItem>),
+    StartupSection {
+        count: usize,
+    },
     Connection(Arc<Connection>),
     ConnectionGroup {
         pid: Option<u32>,
@@ -471,6 +429,18 @@ impl Row {
 
     pub fn startup(item: Arc<StartupItem>, key: String, title: String) -> Self {
         Self::empty_item(RowKind::Startup(item), key, title)
+    }
+
+    pub fn startup_section(
+        count: usize,
+        section: &'static str,
+        key: String,
+        title: String,
+    ) -> Self {
+        let mut row = Self::empty_item(RowKind::StartupSection { count }, key, title);
+        row.section = Some(section);
+        row.expandable = true;
+        row
     }
 
     pub fn connection(conn: Arc<Connection>, key: String, title: String) -> Self {
@@ -687,9 +657,9 @@ impl Row {
                 group: GroupKind::App,
                 ..
             } => self.primary_process().map(|p| p.pid),
-            RowKind::ProcessGroup { .. } | RowKind::Window { .. } => None,
+            RowKind::ProcessGroup { .. } => None,
             RowKind::Service(s) => Some(s.pid),
-            RowKind::Startup(_) => None,
+            RowKind::Startup(_) | RowKind::StartupSection { .. } => None,
             RowKind::Connection(c) => Some(c.pid),
             RowKind::ConnectionGroup { pid, .. } => *pid,
         }
@@ -701,53 +671,9 @@ impl Row {
                 group: GroupKind::Section { entry_count, .. },
                 ..
             } => Some(*entry_count),
-            RowKind::ConnectionGroup { count, .. } => Some(*count),
-            _ => None,
-        }
-    }
-
-    /// Whether the row is one of Task Manager's apps, and why
-    /// (`ProcessRow::in_apps`): what the mark beside its icon shows. A
-    /// heading and a window row are not.
-    pub fn app_mark(&self) -> Option<AppMark> {
-        if self.section.is_some() {
-            return None;
-        }
-        let mut suspended = false;
-        for p in self.members() {
-            if p.app_window {
-                return Some(AppMark::Windows);
+            RowKind::StartupSection { count } | RowKind::ConnectionGroup { count, .. } => {
+                Some(*count)
             }
-            suspended |= p.frozen && p.listed_app;
-        }
-        suspended.then_some(AppMark::Suspended)
-    }
-
-    /// How many taskbar windows the row's processes own.
-    pub fn app_window_count(&self) -> usize {
-        let snapshot = match &self.kind {
-            RowKind::Process { snapshot, .. } | RowKind::ProcessGroup { snapshot, .. } => snapshot,
-            _ => return 0,
-        };
-        let pids: HashSet<u32> = self.members().map(|p| p.pid).collect();
-        snapshot
-            .windows
-            .iter()
-            .filter(|window| pids.contains(&window.pid))
-            .count()
-    }
-
-    /// A window row's window and the process that owns it.
-    pub fn window(&self) -> Option<(&TaskbarWindow, &ProcessRow)> {
-        match &self.kind {
-            RowKind::Window {
-                snapshot,
-                window,
-                owner,
-            } => Some((
-                snapshot.windows.get(*window as usize)?,
-                snapshot.processes.get(*owner as usize)?,
-            )),
             _ => None,
         }
     }
@@ -788,7 +714,6 @@ impl Row {
                 | ProcessColumn::SessionId
                 | ProcessColumn::CreateTime
                 | ProcessColumn::Elevated
-                | ProcessColumn::Type
                 | ProcessColumn::Gpu
                 | ProcessColumn::GpuDedicated
                 | ProcessColumn::GpuShared
@@ -852,11 +777,6 @@ impl Row {
         {
             return usage.engine.as_deref();
         }
-        // A group is what the list sorted by name files it under: an app
-        // if any of its processes is one. A window row has no type.
-        if col == ProcessColumn::Type {
-            return (self.member_count() > 0).then(|| SectionKind::of(self.members()).key());
-        }
         let first = col.process_text(self.members().next()?)?;
         self.members()
             .all(|member| col.process_text(member) == Some(first))
@@ -876,7 +796,7 @@ impl Row {
 }
 
 pub struct ProcessOptions<'a> {
-    pub mode: ProcessView,
+    pub mode: &'a str,
     pub query: &'a str,
     pub sort: ProcessColumn,
     pub descending: bool,
@@ -886,8 +806,6 @@ pub struct ProcessOptions<'a> {
     /// Display names of the services each service-hosting process runs, by PID.
     pub hosted: &'a HashMap<u64, Vec<String>>,
     pub visibility: Option<&'a crate::visibility::Rules>,
-    /// Only the processes these entries name; none shows every process.
-    pub featured: Option<&'a crate::featured::Featured>,
     /// The users to group the list by, outside every other grouping and
     /// order; none leaves the list as it is without them.
     pub users: Option<&'a UserGroups>,
@@ -1095,7 +1013,7 @@ mod tests {
                 "power":power,"powerTrend":trend}),
             )
         };
-        let mut processes = vec![
+        let processes = vec![
             // Two "low" processes: together "moderate".
             process(1, "app.exe", 0.2, json!(0.2)),
             process(2, "app.exe", 0.2, Value::Null),
@@ -1105,8 +1023,6 @@ mod tests {
             process(4, "c.exe", 2.5, json!(3.0)),
             process(5, "d.exe", 0.0, Value::Null),
         ];
-        // The second app process is the first's child.
-        processes[1].ppid = 1;
         let rows = rows_of(&processes, "list", "", "power", true, &HashMap::new());
         assert_eq!(pids(&rows), [4, 3, 1, 2, 5]);
         let apps = rows_of(&processes, "apps", "", "power", true, &HashMap::new());
@@ -1126,41 +1042,6 @@ mod tests {
         assert_eq!(pids(&trend)[..3], [4, 1, 3]);
         let rising = rows_of(&processes, "list", "", "powerTrend", false, &HashMap::new());
         assert_eq!(pids(&rising)[..3], [3, 1, 4]);
-    }
-
-    #[test]
-    fn signatures_sort_what_deserves_a_look_before_the_signers() {
-        let signed = |pid: u32, state: &str, signer: Option<&str>| {
-            proc_from(
-                json!({"pid":pid,"createTime":pid,"name":format!("p{pid}.exe"),
-                "signature":{"state":state,"signer":signer}}),
-            )
-        };
-        let processes = [
-            signed(1, "embedded", Some("Fabrikam, Inc.")),
-            signed(2, "unsigned", None),
-            signed(3, "package", Some("Contoso Ltd.")),
-            // Whom a broken signature names is not shown, nor sorted by.
-            signed(4, "modified", Some("Adatum")),
-            proc_from(json!({"pid":5,"createTime":5,"name":"p5.exe"})),
-            signed(6, "unknown", None),
-        ];
-        let pids = |descending| {
-            rows_of(
-                &processes,
-                "list",
-                "",
-                "signature",
-                descending,
-                &HashMap::new(),
-            )
-            .iter()
-            .map(|row| row.pid().unwrap())
-            .collect::<Vec<_>>()
-        };
-        assert_eq!(pids(false), [4, 2, 3, 1, 5, 6]);
-        // Not known (yet) comes last either way.
-        assert_eq!(pids(true), [1, 3, 2, 4, 5, 6]);
     }
 
     #[test]
@@ -1224,15 +1105,12 @@ mod tests {
     fn col(key: &str) -> ProcessColumn {
         ProcessColumn::from_key(key).unwrap_or_else(|| panic!("unknown column {key}"))
     }
-    fn shown(view: &str) -> ProcessView {
-        ProcessView::named(view).unwrap_or_else(|| panic!("unknown view {view}"))
-    }
 
     #[test]
     fn optional_process_columns_keep_instance_identity_and_group_resource_totals() {
         let processes = procs_from(&[
             json!({"pid":1,"ppid":9,"sessionId":1,"basePriority":8,"createTime":100,"name":"sample.exe","path":"C:/sample.exe","company":"Example","version":"1.0","architecture":"x64","elevated":false,"commandLine":"sample.exe --one","workingSet":1000,"cpuUserTime":200,"ioReadTotal":400,"virtualSize":2_199_023_255_552u64,"peakWorkingSet":3000,"gpuDedicated":0,"gpuShared":null}),
-            json!({"pid":2,"ppid":1,"sessionId":1,"basePriority":8,"createTime":200,"name":"sample.exe","path":"C:/sample.exe","company":"Example","version":"1.0","architecture":"x64","elevated":true,"commandLine":"sample.exe --two","workingSet":2000,"cpuUserTime":300,"ioReadTotal":600,"virtualSize":2_199_023_255_552u64,"peakWorkingSet":4000,"gpuDedicated":4096,"gpuShared":2048}),
+            json!({"pid":2,"ppid":9,"sessionId":1,"basePriority":8,"createTime":200,"name":"sample.exe","path":"C:/sample.exe","company":"Example","version":"1.0","architecture":"x64","elevated":true,"commandLine":"sample.exe --two","workingSet":2000,"cpuUserTime":300,"ioReadTotal":600,"virtualSize":2_199_023_255_552u64,"peakWorkingSet":4000,"gpuDedicated":4096,"gpuShared":2048}),
         ]);
         let rows = rows_of(&processes, "apps", "", "workingSet", true, &HashMap::new());
         assert_eq!(rows.len(), 1);
@@ -1352,7 +1230,7 @@ mod tests {
         process_rows(
             &snap,
             ProcessOptions {
-                mode: shown(mode),
+                mode,
                 query,
                 sort: col(sort),
                 descending,
@@ -1361,7 +1239,6 @@ mod tests {
                 sections: &empty,
                 hosted,
                 visibility: None,
-                featured: None,
                 users: None,
                 user_folds: &empty,
                 open: false,
@@ -1387,12 +1264,12 @@ mod tests {
         let rules = crate::visibility::Rules::default();
         let empty = HashSet::new();
         let hosted = HashMap::new();
-        for mode in ProcessView::ALL {
+        for mode in ["apps", "tree", "list"] {
             for query in ["", "svchost"] {
                 let rows = process_rows(
                     &snap,
                     ProcessOptions {
-                        mode: *mode,
+                        mode,
                         query,
                         sort: ProcessColumn::Pid,
                         descending: false,
@@ -1401,7 +1278,6 @@ mod tests {
                         sections: &empty,
                         hosted: &hosted,
                         visibility: Some(&rules),
-                        featured: None,
                         users: None,
                         user_folds: &empty,
                         open: false,
@@ -1529,7 +1405,7 @@ mod tests {
             process_rows(
                 &snap,
                 ProcessOptions {
-                    mode: ProcessView::Tree,
+                    mode: "tree",
                     query: "",
                     sort: ProcessColumn::Name,
                     descending: false,
@@ -1538,7 +1414,6 @@ mod tests {
                     sections: &empty,
                     hosted: &none,
                     visibility: None,
-                    featured: None,
                     users: None,
                     user_folds: &empty,
                     open: false,
@@ -1576,7 +1451,7 @@ mod tests {
         let rows = process_rows(
             &snap_of(processes),
             ProcessOptions {
-                mode: ProcessView::Tree,
+                mode: "tree",
                 query: "",
                 sort: ProcessColumn::Pid,
                 descending: false,
@@ -1585,7 +1460,6 @@ mod tests {
                 sections: &empty,
                 hosted: &HashMap::new(),
                 visibility: None,
-                featured: None,
                 users: None,
                 user_folds: &empty,
                 open: false,
@@ -1632,15 +1506,15 @@ mod tests {
     #[test]
     fn expanded_members_sort_by_their_displayed_names() {
         let processes = procs_from(&[
-            json!({"pid":1,"createTime":1,"name":"zeta.exe","description":"Product","path":"C:/App/zeta.exe","appId":"Contoso.Product_abc!App"}),
-            json!({"pid":2,"createTime":2,"name":"alpha.exe","description":"Product","path":"C:/App/alpha.exe","appId":"Contoso.Product_abc!App"}),
+            json!({"pid":1,"createTime":1,"name":"zeta.exe","description":"Product","path":"C:/App.exe"}),
+            json!({"pid":2,"createTime":2,"name":"alpha.exe","description":"Product","path":"C:/App.exe"}),
         ]);
         let empty = HashSet::new();
-        let expanded = HashSet::from([app_key(&processes, &processes[0])]);
+        let expanded = HashSet::from([application_key(&processes[0])]);
         let rows = process_rows(
             &snap_of(processes),
             ProcessOptions {
-                mode: ProcessView::Apps,
+                mode: "apps",
                 query: "",
                 sort: ProcessColumn::Name,
                 descending: false,
@@ -1649,7 +1523,6 @@ mod tests {
                 sections: &empty,
                 hosted: &HashMap::new(),
                 visibility: None,
-                featured: None,
                 users: None,
                 user_folds: &empty,
                 open: false,
@@ -1667,14 +1540,14 @@ mod tests {
     fn expanded_apps_distinguish_members_and_bound_gpu_totals() {
         let processes = procs_from(&[
             json!({"pid":1,"createTime":1,"name":"app.exe","description":"Product","path":"C:/app.exe","gpu":70,"gpuEngine":"GPU 0 - 3D","gpuEngines":[{"id":"1:0:0","name":"GPU 0 - 3D","util":70}]}),
-            json!({"pid":2,"ppid":1,"createTime":2,"name":"app.exe","description":"Product","path":"C:/app.exe","gpu":50,"gpuEngine":"GPU 0 - 3D","gpuEngines":[{"id":"1:0:0","name":"GPU 0 - 3D","util":50}]}),
+            json!({"pid":2,"createTime":2,"name":"app.exe","description":"Product","path":"C:/app.exe","gpu":50,"gpuEngine":"GPU 0 - 3D","gpuEngines":[{"id":"1:0:0","name":"GPU 0 - 3D","util":50}]}),
         ]);
         let empty = HashSet::new();
-        let expanded = HashSet::from([app_key(&processes, &processes[0])]);
+        let expanded = HashSet::from([application_key(&processes[0])]);
         let rows = process_rows(
             &snap_of(processes),
             ProcessOptions {
-                mode: ProcessView::Apps,
+                mode: "apps",
                 query: "",
                 sort: ProcessColumn::Cpu,
                 descending: true,
@@ -1683,7 +1556,6 @@ mod tests {
                 sections: &empty,
                 hosted: &HashMap::new(),
                 visibility: None,
-                featured: None,
                 users: None,
                 user_folds: &empty,
                 open: false,
@@ -1708,7 +1580,7 @@ mod tests {
                 "gpuEngines":engines}),
             )
         };
-        let mut processes = vec![
+        let processes = vec![
             process(
                 1,
                 "C:/a.exe",
@@ -1725,9 +1597,6 @@ mod tests {
                 json!([{"id":"1:0:0","name":"GPU 0 - 3D","util":30}]),
             ),
         ];
-        // The second a.exe is the first's child; b.exe is another program.
-        processes[1].ppid = 1;
-        processes[2].name = "b.exe".into();
         let rows = rows_of(&processes, "apps", "", "name", false, &HashMap::new());
         let group = rows.iter().find(|row| row.member_count() == 2).unwrap();
         assert_eq!(group.metric(col("gpu")), Some(40.));
@@ -1752,11 +1621,10 @@ mod tests {
         assert_eq!(rows[0].metric(col("gpu")), Some(100.));
     }
     #[test]
-    fn unrelated_instances_never_merge() {
+    fn shared_hosts_never_merge_unrelated_instances() {
         let a = proc_from(json!({"pid":1,"createTime":1,"name":"node.exe","path":"C:/node.exe"}));
         let b = proc_from(json!({"pid":2,"createTime":1,"name":"node.exe","path":"C:/node.exe"}));
-        let keys = AppKeys::of(&[a, b]);
-        assert_ne!(keys.get(0), keys.get(1));
+        assert_ne!(application_key(&a), application_key(&b));
     }
     #[test]
     fn browser_processes_share_the_recorded_browser_identity() {
@@ -1766,20 +1634,29 @@ mod tests {
         let b = proc_from(
             json!({"pid":2,"createTime":3,"webView":{"browserPid":10,"browserCreateTime":100}}),
         );
-        let keys = AppKeys::of(&[a, b]);
-        assert_eq!(keys.get(0), keys.get(1));
+        assert_eq!(application_key(&a), application_key(&b));
+    }
+    #[test]
+    fn extended_unc_paths_share_one_application_identity() {
+        let a = proc_from(
+            json!({"pid":1,"createTime":1,"name":"app.exe","path":r"\\?\UNC\server\share\app.exe"}),
+        );
+        let b = proc_from(
+            json!({"pid":2,"createTime":1,"name":"app.exe","path":r"\\server\share\app.exe"}),
+        );
+        assert_eq!(application_key(&a), application_key(&b));
     }
     #[test]
     fn searching_a_group_member_reveals_the_matching_instance() {
         let processes = procs_from(&[
             json!({"pid":10,"createTime":1,"name":"app.exe","path":"C:/app.exe"}),
-            json!({"pid":42,"ppid":10,"createTime":2,"name":"app.exe","path":"C:/app.exe"}),
+            json!({"pid":42,"createTime":2,"name":"app.exe","path":"C:/app.exe"}),
         ]);
         let empty = HashSet::new();
         let rows = process_rows(
             &snap_of(processes),
             ProcessOptions {
-                mode: ProcessView::Apps,
+                mode: "apps",
                 query: "42",
                 sort: ProcessColumn::Cpu,
                 descending: true,
@@ -1788,7 +1665,6 @@ mod tests {
                 sections: &empty,
                 hosted: &HashMap::new(),
                 visibility: None,
-                featured: None,
                 users: None,
                 user_folds: &empty,
                 open: false,
@@ -1886,7 +1762,7 @@ mod tests {
         }
         for key in [
             SeriesKey::ProcessCpu("1:1".into()),
-            SeriesKey::GroupCpu("g:tree:1:1".into()),
+            SeriesKey::GroupCpu("g:image:c:\\app.exe".into()),
         ] {
             assert_eq!(
                 timeline.points(&key).unwrap(),
@@ -1899,7 +1775,7 @@ mod tests {
     fn stale_process_readings_keep_identity_and_independent_counters() {
         let processes = procs_from(&[
             json!({"pid":1,"ppid":9,"createTime":1,"name":"app.exe","path":"C:/app.exe","cpu":30,"privateWs":1000,"ioRead":100,"gpu":20,"netReceived":1000,"stale":true}),
-            json!({"pid":2,"ppid":1,"createTime":2,"name":"app.exe","path":"C:/app.exe","cpu":10,"privateWs":500,"ioRead":200,"gpu":5,"netReceived":500}),
+            json!({"pid":2,"ppid":9,"createTime":2,"name":"app.exe","path":"C:/app.exe","cpu":10,"privateWs":500,"ioRead":200,"gpu":5,"netReceived":500}),
         ]);
         let row = Row::process_row(snap_of(processes.clone()), 0, 0);
         assert_eq!(row.metric(col("pid")), Some(1.));
@@ -1932,7 +1808,7 @@ mod tests {
         }
         for key in [
             SeriesKey::ProcessCpu("1:1".into()),
-            SeriesKey::GroupCpu("g:tree:1:1".into()),
+            SeriesKey::GroupCpu("g:image:c:\\app.exe".into()),
         ] {
             let points = timeline.points(&key).unwrap();
             assert_eq!(
@@ -1952,10 +1828,8 @@ mod tests {
     #[test]
     fn every_process_and_app_keeps_history_from_its_first_sample() {
         let mut timeline = Timeline::new();
-        // The second process is the first's child.
         let process = |pid: u32, cpu: f32| ProcessRow {
             pid,
-            ppid: if pid == 2 { 1 } else { 0 },
             create_time: ProcessBirthMs(1),
             name: "app.exe".into(),
             path: Some("C:/app.exe".into()),
@@ -1997,50 +1871,16 @@ mod tests {
                 .is_none()
         );
         let app = timeline
-            .points(&SeriesKey::GroupCpu("g:tree:1:1".into()))
+            .points(&SeriesKey::GroupCpu("g:image:c:\\app.exe".into()))
             .unwrap();
         assert_eq!(app[1], (1000., Some(2.)));
         assert_eq!(app[2], (2000., Some(2.)));
         assert_eq!(
             timeline
-                .points(&SeriesKey::GroupMem("g:tree:1:1".into()))
+                .points(&SeriesKey::GroupMem("g:image:c:\\app.exe".into()))
                 .unwrap()[0],
             (0., Some(2000.))
         );
-    }
-    #[test]
-    fn a_process_whose_parent_exits_keeps_history_in_its_own_row() {
-        let mut timeline = Timeline::new();
-        let process = |pid: u32, ppid: u32, created: i64, cpu: f32| ProcessRow {
-            pid,
-            ppid,
-            create_time: ProcessBirthMs(created),
-            name: "app.exe".into(),
-            path: Some("C:/app.exe".into()),
-            cpu,
-            private_ws: 1000,
-            ..Default::default()
-        };
-        let samples = [
-            vec![process(1, 0, 1, 4.), process(2, 1, 2, 1.)],
-            vec![process(2, 1, 2, 3.)],
-        ];
-        for (index, processes) in samples.into_iter().enumerate() {
-            let snap = Snapshot {
-                timestamp: index as i64 * 1000,
-                processes,
-                ..Default::default()
-            };
-            timeline.push(&snap, 1000.);
-        }
-        let group = |key: &str| {
-            timeline
-                .points(&SeriesKey::GroupCpu(key.into()))
-                .map(|points| points.into_iter().map(|point| point.1).collect::<Vec<_>>())
-        };
-        // The child goes on in a row of its own once its parent has exited.
-        assert_eq!(group("g:tree:2:2"), Some(vec![Some(3.)]));
-        assert_eq!(group("g:tree:1:1"), None);
     }
     #[test]
     fn dense_samples_preserve_the_displayed_time_window() {
@@ -2146,20 +1986,20 @@ mod tests {
     const MB: u64 = 1 << 20;
     fn user_processes() -> Vec<ProcessRow> {
         procs_from(&[
-            json!({"pid":4,"ppid":0,"sessionId":0,"createTime":1,"name":"System","windowsProcess":true,"windowsCore":true,"cpu":1,"privateWs":100 * MB}),
+            json!({"pid":4,"ppid":0,"sessionId":0,"createTime":1,"name":"System","windowsProcess":true,"cpu":1,"privateWs":100 * MB}),
             json!({"pid":10,"ppid":4,"sessionId":0,"createTime":2,"name":"service.exe","path":"C:/svc/service.exe","cpu":2,"privateWs":200 * MB}),
-            json!({"pid":20,"ppid":10,"sessionId":1,"createTime":3,"name":"editor.exe","path":"C:/app/editor.exe","appId":"Contoso.Editor_abc!App","appWindow":true,"cpu":30,"privateWs":3000 * MB}),
-            json!({"pid":21,"ppid":20,"sessionId":1,"createTime":4,"name":"editor.exe","path":"C:/app/editor.exe","appId":"Contoso.Editor_abc!App","cpu":5,"privateWs":500 * MB}),
+            json!({"pid":20,"ppid":10,"sessionId":1,"createTime":3,"name":"editor.exe","path":"C:/app/editor.exe","appWindow":true,"cpu":30,"privateWs":3000 * MB}),
+            json!({"pid":21,"ppid":20,"sessionId":1,"createTime":4,"name":"editor.exe","path":"C:/app/editor.exe","cpu":5,"privateWs":500 * MB}),
             json!({"pid":22,"ppid":10,"sessionId":1,"createTime":5,"name":"zeta.exe","path":"C:/app/zeta.exe","cpu":0,"privateWs":50 * MB}),
-            json!({"pid":30,"ppid":10,"sessionId":2,"createTime":6,"name":"editor.exe","path":"C:/app/editor.exe","appId":"Contoso.Editor_abc!App","appWindow":true,"cpu":7,"privateWs":700 * MB}),
-            json!({"pid":31,"ppid":30,"sessionId":2,"createTime":7,"name":"editor.exe","path":"C:/app/editor.exe","appId":"Contoso.Editor_abc!App","cpu":8,"privateWs":800 * MB}),
+            json!({"pid":30,"ppid":10,"sessionId":2,"createTime":6,"name":"editor.exe","path":"C:/app/editor.exe","appWindow":true,"cpu":7,"privateWs":700 * MB}),
+            json!({"pid":31,"ppid":30,"sessionId":2,"createTime":7,"name":"editor.exe","path":"C:/app/editor.exe","cpu":8,"privateWs":800 * MB}),
             // No session is known for it, and nobody is signed in to session 3.
             json!({"pid":40,"ppid":0,"createTime":8,"name":"unknown.exe","cpu":0.5,"privateWs":30 * MB}),
             json!({"pid":41,"ppid":0,"sessionId":3,"createTime":9,"name":"logon.exe","cpu":0.25,"privateWs":10 * MB}),
         ])
     }
     struct Grouped<'a> {
-        mode: ProcessView,
+        mode: &'a str,
         query: &'a str,
         sort: &'a str,
         descending: bool,
@@ -2171,7 +2011,7 @@ mod tests {
     impl Default for Grouped<'_> {
         fn default() -> Self {
             Self {
-                mode: ProcessView::List,
+                mode: "list",
                 query: "",
                 sort: "cpu",
                 descending: true,
@@ -2204,7 +2044,6 @@ mod tests {
                 sections: &sections,
                 hosted: &HashMap::new(),
                 visibility: view.visibility.then_some(&rules),
-                featured: None,
                 users: Some(&users),
                 user_folds: &folds,
                 open: view.open,
@@ -2400,7 +2239,7 @@ mod tests {
     #[test]
     fn every_view_lists_each_users_processes_under_one_heading() {
         let processes = user_processes();
-        for &mode in ProcessView::ALL {
+        for mode in ["apps", "tree", "list"] {
             let rows = grouped_rows(
                 &processes,
                 &two_users(),
@@ -2423,11 +2262,9 @@ mod tests {
             // A process whose parent belongs to another user is a root of its
             // own user's tree; folded branches and app members stay folded.
             let expected: [&[u32]; 3] = match mode {
-                ProcessView::List => [&[20, 21, 22], &[30, 31], &[4, 10, 40, 41]],
-                ProcessView::Apps => [&[20, 22], &[30], &[4, 10, 40, 41]],
-                ProcessView::Tree => [&[20, 22], &[30], &[4, 40, 41]],
-                // The treemap draws the rows of the apps view.
-                ProcessView::Treemap => [&[20, 22], &[30], &[4, 10, 40, 41]],
+                "list" => [&[20, 21, 22], &[30, 31], &[4, 10, 40, 41]],
+                "apps" => [&[20, 22], &[30], &[4, 10, 40, 41]],
+                _ => [&[20, 22], &[30], &[4, 40, 41]],
             };
             for (group, expected) in groups.iter().zip(expected) {
                 assert_eq!(group.1, expected, "{mode} {}", group.0);
@@ -2466,7 +2303,7 @@ mod tests {
             &processes,
             &two_users(),
             Grouped {
-                mode: ProcessView::Apps,
+                mode: "apps",
                 ..Default::default()
             },
         );
@@ -2474,7 +2311,7 @@ mod tests {
             .iter()
             .filter(|row| row.section.is_none() && row.member_count() == 2)
             .collect();
-        let app = app_key(&processes, &processes[2]);
+        let app = application_key(&processes[2]);
         assert_eq!(
             apps.iter().map(|row| row.key.clone()).collect::<Vec<_>>(),
             [
@@ -2500,7 +2337,7 @@ mod tests {
         let rows = process_rows(
             &snap_of(processes),
             ProcessOptions {
-                mode: ProcessView::Apps,
+                mode: "apps",
                 query: "",
                 sort: ProcessColumn::Cpu,
                 descending: true,
@@ -2509,7 +2346,6 @@ mod tests {
                 sections: &empty,
                 hosted: &HashMap::new(),
                 visibility: None,
-                featured: None,
                 users: Some(&users),
                 user_folds: &empty,
                 open: false,
@@ -2562,7 +2398,7 @@ mod tests {
                 &processes,
                 &two_users(),
                 Grouped {
-                    mode: ProcessView::Apps,
+                    mode: "apps",
                     sort: "name",
                     descending: false,
                     sections,
@@ -2642,10 +2478,10 @@ mod tests {
         let processes = user_processes();
         let every = processes.iter().map(|p| p.pid).collect::<HashSet<_>>();
         for (mode, sort) in [
-            (ProcessView::Apps, "name"),
-            (ProcessView::Apps, "pid"),
-            (ProcessView::Tree, "pid"),
-            (ProcessView::List, "name"),
+            ("apps", "name"),
+            ("apps", "pid"),
+            ("tree", "pid"),
+            ("list", "name"),
         ] {
             // Every user, category, app and branch folded.
             let view = |open| Grouped {
@@ -2672,7 +2508,7 @@ mod tests {
             &processes,
             &two_users(),
             Grouped {
-                mode: ProcessView::Apps,
+                mode: "apps",
                 sort: "pid",
                 descending: false,
                 open: true,
@@ -2685,7 +2521,7 @@ mod tests {
     #[test]
     fn a_folded_user_shows_only_a_heading_with_its_totals() {
         let processes = user_processes();
-        for &mode in ProcessView::ALL {
+        for mode in ["apps", "tree", "list"] {
             let rows = grouped_rows(
                 &processes,
                 &two_users(),
@@ -2696,15 +2532,9 @@ mod tests {
                 },
             );
             assert_eq!(rows[0].key, "u:user:pc\\alice", "{mode}");
+            assert!(rows[0].expandable && !rows[0].expanded);
             assert_eq!(rows[0].member_count(), 3);
             assert_eq!(rows[0].metric(col("cpu")), Some(35.));
-            // The treemap draws no headings to unfold: every program shows.
-            if mode == ProcessView::Treemap {
-                assert!(rows[0].expanded);
-                assert_eq!(by_user(&rows)[0].1.len(), 2);
-                continue;
-            }
-            assert!(rows[0].expandable && !rows[0].expanded);
             assert_eq!(rows[1].key, "u:user:pc\\bob", "{mode}");
             assert!(rows[1].expanded);
         }
@@ -2724,7 +2554,7 @@ mod tests {
         let empty = HashSet::new();
         let hosted = HashMap::new();
         let options = |users| ProcessOptions {
-            mode: ProcessView::List,
+            mode: "list",
             query: "",
             sort: ProcessColumn::Pid,
             descending: false,
@@ -2733,7 +2563,6 @@ mod tests {
             sections: &empty,
             hosted: &hosted,
             visibility: None,
-            featured: None,
             users,
             user_folds: &empty,
             open: false,
@@ -2757,19 +2586,17 @@ mod tests {
 
     #[test]
     fn an_app_two_users_run_keeps_a_history_for_each_of_them() {
-        // A packaged app: each user's processes run as the same app.
         let process = |pid: u32, session: u32, cpu: f32| ProcessRow {
             pid,
             session_id: session,
             create_time: ProcessBirthMs(1),
             name: "app.exe".into(),
             path: Some("C:/app.exe".into()),
-            app_id: Some("Contoso.App_abc!App".into()),
             cpu,
             private_ws: (cpu * 100.) as u64,
             ..Default::default()
         };
-        let app = "g:app:contoso.app_abc!app";
+        let app = "g:image:c:\\app.exe";
         let (alice, bob) = ("user:pc\\alice", "user:pc\\bob");
         let cpu = |timeline: &Timeline, scope: Option<&str>| {
             let id = scope.map_or(app.to_owned(), |user| scoped_key(app, user));
@@ -2905,6 +2732,10 @@ mod tests {
         assert!(pid_starts_with(0, "0"));
         assert!(pid_starts_with(42108, "421"));
         assert!(!pid_starts_with(42108, "422"));
+
+        assert!(shared_host("SVCHOST.EXE"));
+        assert!(shared_host("MsEdgeWebView2.exe"));
+        assert!(!shared_host("explorer.exe"));
 
         assert_eq!(
             normalized_image_path(r"\\?\C:/Program Files/Contoso\App.EXE"),

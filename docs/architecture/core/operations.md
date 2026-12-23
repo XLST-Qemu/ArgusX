@@ -6,12 +6,11 @@
 
 `actions.rs` 的进程操作经 `InstancePolicy`（`open_verified` 与 `open_with_policy`）统一校验 PID 与 `ProcessBirthMs`。句柄始终附带 `PROCESS_QUERY_LIMITED_INFORMATION` 并核对 `GetProcessTimes`：待确认时间戳（`Pending`）直接拒绝，真实内核启动进程的 `0` 时间戳仅匹配 `KernelBoot`，不再将 `0` 当作跳过校验的通配值。
 
-失败结果以无本地化的结构化 `ActionError` 返回，由宿主在 `src-gpui/src/errors.rs` 统一译为界面文案。它不携带任何文字：系统调用的失败只带错误码（`Os { code }` 为 HRESULT，`Shell { code }` 为 `SHFileOperationW` 自有的代码），日志记录错误码，系统消息由界面按错误码查询。支持的操作如下：
+失败结果以无本地化的结构化 `ActionError` 返回，由宿主在 `src-gpui/src/errors.rs` 统一译为界面文案。支持的操作如下：
 
 - 结束进程或进程树
 - 设置优先级
 - 设置 I/O 优先级（`ProcessIoPriority`，仅非常低、低与正常）与内存优先级（`ProcessMemoryPriority`）
-- 混合架构处理器上设置 CPU 集（`SetProcessDefaultCpuSets`）：全部核心、仅性能核或仅能效核；其他处理器不提供，由其他程序设置的组合（`Custom`）不能设置
 - 开关效率模式（EcoQoS 加低优先级，与系统任务管理器相同）
 - 暂停与恢复进程（`NtSuspendProcess`／`NtResumeProcess` 各调用一次，并等待至多 250 ms 确认线程状态）
 
@@ -57,9 +56,9 @@ Windows 服务控制管理器拒绝修改 MSIX 包服务的启动类型时，Arg
 
 ### 启动项
 
-`startup.rs`、`startup/packaged.rs` 与 `startup/scheduled.rs` 读取四类启动项：注册表 Run 键、启动文件夹（解析 `.lnk`）、当前账户的应用包启动任务，以及带登录、开机或时间触发器的非系统计划任务。列表显示程序名称、应用包本地化名称或脚本任务名，并保留原始的项目标识或任务路径；计划任务的 `triggers` 保留触发器类型（开机、登录、时间、每天、每周、每月），供界面与 AI 访问显示。
+`startup.rs`、`startup/packaged.rs` 与 `startup/scheduled.rs` 读取四类启动项：注册表 Run 键、启动文件夹（解析 `.lnk`）、当前账户的应用包启动任务，以及带登录或开机触发器的非系统计划任务。列表显示程序名称、应用包本地化名称或脚本任务名，并保留原始的项目标识或任务路径。
 
-`startup/scheduled.rs` 经 `ITaskService` 在标准权限下遍历任务计划程序目录，跳过 `\Microsoft\Windows` 树及 `\Microsoft` 下运行 Windows 系统组件的任务。仅保留至少含一个已启用登录（`TASK_TRIGGER_LOGON`）、开机（`TASK_TRIGGER_BOOT`）或时间（`TASK_TRIGGER_TIME`、`TASK_TRIGGER_DAILY` 等）触发器且带可执行操作的任务。按主体与触发范围区分当前用户、所有用户、SYSTEM 与其他用户。
+`startup/scheduled.rs` 经 `ITaskService` 在标准权限下遍历任务计划程序目录，跳过 `\Microsoft\Windows` 树及 `\Microsoft` 下运行 Windows 系统组件的任务。仅保留至少含一个已启用登录（`TASK_TRIGGER_LOGON`）或开机（`TASK_TRIGGER_BOOT`）触发器且带可执行操作的任务，并按主体与触发范围区分当前用户、所有用户、SYSTEM 与其他用户。
 
 传统项目按 `StartupApproved` 中的值判断是否启用，应用包结合 AppModel 注册状态、首次激活与用户授权标记判断，计划任务直接读写 `IRegisteredTask` 的启用状态：
 

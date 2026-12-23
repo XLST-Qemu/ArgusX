@@ -1,22 +1,16 @@
 //! Time-series adapter for GPUI's native plot primitives. Unknown samples remain gaps.
 use super::*;
 mod geometry;
-mod hatch;
 mod raster;
 mod rate;
 mod sprites;
 mod worker;
-pub(in crate::frontend) use hatch::{Hatch, HatchLabel, label_image};
 pub(in crate::frontend) use raster::{
     memory_snapshot, release_all as release_textures, sparkline_image,
 };
 pub(in crate::frontend) use rate::{
     RateScale, ceiling as rate_ceiling, label as rate_ceiling_label,
 };
-pub(super) fn retained(cx: &App) -> [argus_core::diagnostics::memory::Estimate; 2] {
-    [sprites::retained_sparks(), raster::retained_rasters(cx)]
-}
-
 pub(super) fn raster_metrics() -> (u64, u64, usize) {
     raster::metrics()
 }
@@ -410,18 +404,12 @@ pub struct TimePlot {
     pub(in crate::frontend) background_separate: bool,
     /// The visible charts in the layer together cover a large device area.
     pub(in crate::frontend) large_chart_layer: bool,
-    /// Many charts are active simultaneously (e.g. 32–256 logical CPU cores),
-    /// so rasterize at native device scale instead of 2× supersampling.
-    pub(in crate::frontend) dense_grid: bool,
     /// Smooth monotone curves; history charts join their points with straight lines.
     pub smooth: bool,
     /// Vertical lines at these times, in this colour, drawn into the curve's
     /// texture under the series: they move with a curve that glides by
     /// moving its texture (history's clock ticks).
     pub ticks: Option<(Arc<Vec<f64>>, Hsla)>,
-    /// Stretches hatched and named in the texture over the ticks and under
-    /// the series, for the same reason (history's gaps).
-    pub(in crate::frontend) hatch: Option<Arc<Hatch>>,
     pub geometry_start: f64,
     pub measured_width: Rc<Cell<f32>>,
     pub live_clock: Option<Rc<RefCell<motion::Clock>>>,
@@ -486,9 +474,8 @@ impl FrameCaptions {
         [(&self.top, true), (&self.bottom, false)]
             .into_iter()
             .map(|((left, right), top)| {
-                // As the captions above and below a frame, at 11 instead of 12,
-                // and as they, left to right over the time axis.
-                let row = div()
+                // As the captions above and below a frame, at 11 instead of 12.
+                let mut row = div()
                     .w(width)
                     .flex()
                     .justify_between()
@@ -499,8 +486,8 @@ impl FrameCaptions {
                     .line_height(relative(1.4))
                     .text_color(self.color)
                     .child(div().min_w_0().truncate().child(left.clone()))
-                    .child(div().flex_shrink_0().child(right.clone()));
-                let mut row = physical(row).into_any_element();
+                    .child(div().flex_shrink_0().child(right.clone()))
+                    .into_any_element();
                 let height = row
                     .layout_as_root(
                         size(AvailableSpace::Definite(width), AvailableSpace::MinContent),
@@ -624,23 +611,6 @@ pub(super) struct DeviceSlide {
     pub(super) viewport: Rc<Cell<Bounds<Pixels>>>,
 }
 pub(super) type Placements = Rc<RefCell<HashMap<String, Placement>>>;
-
-const DEVICE_PREVIEW: &str = "device-preview-";
-
-/// The chart of device `id`'s row in the performance page's device list.
-pub(in crate::frontend) fn device_preview(id: &str) -> String {
-    format!("{DEVICE_PREVIEW}{id}")
-}
-
-/// Keeps of `charts` (by chart id) all but the previews of devices missing
-/// from `present`.
-fn retain_present_previews<V>(charts: &mut HashMap<String, V>, present: &HashSet<&str>) {
-    charts.retain(|chart, _| {
-        chart
-            .strip_prefix(DEVICE_PREVIEW)
-            .is_none_or(|device| present.contains(device))
-    });
-}
 
 /// A live transform the page draws a chart inside (`shift::live`), and the
 /// point it is anchored at: in window coordinates, written when the page
@@ -868,74 +838,6 @@ impl ChartLayer {
         }
     }
 }
-/// Paints text over a curve with grayscale antialiasing. Windows moves the
-/// curves in compositor layers and keeps what stays put over them in a layer
-/// of its own, with one alpha per pixel: that cannot hold the coverage per
-/// colour channel of a subpixel glyph, which the window draws otherwise, on
-/// Mica as on an opaque background, and one such glyph over the curves keeps
-/// all of them out of the compositor. A glyph takes its mode when it is
-/// painted.
-fn layered_text<R>(cx: &mut App, paint: impl FnOnce(&mut App) -> R) -> R {
-    let mode = cx.text_rendering_mode();
-    cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
-    let result = paint(cx);
-    cx.set_text_rendering_mode(mode);
-    result
-}
-/// `child` painted with [`layered_text`]: for text over the curves that the
-/// chart layer does not paint itself. The hover readout is a deferred draw,
-/// and its translucent box lets the curves through.
-fn layered(child: impl IntoElement) -> Layered {
-    Layered(child.into_any_element())
-}
-struct Layered(AnyElement);
-impl Element for Layered {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        (self.0.request_layout(window, cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.0.prepaint(window, cx);
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        layered_text(cx, |cx| self.0.paint(window, cx));
-    }
-}
 fn chart_group(id: &str) -> &'static str {
     if id.starts_with("vital-") {
         "vitals"
@@ -1001,10 +903,6 @@ impl Render for ChartLayer {
                     let now = clock.end(Instant::now());
                     let mut elements = Vec::new();
                     let active = active.borrow();
-                    if clock.mode == motion::Mode::Off && !active.is_empty() {
-                        window.mark_sample_only_charts();
-                    }
-                    let dense_grid = active.len() >= 32;
                     let large_chart_layer = cfg!(target_os = "windows") && {
                         let area: f32 = active
                             .iter()
@@ -1067,10 +965,7 @@ impl Render for ChartLayer {
                         plot.end = plot_end(&plot, &clock, now);
                         plot.start = plot.end - span;
                         plot.background_separate = true;
-                        // The overview strip is shallow even on a 4K desktop. Apply the
-                        // grid's per-tile density threshold to its individual cards.
-                        plot.large_chart_layer = large_chart_layer || placement.overlay.is_some();
-                        plot.dense_grid = dense_grid;
+                        plot.large_chart_layer = large_chart_layer;
                         let background = plot.clone();
                         let mut element = div()
                             .size_full()
@@ -1154,12 +1049,12 @@ impl Render for ChartLayer {
                     let Some(curve_bounds) = curve_bounds else {
                         return;
                     };
-                    window.paint_reserved_layer(curve_bounds, |window| {
+                    window.paint_layer(curve_bounds, |window| {
                         for mut drawn in elements {
                             with_lives(&drawn.lives, drawn.translation, window, |window| {
                                 window.with_content_mask(
                                     Some(ContentMask { bounds: drawn.clip }),
-                                    |window| layered_text(cx, |cx| drawn.element.paint(window, cx)),
+                                    |window| drawn.element.paint(window, cx),
                                 )
                             });
                             if let Some(overlay) = drawn.overlay {
@@ -1177,7 +1072,7 @@ impl Render for ChartLayer {
                                 Some(ContentMask {
                                     bounds: overlay.clip,
                                 }),
-                                |window| layered_text(cx, |cx| overlay.element.paint(window, cx)),
+                                |window| overlay.element.paint(window, cx),
                             )
                         });
                     }
@@ -1481,8 +1376,8 @@ impl Plot for TimePlot {
                     .bg(ink.opacity(0.3)),
             )
             .child(dots)
-            .child(layered(tip));
-        Some(physical(overlay).into_any_element())
+            .child(tip);
+        Some(overlay.into_any_element())
     }
 }
 impl TimePlot {
@@ -1560,46 +1455,6 @@ pub(in crate::frontend) fn swatch(color: Hsla, dashed: bool, width: Pixels) -> A
         .into_any_element()
 }
 impl Desktop {
-    /// Drops the device-list charts of devices the machine no longer has
-    /// (`present`, listed or hidden): each removed drive, adapter or battery
-    /// otherwise kept its chart state and placement for the rest of the
-    /// session. A device that comes back builds its chart afresh.
-    pub(in crate::frontend) fn forget_gone_previews<'a>(
-        &self,
-        present: impl IntoIterator<Item = &'a str>,
-    ) {
-        let present = present.into_iter().collect::<HashSet<_>>();
-        let mut entries = self.charts.entries.borrow_mut();
-        retain_present_previews(&mut entries, &present);
-        let previews = entries
-            .keys()
-            .filter(|id| id.starts_with(DEVICE_PREVIEW))
-            .count();
-        self.charts.preview_count.set(previews);
-        drop(entries);
-        retain_present_previews(&mut self.charts.placements.borrow_mut(), &present);
-    }
-
-    /// Reclaims inactive non-preview chart entries/placements after leaving a
-    /// large chart grid (such as 64–256 logical CPU cores).
-    pub(in crate::frontend) fn prune_inactive_charts(&self) {
-        let entries_len = self.charts.entries.borrow().len();
-        let active = self.charts.active.borrow();
-        let previews = self.charts.preview_count.get();
-        if entries_len
-            <= active
-                .len()
-                .saturating_add(previews)
-                .saturating_add(16)
-                .max(64)
-        {
-            return;
-        }
-        let keep = |id: &String| id.starts_with(DEVICE_PREVIEW) || active.contains(id);
-        self.charts.entries.borrow_mut().retain(|id, _| keep(id));
-        self.charts.placements.borrow_mut().retain(|id, _| keep(id));
-    }
-
     /// How many series chart `id` draws, layers included (test control `inspectLayout`).
     pub(in crate::frontend) fn chart_series(&self, id: &str) -> Option<usize> {
         self.charts
@@ -1698,8 +1553,7 @@ impl Desktop {
             .when(!flexible, |d| d.flex_shrink_0());
         let (top, bottom) = outside.unzip();
         if let Some(top) = top {
-            // Its value at the end of the scale, over the bottom row's.
-            frame = frame.child(physical(caption_row(top)));
+            frame = frame.child(caption_row(top));
         }
         frame = frame.child(
             div()
@@ -1733,8 +1587,7 @@ impl Desktop {
                 }),
         );
         if let Some(bottom) = bottom {
-            // Under the time axis, which runs left to right in any interface.
-            frame = frame.child(physical(caption_row(bottom)));
+            frame = frame.child(caption_row(bottom));
         }
         if !look.legend.is_empty() {
             frame = frame.child(
@@ -2017,10 +1870,8 @@ impl Desktop {
             curve_fade: None,
             background_separate: false,
             large_chart_layer: false,
-            dense_grid: false,
             smooth: true,
             ticks: None,
-            hatch: None,
             geometry_start: start,
             measured_width: width,
             live_clock: Some(self.charts.clock.clone()),
@@ -2039,11 +1890,6 @@ impl Desktop {
             entry.plot.clone()
         } else {
             let plot_rc = Rc::new(RefCell::new(plot));
-            if id.starts_with(DEVICE_PREVIEW) {
-                self.charts
-                    .preview_count
-                    .set(self.charts.preview_count.get().saturating_add(1));
-            }
             entries.insert(
                 id.into(),
                 ChartEntry {
@@ -2068,13 +1914,6 @@ impl Desktop {
             .unwrap_or(system);
         cx.set_reduce_motion(!motion);
         self.nav.icon_motions.set_still(!motion);
-        // Reduced motion scrolls without a glide: the wheel, page keys and
-        // track clicks land in the next frame instead of following the spring.
-        gpui_kit::gpui::smooth_scroll::set_curve(if motion {
-            gpui_kit::gpui::smooth_scroll::WheelCurve::Spring
-        } else {
-            gpui_kit::gpui::smooth_scroll::WheelCurve::Immediate
-        });
         // Native window transitions have their own choice, independent of the UI.
         crate::window_motion::set_enabled(
             self.host
@@ -2113,7 +1952,7 @@ impl Desktop {
     ) {
         // The history page's curves glide on a tick of their own.
         self.schedule_history_glide(window, cx);
-        let active = matches!(self.nav.page, Page::Processes | Page::Performance)
+        let active = matches!(self.nav.page.as_str(), "processes" | "performance")
             && self.overlay.modal.is_none()
             && (self.options.fixture.is_none() || self.fixture_samples)
             && self.host.get_window("main").is_some_and(|w| {
@@ -2254,80 +2093,64 @@ fn curve_at(points: &[(f64, Option<f64>)], at: f64) -> Option<f64> {
     }
     let (before, after) = (known(right - 1)?, known(right)?);
     // Tangents depend only on neighbouring slopes, so four points reproduce the run's.
-    let middle = Slope::between(before, after);
-    let left = right
-        .checked_sub(2)
-        .and_then(known)
-        .map_or(middle.value, |p| Slope::between(p, before).tangent(middle));
-    let right = known(right + 1).map_or(middle.value, |p| middle.tangent(Slope::between(after, p)));
-    let span = middle.span;
+    let first = right.checked_sub(2).and_then(known);
+    let mut window = Vec::with_capacity(4);
+    window.extend(first);
+    window.push(before);
+    window.push(after);
+    window.extend(known(right + 1));
+    let tangent = curve_tangents(&window);
+    let offset = usize::from(first.is_some());
+    let span = (after.0 - before.0).max(f64::EPSILON);
     let t = ((at - before.0) / span).clamp(0., 1.);
     let (t2, t3) = (t * t, t * t * t);
     Some(
         (2. * t3 - 3. * t2 + 1.) * before.1
-            + (t3 - 2. * t2 + t) * span * left
+            + (t3 - 2. * t2 + t) * span * tangent[offset]
             + (-2. * t3 + 3. * t2) * after.1
-            + (t3 - t2) * span * right,
+            + (t3 - t2) * span * tangent[offset + 1],
     )
 }
-
-#[derive(Clone, Copy)]
-struct Slope {
-    span: f64,
-    value: f64,
-}
-
-impl Slope {
-    fn between(a: (f64, f64), b: (f64, f64)) -> Self {
-        let span = (b.0 - a.0).max(f64::EPSILON);
-        Self {
-            span,
-            value: (b.1 - a.1) / span,
-        }
+// Shape-preserving Hermite interpolation is prepared only when samples change.
+// Native plot paths keep the original timestamps and never bridge unknown runs.
+fn curve_tangents(points: &[(f64, f64)]) -> Vec<f64> {
+    if points.len() < 2 {
+        return vec![0.; points.len()];
     }
-
-    fn tangent(self, next: Self) -> f64 {
-        if self.value * next.value > 0. {
-            let left = 2. * next.span + self.span;
-            let right = next.span + 2. * self.span;
-            (left + right) / (left / self.value + right / next.value)
-        } else {
-            0.
-        }
-    }
-}
-
-/// Both Hermite tangents per segment. The next slope suffices to finish
-/// the current segment, including on a long, unevenly sampled curve.
-fn curve_tangents(points: &[(f64, f64)]) -> impl Iterator<Item = (f64, f64)> {
-    let mut slopes = points
+    let spans = points
         .windows(2)
-        .map(|p| Slope::between(p[0], p[1]))
-        .peekable();
-    let mut previous = None;
-    std::iter::from_fn(move || {
-        let slope = slopes.next()?;
-        let left = previous.unwrap_or(slope.value);
-        let right = slopes
-            .peek()
-            .map_or(slope.value, |&next| slope.tangent(next));
-        previous = Some(right);
-        Some((left, right))
-    })
+        .map(|pair| (pair[1].0 - pair[0].0).max(f64::EPSILON))
+        .collect::<Vec<_>>();
+    let slopes = points
+        .windows(2)
+        .zip(&spans)
+        .map(|(pair, span)| (pair[1].1 - pair[0].1) / span)
+        .collect::<Vec<_>>();
+    let mut tangent = vec![0.; points.len()];
+    tangent[0] = slopes[0];
+    tangent[points.len() - 1] = slopes[slopes.len() - 1];
+    for index in 1..points.len() - 1 {
+        if slopes[index - 1] * slopes[index] > 0. {
+            let left = 2. * spans[index] + spans[index - 1];
+            let right = spans[index] + 2. * spans[index - 1];
+            tangent[index] = (left + right) / (left / slopes[index - 1] + right / slopes[index]);
+        }
+    }
+    tangent
 }
 
-#[cfg(test)]
-fn smooth_run(points: &[(f64, f64)]) -> Vec<(f64, f64)> {
+pub(in crate::frontend) fn smooth_run(points: &[(f64, f64)]) -> Vec<(f64, f64)> {
     if points.len() < 2 {
         return points.to_vec();
     }
+    let tangent = curve_tangents(points);
     let spans = points
         .windows(2)
         .map(|pair| pair[1].0 - pair[0].0)
         .collect::<Vec<_>>();
     let subdivisions = 12;
     let mut geometry = Vec::with_capacity((points.len() - 1) * subdivisions + 1);
-    for (index, (left, right)) in curve_tangents(points).enumerate() {
+    for index in 0..points.len() - 1 {
         let (x, y) = points[index];
         let (end_x, end_y) = points[index + 1];
         for step in 0..subdivisions {
@@ -2335,9 +2158,9 @@ fn smooth_run(points: &[(f64, f64)]) -> Vec<(f64, f64)> {
             let t2 = t * t;
             let t3 = t2 * t;
             let value = (2. * t3 - 3. * t2 + 1.) * y
-                + (t3 - 2. * t2 + t) * spans[index] * left
+                + (t3 - 2. * t2 + t) * spans[index] * tangent[index]
                 + (-2. * t3 + 3. * t2) * end_y
-                + (t3 - t2) * spans[index] * right;
+                + (t3 - t2) * spans[index] * tangent[index + 1];
             geometry.push((x + (end_x - x) * t, value.clamp(y.min(end_y), y.max(end_y))));
         }
     }
@@ -2426,15 +2249,11 @@ pub(in crate::frontend) fn nice_max(value: f64) -> f64 {
 }
 #[cfg(test)]
 mod tests {
-    use super::{
-        MetricFormat, READOUT_EVERY, Series, TimePlot, device_preview, nice_max,
-        retain_present_previews, segments, smooth_run,
-    };
+    use super::{MetricFormat, READOUT_EVERY, Series, TimePlot, nice_max, segments, smooth_run};
     use crate::frontend::motion;
     use gpui_kit::gpui::{px, rgb};
     use std::{
         cell::{Cell, RefCell},
-        collections::{HashMap, HashSet},
         rc::Rc,
     };
     fn live_plot(clock: Rc<RefCell<motion::Clock>>) -> TimePlot {
@@ -2457,10 +2276,8 @@ mod tests {
             curve_fade: None,
             background_separate: false,
             large_chart_layer: false,
-            dense_grid: false,
             smooth: true,
             ticks: None,
-            hatch: None,
             geometry_start: 0.,
             measured_width: Rc::new(Cell::new(100.)),
             live_clock: Some(clock),
@@ -2495,21 +2312,12 @@ mod tests {
     }
     #[test]
     fn smoothing_preserves_peaks_and_uneven_sample_times() {
-        let points = [
-            (0., 0.),
-            (3., 15.),
-            (10., 100.),
-            (37., 20.),
-            (40., 20.),
-            (100., 80.),
-        ];
-        let readings = points.map(|(at, value)| (at, Some(value)));
+        let points = [(0., 0.), (10., 100.), (37., 20.), (40., 20.), (100., 80.)];
         let curve = smooth_run(&points);
         for point in points {
             assert!(curve.contains(&point));
         }
         for (at, value) in curve {
-            assert!((super::curve_at(&readings, at).unwrap() - value).abs() < 1e-8);
             let right = points.partition_point(|p| p.0 < at).min(points.len() - 1);
             let left = right.saturating_sub(1);
             assert!(value >= points[left].1.min(points[right].1) - 1e-8);
@@ -2522,32 +2330,6 @@ mod tests {
         assert_eq!(runs.len(), 2);
         assert_eq!(runs[0].len(), 1);
         assert_eq!(runs[1].len(), 1);
-    }
-    #[test]
-    fn previews_of_devices_gone_from_the_machine_leave_the_chart_maps() {
-        // Network adapters come and go, each under an id of its own (its
-        // LUID). After every pass of the device list the maps hold the
-        // other charts and the previews of the devices present, no more.
-        let mut charts = HashMap::<String, Rc<()>>::new();
-        let others = ["cpu-overall-plot", "cpu-0", "vital-network", "details-cpu"];
-        for id in others {
-            charts.insert(id.into(), Rc::default());
-        }
-        let disk = Rc::new(());
-        charts.insert(device_preview("disk:0"), disk.clone());
-        for luid in 0..32 {
-            let nic = format!("nic:{luid}");
-            let present = ["cpu", "memory", "disk:0", nic.as_str()];
-            retain_present_previews(&mut charts, &present.into_iter().collect::<HashSet<_>>());
-            for device in present {
-                charts.entry(device_preview(device)).or_default();
-            }
-            assert_eq!(charts.len(), others.len() + present.len(), "after {nic}");
-        }
-        // A device still present keeps its own state; one plugged in again
-        // starts afresh.
-        assert!(Rc::ptr_eq(&charts[&device_preview("disk:0")], &disk));
-        assert!(!charts.contains_key(&device_preview("nic:0")));
     }
     #[test]
     pub(in crate::frontend) fn scale_never_clips_the_observed_peak() {

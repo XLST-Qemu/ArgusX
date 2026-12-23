@@ -174,8 +174,7 @@ pub(crate) fn decommit_unused_heaps() {
 }
 
 /// Decommits unused LFH caches, then trims the resident working set once.
-/// Allocations still in use remain committed and return as they are touched,
-/// so the caller first drops what it caches and can make again.
+/// Allocations still in use remain committed and return as they are touched.
 pub(crate) fn release_process_memory() {
     use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
     decommit_unused_heaps();

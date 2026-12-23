@@ -1,0 +1,99 @@
+{
+  "title": "VRAM",
+  "search": "프로세스 이름, PID, 설명 또는 경로 검색",
+  "none": "디스플레이 어댑터를 찾을 수 없습니다",
+  "driver": "드라이버",
+  "adapter": "어댑터",
+  "updated": "업데이트됨",
+  "total": "VRAM 용량",
+  "system": {
+    "title": "VRAM — 시스템 사용량(전용)",
+    "unifiedTitle": "VRAM — 시스템 사용량(통합 / 공유 메모리)"
+  },
+  "used": "전용 사용량",
+  "shared": "공유 사용량",
+  "available": "사용 가능",
+  "diagnosis": {
+    "title": "진단"
+  },
+  "health": {
+    "good": "VRAM 상태가 양호합니다. 별도의 조치가 필요하지 않습니다.",
+    "high": "VRAM 사용량이 높지만 정상 작동 범위에 있습니다. 사용하지 않는 오버레이나 브라우저 탭을 닫으면 메모리를 확보할 수 있습니다.",
+    "saturated": "VRAM이 거의 소진되어 게임이나 작업 앱에서 끊김이 발생할 수 있습니다. 사용량이 가장 큰 프로세스 종료를 권장합니다."
+  },
+  "processes": {
+    "title": "VRAM 프로세스",
+    "hint": "사용량 기준 정렬 · 우클릭으로 작업 메뉴 열기"
+  },
+  "col": {
+    "process": "프로세스",
+    "pid": "PID",
+    "dedicated": "전용",
+    "shared": "공유",
+    "total": "합계",
+    "gpu": "GPU",
+    "trend": "추세",
+    "peak": "최고"
+  },
+  "empty": "VRAM 또는 GPU를 사용하는 일치하는 프로세스가 없습니다",
+  "legend": {
+    "leakers": "알려진 고VRAM 앱(오버레이 / 브라우저 / 녹화)",
+    "filter": "1 MB 이상의 VRAM 또는 5% 이상의 GPU를 사용하는 프로세스 표시"
+  },
+  "kill": {
+    "tip": "프로세스 끝내기…"
+  },
+  "tip": {
+    "dwm": "데스크톱 창 관리자는 창 합성을 담당하므로 VRAM을 사용하는 것이 정상입니다.",
+    "csrss": "클라이언트/서버 런타임 하위 시스템은 그래픽 하위 시스템 작업 일부를 수행합니다.",
+    "browser": "하드웨어 가속 켜짐 시 VRAM을 사용합니다. 가속을 끄거나 불필요한 탭을 닫으면 메모리가 확보됩니다.",
+    "chat": "음성 및 화면 공유 기능은 VRAM을 사용하며 오버레이를 표시할 수 있습니다.",
+    "recorder": "미리 보기 및 녹화 중에는 지속적으로 VRAM을 사용합니다."
+  },
+  "viewHistory": "기록 보기",
+  "breakdown": {
+    "process": "프로세스",
+    "shared": "공유",
+    "unattributed": "프로세스 미귀속",
+    "free": "여유"
+  },
+  "trend": {
+    "title": "VRAM 추세",
+    "window": "시간 범위",
+    "1m": "1분",
+    "5m": "5분",
+    "15m": "15분",
+    "collecting": "샘플 수집 중…",
+    "peak": "최고 {percent}%({time}) · {name} {value}",
+    "toggleOn": "프로세스 추세 숨기기",
+    "toggleOff": "프로세스 추세 표시",
+    "legend": {
+      "used": "사용",
+      "process": "프로세스",
+      "threshold": "경고 임계값"
+    }
+  },
+  "release": {
+    "button": "안전하게 해제",
+    "tip": "VRAM 사용량이 높은 비중요 프로세스의 작업 집합을 트림하고 전후 VRAM을 비교합니다.",
+    "none": "안전하게 해제할 프로세스가 없습니다.",
+    "running": "해제 중 {done}/{total}…",
+    "done": "프로세스 {count}개를 트림했습니다. 작업 집합 {ws} 회수, VRAM {freed} 해제."
+  },
+  "alert": {
+    "label": "압력 알림",
+    "off": "끄기",
+    "banner": "VRAM 사용량이 {percent}%로 {threshold}% 알림 임계값에 도달했습니다. 상위: {top}",
+    "notifyTitle": "VRAM 압력",
+    "notifyBody": "{percent}% 사용({used} / {total}). 상위: {top}"
+  },
+  "featured": {
+    "title": "관심 프로세스 VRAM",
+    "hint": "아래 프로세스를 마우스 오른쪽 단추로 클릭하고 관심 프로세스에 추가를 선택하세요.",
+    "notRunning": "실행 중 아님",
+    "name": "프로세스",
+    "current": "현재",
+    "peak": "최고",
+    "total": "합계"
+  }
+}

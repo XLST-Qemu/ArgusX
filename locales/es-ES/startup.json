@@ -9,7 +9,10 @@
     "userTask": "Tarea programada (usuario actual)",
     "commonTask": "Tarea programada (todos los usuarios)",
     "systemTask": "Tarea programada (SYSTEM)",
-    "otherTask": "Tarea programada (otro usuario)"
+    "otherTask": "Tarea programada (otro usuario)",
+    "hkcuRun32": "Registro (usuario actual, 32 bits)",
+    "service": "Servicio",
+    "task": "Tarea programada"
   },
   "menu": {
     "copyCommand": "Copiar comando"
@@ -22,11 +25,9 @@
     "task": "Se quitará la tarea programada «{entry}» del Programador de tareas. Esta acción no se puede deshacer; el programa se conserva.",
     "done": "Se eliminó la aplicación de inicio {name}.",
     "error": {
-      "accessDenied": "Acceso denegado: no se pudo eliminar la aplicación de inicio {name}. Los elementos para todos los usuarios requieren ejecutar Argus como administrador; los demás pueden estar protegidos por permisos de archivo o del registro.",
-      "taskAccessDenied": "Acceso denegado: no se pudo eliminar la tarea programada {name}. Ejecute Argus como administrador e inténtelo de nuevo.",
-      "taskAccessDeniedElevated": "Acceso denegado: no se pudo eliminar la tarea programada {name}, ni siquiera con Argus ejecutándose como administrador.",
+      "accessDenied": "Acceso denegado: no se pudo eliminar la aplicación de inicio {name}. Los elementos para todos los usuarios requieren ejecutar ArgusX como administrador; los demás pueden estar protegidos por permisos de archivo o del registro.",
       "notFound": "No se encontró el elemento de inicio {name}.",
-      "refused": "No se puede eliminar la aplicación de inicio {name}. Las tareas de inicio de los paquetes de aplicación solo se pueden desactivar.",
+      "refused": "No se puede eliminar el elemento de inicio {name}. Las tareas de paquetes de aplicación y los servicios solo se pueden deshabilitar.",
       "generic": "No se pudo eliminar la aplicación de inicio {name}: {error}"
     },
     "disableOnly": "Solo se puede desactivar"
@@ -34,11 +35,11 @@
   "copied": {
     "command": "comando"
   },
-  "search": "Buscar nombre, editor o comando",
+  "search": "Buscar nombre, editor, comando o ruta",
   "column": {
     "publisher": "Editor",
     "location": "Ubicación",
-    "trigger": "Desencadenador"
+    "triggers": "Desencadenadores"
   },
   "missing": {
     "label": "Falta el archivo",
@@ -48,30 +49,39 @@
     "enable": "Habilitar {name}",
     "disable": "Desactivar {name}",
     "error": {
-      "accessDenied": "Acceso denegado: no se pudo cambiar el elemento de inicio {name}. Los elementos y tareas programadas de todos los usuarios, otras cuentas o SYSTEM requieren ejecutar Argus como administrador.",
-      "taskAccessDenied": "Acceso denegado: no se pudo cambiar la tarea programada {name}. Ejecute Argus como administrador e inténtelo de nuevo.",
-      "taskAccessDeniedElevated": "Acceso denegado: no se pudo cambiar la tarea programada {name}, ni siquiera con Argus ejecutándose como administrador.",
+      "accessDenied": "Acceso denegado: no se pudo cambiar el elemento de inicio {name}. Los elementos y tareas programadas de todos los usuarios, otras cuentas o SYSTEM requieren ejecutar ArgusX como administrador.",
       "notFound": "No se encontró el elemento de inicio {name}.",
       "refused": "No se puede cambiar el elemento de inicio {name}."
     }
   },
   "blocked": {
+    "managed": "Esta aplicación no permite cambios manuales en esta tarea de inicio.",
     "unavailable": "No se pudo leer el estado de esta tarea de inicio. No se realizaron cambios."
   },
   "stateUnavailable": "No disponible",
   "loading": "Leyendo aplicaciones de inicio…",
   "noMatch": "No hay aplicaciones coincidentes",
   "summary": "Habilitados: {enabled} de {total}",
-  "note": "Los elementos deshabilitados pueden volver a habilitarse. Cambiar los elementos de inicio de todos los usuarios requiere permisos de administrador.",
+  "note": "Los servicios y las tareas programadas muestran de forma predeterminada elementos de terceros; elija «Todos» para incluir los integrados de Windows. Los elementos deshabilitados pueden volver a habilitarse (restaurando el tipo de inicio anterior del servicio). Cambiar elementos de todos los usuarios requiere permisos de administrador o el servicio privilegiado.",
   "locationFilter": {
     "all": "Todos",
     "registry": "Registro",
     "folder": "Carpeta de inicio",
     "package": "Paquete de aplicación",
+    "service": "Servicio",
     "task": "Tarea programada"
   },
+  "filter": {
+    "thirdParty": "De terceros",
+    "all": "Todos"
+  },
+  "section": {
+    "login": "Elementos de inicio de sesión",
+    "service": "Servicios",
+    "task": "Tareas programadas"
+  },
   "trigger": {
-    "boot": "Arranque",
+    "boot": "Inicio",
     "logon": "Inicio de sesión",
     "time": "Programado",
     "daily": "Diario",

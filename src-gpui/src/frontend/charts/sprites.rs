@@ -288,22 +288,6 @@ thread_local! {
         const { RefCell::new(std::collections::VecDeque::new()) };
 }
 
-pub(super) fn retained_sparks() -> argus_core::diagnostics::memory::Estimate {
-    let mut size = argus_core::diagnostics::memory::Estimate::default();
-    for cache in [&SPARKS, &DOTS] {
-        cache.with_borrow(|images| {
-            size.count += images.len();
-            size.bytes += images.capacity() * size_of::<(u64, Arc<RenderImage>)>()
-                + images
-                    .iter()
-                    .filter_map(|(_, i)| i.as_bytes(0))
-                    .map(<[u8]>::len)
-                    .sum::<usize>();
-        });
-    }
-    size
-}
-
 pub(super) fn release_sparks(window: &mut Window) {
     for (_, image) in SPARKS.with_borrow_mut(std::mem::take) {
         let _ = window.drop_image(image);
@@ -354,20 +338,12 @@ pub(in crate::frontend) fn sparkline_image(
     let (width, height) = size;
     let mut pixmap = tiny_skia::Pixmap::new(width, height)?;
     let (w, h) = (width as f32, height as f32);
-    let safe_top = if top.is_finite() && top > 0. { top } else { 1. };
     let last = (trend.len().max(2) - 1) as f32;
-    let at = |i: usize, v: f64| {
-        let ratio = if v.is_finite() {
-            (v / safe_top).clamp(0., 1.)
-        } else {
-            0.
-        };
-        (w * i as f32 / last, h - h * ratio as f32)
-    };
+    let at = |i: usize, v: f64| (w * i as f32 / last, h - h * (v / top).clamp(0., 1.) as f32);
     let mut area = tiny_skia::PathBuilder::new();
     let mut line = tiny_skia::PathBuilder::new();
     for (i, value) in trend.iter().enumerate() {
-        let (x, y) = at(i, value.filter(|v| v.is_finite()).unwrap_or(0.));
+        let (x, y) = at(i, value.unwrap_or(0.));
         if i == 0 {
             area.move_to(x, h);
             line.move_to(x, y);

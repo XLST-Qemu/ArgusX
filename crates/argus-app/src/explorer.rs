@@ -105,7 +105,7 @@ mod native {
     use super::{ErrorKind, Identity, RestartError, Stage};
     use argus_core::{NtBirthTicks, ProcessBirthMs};
     use windows::Win32::Foundation::{
-        HANDLE, HWND, LPARAM, WAIT_EVENT, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
+        HANDLE, HWND, LPARAM, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
     };
     use windows::Win32::Security::{
         EqualSid, TOKEN_DUPLICATE, TOKEN_ELEVATION, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TOKEN_USER,
@@ -127,7 +127,6 @@ mod native {
 
     const HELPER: &str = "--argus-restart-explorer";
     const EXIT_EXPLORER: u32 = 0x5B4;
-    const FORCE_SHUTDOWN_TIMEOUT_MS: u32 = 30_000;
     static RESTARTING: AtomicBool = AtomicBool::new(false);
 
     impl RestartError {
@@ -257,7 +256,9 @@ mod native {
     /// All UI termination routes share this check before reaching a privileged backend.
     pub fn check_termination(pid: u32) -> Result<(), argus_core::actions::ActionError> {
         if pid != 0 && pid == shell_pid() {
-            return Err(argus_core::actions::ActionError::DesktopShell);
+            return Err(argus_core::actions::ActionError::Os(argus_core::tr!(
+                "host.desktopShellTerminate"
+            )));
         }
         Ok(())
     }
@@ -352,36 +353,13 @@ mod native {
         Ok(())
     }
 
-    enum Taskbar {
-        Owned(HWND),
-        Foreign,
-        Missing,
-    }
-
-    fn find_taskbar(pid: u32, require_visible: bool) -> Taskbar {
+    fn taskbar(pid: u32) -> Option<HWND> {
         let Ok(taskbar) = (unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }) else {
-            return Taskbar::Missing;
+            return None;
         };
-        if taskbar.0.is_null() {
-            return Taskbar::Missing;
-        }
         let mut owner = 0;
         unsafe { GetWindowThreadProcessId(taskbar, Some(&mut owner)) };
-        if owner != 0 && owner != pid {
-            return Taskbar::Foreign;
-        }
-        if owner == pid && (!require_visible || unsafe { IsWindowVisible(taskbar) }.as_bool()) {
-            Taskbar::Owned(taskbar)
-        } else {
-            Taskbar::Missing
-        }
-    }
-
-    fn taskbar(pid: u32) -> Option<HWND> {
-        match find_taskbar(pid, true) {
-            Taskbar::Owned(hwnd) => Some(hwnd),
-            Taskbar::Foreign | Taskbar::Missing => None,
-        }
+        (owner == pid && unsafe { IsWindowVisible(taskbar) }.as_bool()).then_some(taskbar)
     }
 
     pub(super) fn responsive(window: HWND) -> bool {
@@ -434,23 +412,12 @@ mod native {
     /// An exit request may destroy the shell windows, then hang in DLL teardown or
     /// error reporting. Once exit was requested, returning early cannot cancel it:
     /// finish shutdown using the exact handle acquired before touching the shell.
-    pub(super) fn finish_shutdown(process: HANDLE, graceful_ms: u32) -> Result<bool, RestartError> {
-        finish_shutdown_with(
-            unsafe { GetProcessId(process) },
-            graceful_ms,
-            |ms| unsafe { WaitForSingleObject(process, ms) },
-            || unsafe { TerminateProcess(process, 1460) },
-        )
-    }
-
-    pub(super) fn finish_shutdown_with(
-        pid: u32,
+    pub(super) fn finish_shutdown(
+        process: HANDLE,
         graceful_ms: u32,
-        mut wait: impl FnMut(u32) -> WAIT_EVENT,
-        terminate: impl FnOnce() -> windows::core::Result<()>,
+        forced_ms: u32,
     ) -> Result<bool, RestartError> {
-        let started = Instant::now();
-        match wait(graceful_ms) {
+        match unsafe { WaitForSingleObject(process, graceful_ms) } {
             WAIT_OBJECT_0 => return Ok(false),
             WAIT_FAILED => {
                 return Err(RestartError::win(
@@ -462,100 +429,54 @@ mod native {
             WAIT_TIMEOUT => {}
             _ => return Err(RestartError::new(ErrorKind::Shutdown, 1460).at(Stage::Shutdown)),
         }
-        let forcing = Instant::now();
-        let terminated = terminate();
-        // Access denied can mean teardown is already in progress. Keep the
-        // suspended replacement until the original process signals or we time out.
-        log::info!(
-            "Explorer restart: stage=ForceShutdown; old_pid={pid}; graceful_ms={}; terminate_hresult=0x{:08X}; timeout_ms={FORCE_SHUTDOWN_TIMEOUT_MS}",
-            forcing.duration_since(started).as_millis(),
-            terminated.as_ref().err().map_or(0, |e| e.code().0 as u32)
+        log::warn!(
+            "Explorer restart: exit timed out; completing original shutdown; old_pid={}",
+            unsafe { GetProcessId(process) }
         );
-        let result = match (wait(FORCE_SHUTDOWN_TIMEOUT_MS), terminated) {
-            (WAIT_OBJECT_0, _) => Ok(true),
-            (_, Err(error)) => {
-                Err(RestartError::win(ErrorKind::Shutdown, error).at(Stage::ForceShutdown))
-            }
-            (WAIT_FAILED, _) => Err(RestartError::win(
+        let terminated = unsafe { TerminateProcess(process, 1460) };
+        // Natural exit can win the race with TerminateProcess, including an
+        // already-started teardown. Always wait for completion before proceeding.
+        match unsafe { WaitForSingleObject(process, forced_ms) } {
+            WAIT_OBJECT_0 => Ok(true),
+            _ if terminated.is_err() => Err(RestartError::win(
+                ErrorKind::Shutdown,
+                terminated.unwrap_err(),
+            )
+            .at(Stage::ForceShutdown)),
+            WAIT_FAILED => Err(RestartError::win(
                 ErrorKind::Shutdown,
                 windows::core::Error::from_thread(),
             )
             .at(Stage::ForceShutdown)),
             _ => Err(RestartError::new(ErrorKind::Shutdown, 1460).at(Stage::ForceShutdown)),
-        };
-        log::info!(
-            "Explorer restart: stage=ForceShutdown; old_pid={pid}; exited={}; elapsed_ms={}",
-            result.is_ok(),
-            forcing.elapsed().as_millis()
-        );
-        result
+        }
     }
 
     fn restart_shell(shell: Shell) -> Result<(), RestartError> {
         let old = shell.identity;
-        // Reject third-party taskbar replacements before touching the shell,
-        // while still allowing recovery when Explorer's own taskbar is hidden,
-        // hung, or already destroyed.
-        let tray = match find_taskbar(old.pid, false) {
-            Taskbar::Foreign => return Err(RestartError::new(ErrorKind::Unsupported, 50)),
-            Taskbar::Owned(hwnd) => Some(hwnd),
-            Taskbar::Missing => None,
-        };
-        let graceful =
-            tray.is_some_and(|tray| responsive(unsafe { GetShellWindow() }) && responsive(tray));
-        // Prepare the replacement shell using kernel handles before ending the
-        // old shell; this works even when Explorer's message loop is already hung.
+        let tray = taskbar(old.pid).ok_or_else(|| RestartError::new(ErrorKind::Unsupported, 50))?;
+        if !responsive(unsafe { GetShellWindow() }) || !responsive(tray) {
+            return Err(RestartError::new(ErrorKind::Shutdown, 1460).at(Stage::Shutdown));
+        }
         let prepared = process::Prepared::new(&shell)?;
-        if current() != Some(old) {
+        if current() != Some(old) || taskbar(old.pid) != Some(tray) {
             return Err(RestartError::new(ErrorKind::Stale, 1168));
         }
-        // Re-check taskbar ownership after preparing the replacement so a
-        // third-party shell that appeared in between is rejected before ending
-        // the existing Explorer.
-        let live_tray = find_taskbar(old.pid, false);
-        if matches!(live_tray, Taskbar::Foreign) {
-            return Err(RestartError::new(ErrorKind::Unsupported, 50));
-        }
         log::info!(
-            "Explorer restart: replacement prepared; old_pid={}; graceful={graceful}",
+            "Explorer restart: replacement prepared; old_pid={}",
             old.pid
         );
-        let graceful_sent = if let (true, Some(tray)) = (graceful, tray) {
-            let still_owned = matches!(live_tray, Taskbar::Owned(cur) if cur == tray);
-            if !still_owned {
-                log::warn!(
-                    "Explorer restart: taskbar changed before exit; forcing shutdown; old_pid={}",
-                    old.pid
-                );
-                false
-            } else if let Err(e) =
-                // Explorer's own Exit Explorer request (also used by ExplorerPatcher's
-                // ExitExplorer) avoids Restart Manager's session-ending notifications.
-                unsafe {
-                    PostMessageW(Some(tray), EXIT_EXPLORER, WPARAM(0), LPARAM(0))
-                }
-            {
-                log::warn!(
-                    "Explorer restart: exit post failed (0x{:08X}); forcing shutdown; old_pid={}",
-                    e.code().0 as u32,
-                    old.pid
-                );
-                false
-            } else {
-                true
-            }
-        } else {
-            log::warn!(
-                "Explorer restart: shell unresponsive or taskbar missing; forcing shutdown; old_pid={}",
-                old.pid
-            );
-            false
-        };
-        let forced = finish_shutdown(shell.process.0, if graceful_sent { 5000 } else { 0 })?;
+        // Explorer's own Exit Explorer request (also used by ExplorerPatcher's
+        // ExitExplorer) avoids Restart Manager's session-ending notifications.
+        unsafe { PostMessageW(Some(tray), EXIT_EXPLORER, WPARAM(0), LPARAM(0)) }
+            .map_err(|e| RestartError::win(ErrorKind::Shutdown, e).at(Stage::Shutdown))?;
+        // A vanished window alone is not proof that teardown finished. Complete
+        // the requested shutdown before resuming a replacement shell.
+        let forced = finish_shutdown(shell.process.0, 5000, 5000)?;
         drop(shell);
-        // Any non-graceful or forced exit may trigger Windows' own AutoRestartShell
-        // recovery. Give that shell a chance to settle; do not launch a second Explorer.
-        if (forced || !graceful_sent) && wait_ready(old, Duration::from_secs(2)) {
+        // A forced exit may trigger Windows' own shell recovery. Give that shell a
+        // chance to settle; do not launch a second Explorer over an existing shell.
+        if forced && wait_ready(old, Duration::from_secs(2)) {
             log::info!(
                 "Explorer restart: system recovered desktop; new_pid={}",
                 shell_pid()
@@ -633,13 +554,10 @@ mod tests {
     use crate::tasks::Handle;
     use std::os::windows::{io::AsRawHandle, process::CommandExt};
     use std::time::Duration;
-    use windows::Win32::Foundation::{
-        E_ACCESSDENIED, HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
-    };
+    use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WPARAM};
     use windows::Win32::Security::{TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TokenIntegrityLevel};
     use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, TerminateProcess,
-        WaitForSingleObject,
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     };
     use windows::core::{PCWSTR, w};
 
@@ -787,7 +705,7 @@ mod tests {
     fn a_stalled_shutdown_finishes_only_the_original_process_before_recovery() {
         let mut original = Child::new(true);
         let mut unrelated = Child::new(true);
-        assert!(finish_shutdown(original.handle(), 30).unwrap());
+        assert!(finish_shutdown(original.handle(), 30, 5000).unwrap());
         assert!(original.0.try_wait().unwrap().is_some());
         assert!(unrelated.0.try_wait().unwrap().is_none());
     }
@@ -796,56 +714,7 @@ mod tests {
     fn a_completed_shutdown_needs_no_forced_termination() {
         let mut original = Child::new(false);
         assert!(original.0.wait().unwrap().success());
-        assert!(!finish_shutdown(original.handle(), 0).unwrap());
-    }
-
-    // Advance a fake process clock without sleeping or touching the live shell.
-    fn simulate_shutdown(
-        exit_at_ms: Option<u32>,
-        denied: bool,
-    ) -> (Result<bool, RestartError>, u32) {
-        let mut elapsed = 0;
-        let result = finish_shutdown_with(
-            42,
-            5000,
-            |ms| {
-                elapsed += ms;
-                if let Some(exit) = exit_at_ms.filter(|&exit| exit <= elapsed) {
-                    elapsed = exit;
-                    WAIT_OBJECT_0
-                } else {
-                    WAIT_TIMEOUT
-                }
-            },
-            || {
-                if denied {
-                    Err(E_ACCESSDENIED.into())
-                } else {
-                    Ok(())
-                }
-            },
-        );
-        (result, elapsed)
-    }
-
-    #[test]
-    fn delayed_shutdown_recovers_as_soon_as_the_old_process_exits() {
-        for denied in [true, false] {
-            let (result, elapsed) = simulate_shutdown(Some(17_000), denied);
-            assert!(result.unwrap());
-            assert_eq!(elapsed, 17_000);
-        }
-    }
-
-    #[test]
-    fn unfinished_shutdown_stops_at_the_bound_and_preserves_the_termination_error() {
-        for (denied, code) in [(true, 5), (false, 1460)] {
-            let (result, elapsed) = simulate_shutdown(None, denied);
-            assert_eq!(elapsed, 5000 + 30_000);
-            let error = result.unwrap_err();
-            assert!(matches!(error.stage, Stage::ForceShutdown));
-            assert_eq!(error.code, code);
-        }
+        assert!(!finish_shutdown(original.handle(), 0, 0).unwrap());
     }
 
     #[test]
@@ -861,13 +730,7 @@ mod tests {
             }
             .unwrap(),
         );
-        let error = finish_shutdown_with(
-            original.0.id(),
-            10,
-            |ms| unsafe { WaitForSingleObject(read_only.0, ms.min(10)) },
-            || unsafe { TerminateProcess(read_only.0, 1460) },
-        )
-        .unwrap_err();
+        let error = finish_shutdown(read_only.0, 10, 10).unwrap_err();
         assert!(matches!(error.stage, Stage::ForceShutdown));
         assert_eq!(error.code, 5);
         assert!(original.0.try_wait().unwrap().is_none());
@@ -879,7 +742,7 @@ mod tests {
         if shell != 0 {
             assert!(matches!(
                 check_termination(shell),
-                Err(argus_core::actions::ActionError::DesktopShell)
+                Err(argus_core::actions::ActionError::Os(_))
             ));
         }
         assert!(check_termination(u32::MAX).is_ok());

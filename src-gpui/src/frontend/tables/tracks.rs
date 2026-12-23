@@ -4,7 +4,7 @@ use super::*;
 
 /// The interface's preference that keeps the widths `page`'s columns were
 /// dragged to, by column.
-pub(in crate::frontend) fn list_widths_preference(page: Page) -> String {
+pub(in crate::frontend) fn list_widths_preference(page: &str) -> String {
     format!("tableWidths.{page}")
 }
 pub(super) enum ListEntries<'a> {
@@ -22,8 +22,6 @@ pub(super) struct TableLayout<'a> {
     pub(super) measured: Option<Arc<Vec<WidthRow>>>,
     /// Active leak annotations for rows not yet covered by `WidthRows`.
     pub(super) leaks: &'a Arc<crate::frontend::leaks::LeakAnnotations>,
-    /// The marks after process names that the settings show.
-    pub(super) marks: name_marks::Shown,
     /// A service or startup list as loaded, which its column widths
     /// measure, and the widths its columns were dragged to (`fills`).
     pub(super) entries: Option<ListEntries<'a>>,
@@ -72,7 +70,7 @@ impl NativeTable {
     /// Chinese and English; a longer header or state label in the current
     /// language widens its column instead of being cut off. Measured once per
     /// language and text size.
-    fn fit_fixed(&mut self, page: Page, fields: &mut [Field], cx: &App) {
+    fn fit_fixed(&mut self, page: &str, fields: &mut [Field], cx: &App) {
         let system = gpui_kit::gpui::WindowTextSystem::new(cx.text_system().clone());
         let width = |text: &str, size: f32| {
             let run = theme::text_run(text, theme::LABEL_WEIGHT, cx);
@@ -87,46 +85,53 @@ impl NativeTable {
             let Track::Fixed(designed) = field.track else {
                 continue;
             };
-            let fitted = *self.fitted.entry((page, field.key)).or_insert_with(|| {
-                // The header leaves room for the sort arrow and a
-                // filter's button, as `AutoWidths` does.
-                let header = width(&field.label, 12.) + widths::header_extra(page, field.key);
-                let (prefix, keys, beside) = cell_labels(field.kind);
-                let labels = keys.iter().map(|key| format!("{prefix}.{key}"));
-                // A startup entry's switch and its gap before the label.
-                let (labels, beside): (Vec<String>, f32) = if field.kind == CellKind::Enabled {
-                    (
-                        [
-                            "common.enabled",
-                            "common.disabled",
-                            "startup.stateUnavailable",
-                        ]
-                        .map(str::to_owned)
-                        .into(),
-                        28. + 8.,
-                    )
-                } else {
-                    (labels.collect(), beside)
-                };
-                // A start type can also show as pending a restart, which is longer.
-                let pending = (field.kind == CellKind::StartType)
-                    .then(|| keys.iter().map(|key| pending_start_type(key)))
-                    .into_iter()
-                    .flatten();
-                labels
-                    .iter()
-                    .map(|key| label(key))
-                    .chain(pending)
-                    .map(|text| width(&text, 13.) + beside + CELL_PADDING * 2.)
-                    .fold(header, f32::max)
-                    .ceil()
-            });
+            let fitted = *self
+                .fitted
+                .entry((page.to_owned(), field.key))
+                .or_insert_with(|| {
+                    // The header leaves room for the sort arrow and a
+                    // filter's button, as `AutoWidths` does.
+                    let header = width(&field.label, 12.) + widths::header_extra(page, field.key);
+                    let (prefix, keys, beside) = cell_labels(field.kind);
+                    let labels = keys.iter().map(|key| format!("{prefix}.{key}"));
+                    // A startup entry's switch and its gap before the label.
+                    let (labels, beside): (Vec<String>, f32) = if field.kind == CellKind::Enabled {
+                        (
+                            [
+                                "common.enabled",
+                                "common.disabled",
+                                "startup.stateUnavailable",
+                                "services.startType.auto",
+                                "services.startType.autoDelayed",
+                                "services.startType.manual",
+                                "services.startType.disabled",
+                            ]
+                            .map(str::to_owned)
+                            .into(),
+                            28. + 8.,
+                        )
+                    } else {
+                        (labels.collect(), beside)
+                    };
+                    // A start type can also show as pending a restart, which is longer.
+                    let pending = (field.kind == CellKind::StartType)
+                        .then(|| keys.iter().map(|key| pending_start_type(key)))
+                        .into_iter()
+                        .flatten();
+                    labels
+                        .iter()
+                        .map(|key| label(key))
+                        .chain(pending)
+                        .map(|text| width(&text, 13.) + beside + CELL_PADDING * 2.)
+                        .fold(header, f32::max)
+                        .ceil()
+                });
             field.track = Track::Fixed(designed.max(fitted));
         }
     }
     pub(super) fn configure(
         &mut self,
-        page: Page,
+        page: &str,
         rows: Arc<Vec<Row>>,
         sources: columns::Sources,
         layout: TableLayout<'_>,
@@ -141,7 +146,6 @@ impl NativeTable {
             scope,
             measured,
             leaks,
-            marks,
             entries,
             list_widths,
         } = layout;
@@ -155,10 +159,9 @@ impl NativeTable {
         let totals_changed = self.totals != totals;
         let locale = argus_core::i18n::locale();
         let byte_unit = ByteUnit::current();
-        self.cell_values
-            .configure(&rows, page, bits, leaks, marks, cx);
+        self.cell_values.configure(&rows, page, bits, leaks, cx);
         if rows_changed || self.page != page {
-            self.group_view.groups = Rc::new(if page == Page::Processes {
+            self.group_view.groups = Rc::new(if matches!(page, "processes" | "startup") {
                 groups::groups(&rows)
             } else {
                 Vec::new()
@@ -170,22 +173,20 @@ impl NativeTable {
         if self.page == page && !self.fields.is_empty() && cx.has_active_drag() {
             return false;
         }
-        let mut fields = if page == Page::Processes {
+        let mut fields = if page == "processes" {
             process_fields(preferences, sources)
         } else {
             fields(page, sources, f32::from(available))
         };
         let font_size = theme::font(12.);
-        let font_epoch = theme::font_epoch();
         let same_layout = self.page == page
             && self.available == available
             && self.font_size == font_size
-            && self.font_epoch == font_epoch
             && self.locale == locale
             && self.byte_unit == byte_unit
             && self.scope.0 == scope.0
             && self.scope.1 == scope.1
-            && (page != Page::Processes || &self.process_columns == preferences)
+            && (page != "processes" || &self.process_columns == preferences)
             && self.list_widths == list_widths
             && self
                 .fields
@@ -197,7 +198,7 @@ impl NativeTable {
             .as_ref()
             .is_some_and(|h| h.wheel_target() != h.offset());
         // Whether the widths follow the rows, which only these tables' do.
-        let contents = if page == Page::Processes {
+        let contents = if page == "processes" {
             preferences.auto_width
         } else {
             fills(page)
@@ -208,13 +209,11 @@ impl NativeTable {
             return false;
         }
         // A column whose contents or settings ask for another width eases
-        // there; a new window size, text size or family, language or byte unit takes
+        // there; a new window size, text size, language or byte unit takes
         // effect at once, as do a list's first rows.
-        let restyled = self.font_size != font_size
-            || self.font_epoch != font_epoch
-            || self.locale != locale
-            || self.byte_unit != byte_unit;
-        let animate = (page == Page::Processes || (fills(page) && had_rows))
+        let restyled =
+            self.font_size != font_size || self.locale != locale || self.byte_unit != byte_unit;
+        let animate = (page == "processes" || (fills(page) && had_rows))
             && self.page == page
             && !self.columns.is_empty()
             && self.available == available
@@ -227,8 +226,7 @@ impl NativeTable {
             .map(|(field, column)| (field.key, f32::from(column.width)))
             .collect();
         // Measured widths last through window sizes, views, pages and column
-        // order: only another text size or family, language or byte unit measures
-        // them anew.
+        // order: only another text size, language or byte unit measures them anew.
         if restyled {
             self.auto_widths.reset();
             self.fitted.clear();
@@ -238,25 +236,42 @@ impl NativeTable {
         self.scope = (scope.0.into(), scope.1.into());
         self.available = available;
         self.font_size = font_size;
-        self.font_epoch = font_epoch;
         self.process_columns = preferences.clone();
         let page_changed = self.page != page;
-        self.page = page;
+        self.page = page.into();
         self.list_widths = list_widths;
-        if page == Page::Processes && preferences.auto_width {
+        if page == "processes" && preferences.auto_width {
             self.measured = match measured {
                 Some(measured) => measured,
-                // Until the static list is ready, measured_widths falls back
-                // to row_width, which excludes live tab titles.
-                None if rows_changed || self.measured.is_empty() => Arc::default(),
+                // Until the list is built, the rows shown stand in for it.
+                None if rows_changed || self.measured.is_empty() => Arc::new(
+                    self.rows
+                        .iter()
+                        .map(|row| widths::WidthRow::of(row, &fields, bits, leaks))
+                        .collect(),
+                ),
                 None => self.measured.clone(),
             };
-            let visible = self.visible_range();
+            let (first, count) = self
+                .list
+                .as_ref()
+                .map(|list| {
+                    let height = f32::from(list.bounds().size.height);
+                    (
+                        (f32::from(-list.offset().y).max(0.) / ROW_HEIGHT) as usize,
+                        if height > 0. {
+                            (height / ROW_HEIGHT).ceil() as usize + 4
+                        } else {
+                            64
+                        },
+                    )
+                })
+                .unwrap_or((0, 64));
             self.auto_widths.apply(
                 &fields,
                 widths::Contents {
                     rows: &self.rows,
-                    range: visible,
+                    range: first..(first + count.min(96)).min(self.rows.len()),
                     measured: &self.measured,
                     totals: &self.totals,
                     values: &mut self.cell_values,
@@ -314,7 +329,7 @@ impl NativeTable {
             for (field, width) in fields.iter_mut().zip(widths) {
                 field.track = Track::Fixed(width);
             }
-        } else if page != Page::Processes {
+        } else if page != "processes" {
             self.fit_fixed(page, &mut fields, cx);
         }
         let changed = !same_layout
@@ -458,7 +473,7 @@ impl NativeTable {
                     .width(width)
                     .min_width(48.)
                     .resizable(resizable)
-                    .movable(page == Page::Processes && field.key != "name")
+                    .movable(page == "processes" && field.key != "name")
                     .paddings(Edges::all(px(0.)))
                     .sort(if field.key == sort.0 {
                         if sort.1 {
@@ -573,7 +588,7 @@ impl NativeTable {
     /// the columns changed, for the table to take them up (`refresh`).
     pub(super) fn follow_list_drag(state: &mut TableState<Self>, scale: f32) -> bool {
         let delegate = state.delegate();
-        if !fills(delegate.page) || delegate.list_shares.len() != delegate.columns.len() {
+        if !fills(&delegate.page) || delegate.list_shares.len() != delegate.columns.len() {
             return false;
         }
         let Some((index, width)) =
@@ -601,36 +616,15 @@ impl NativeTable {
         }
         true
     }
-    fn visible_range(&self) -> std::ops::Range<usize> {
-        let (first, count) = self
-            .list
-            .as_ref()
-            .map(|list| {
-                let height = f32::from(list.bounds().size.height);
-                (
-                    (f32::from(-list.offset().y).max(0.) / ROW_HEIGHT) as usize,
-                    if height > 0. {
-                        (height / ROW_HEIGHT).ceil() as usize + 4
-                    } else {
-                        64
-                    },
-                )
-            })
-            .unwrap_or((0, 64));
-        let end = first.saturating_add(count.min(96)).min(self.rows.len());
-        first.min(end)..end
-    }
-
     /// What process column `key` takes to show every row in full: its width
     /// when fitted to its contents.
     pub(in crate::frontend) fn fit_width(&mut self, key: &str, cx: &App) -> Option<f32> {
         let field = self.fields.iter().find(|field| field.key == key)?.clone();
-        let visible = self.visible_range();
         Some(self.auto_widths.fit(
             &field,
             widths::Contents {
                 rows: &self.rows,
-                range: visible,
+                range: 0..0,
                 measured: &self.measured,
                 totals: &self.totals,
                 values: &mut self.cell_values,
@@ -644,17 +638,17 @@ impl NativeTable {
 /// with `numeric: true`.
 impl Desktop {
     /// A service or startup list as loaded, which its column widths measure.
-    pub(super) fn list_entries(&self, page: Page) -> Option<ListEntries<'_>> {
+    pub(super) fn list_entries(&self, page: &str) -> Option<ListEntries<'_>> {
         if !fills(page) {
             return None;
         }
         match page {
-            Page::Services => self
+            "services" => self
                 .net_lists
                 .services
                 .as_deref()
                 .map(|s| ListEntries::Services(s)),
-            Page::Startup => self
+            "startup" => self
                 .net_lists
                 .startup
                 .as_deref()
@@ -663,7 +657,7 @@ impl Desktop {
         }
     }
     /// The widths `page`'s columns were dragged to (`list_widths_preference`).
-    pub(in crate::frontend) fn list_widths(&self, page: Page) -> BTreeMap<String, f32> {
+    pub(in crate::frontend) fn list_widths(&self, page: &str) -> BTreeMap<String, f32> {
         if !fills(page) {
             return BTreeMap::new();
         }
@@ -676,7 +670,7 @@ impl Desktop {
     /// List column `key` follows its contents again, as before it was dragged.
     pub(in crate::frontend) fn restore_list_column(
         &mut self,
-        page: Page,
+        page: &str,
         key: &str,
         cx: &mut Context<Self>,
     ) {
@@ -689,12 +683,12 @@ impl Desktop {
     pub(in crate::frontend) fn process_columns_diagnostics(&self, cx: &App) -> Value {
         // The page's table where it sizes its columns by their contents,
         // else the process list's.
-        let page = if fills(self.nav.page) {
-            self.nav.page
+        let page = if fills(&self.nav.page) {
+            self.nav.page.as_str()
         } else {
-            Page::Processes
+            "processes"
         };
-        let table = self.table_chrome.tables.get(&page).map(|pair| &pair.0);
+        let table = self.table_chrome.tables.get(page).map(|pair| &pair.0);
         let visible=table.map(|table| {
             let state=table.read(cx);
             state.delegate().fields.iter().enumerate().map(|(index,field)|json!({
@@ -735,23 +729,11 @@ impl Desktop {
         // The groups, the headings held at the top and the name beside the scrollbar.
         let groups = table.map(|table| {
             let delegate = table.read(cx).delegate();
-            delegate.group_diagnostics(cx)
-        });
-        // The figures the header draws above the labels of the columns it shows.
-        let totals = table.map(|table| {
-            let delegate = table.read(cx).delegate();
-            delegate
-                .fields
-                .iter()
-                .filter_map(|field| {
-                    let total = delegate.totals.get(field.key)?;
-                    Some((field.key.to_string(), json!(total)))
-                })
-                .collect::<serde_json::Map<_, _>>()
+            delegate.group_view.diagnostics(&delegate.rows)
         });
         json!({"page":page,"listWidths":self.list_widths(page),
-            "preferences":columns::Preferences::load(&self.prefs),"totals":totals,"visible":visible,"anchors":anchors,
-            "scroll":scroll,"sort":{"key":self.sort_report().0,"desc":self.sort_report().1},"groups":groups,
+            "preferences":columns::Preferences::load(&self.prefs),"visible":visible,"anchors":anchors,
+            "scroll":scroll,"sort":{"key":self.process.sort,"desc":self.process.descending},"groups":groups,
             "popup":self.overlay.popup.is_some(),"modal":self.overlay.modal.as_ref().filter(|modal|modal.kind == dialogs::ModalKind::Columns).map(|modal|&modal.args)})
     }
 
@@ -763,10 +745,10 @@ impl Desktop {
         let table = self
             .table_chrome
             .tables
-            .get(&Page::Processes)
+            .get("processes")
             .map(|pair| &pair.0)
             .or_else(|| {
-                (self.nav.page == Page::Processes)
+                (self.nav.page == "processes")
                     .then_some(self.table_chrome.table.as_ref())
                     .flatten()
             });

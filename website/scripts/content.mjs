@@ -27,35 +27,31 @@ const git = (args) =>
 const fileAt = (ref, file) => git(["show", ref + ":" + file]);
 const markdown = new MarkdownIt({ html: false });
 export const bases = { stable: "/docs/", dev: "/docs/dev/" };
-export const basesEn = { stable: "/en/docs/", dev: "/en/docs/dev/" };
-// Folders in parentheses add nothing to the URL: the stable edition lives at /docs/ (or /en/docs/).
+// Folders in parentheses add nothing to the URL: the stable edition lives at /docs/.
 export const folders = { stable: "(stable)", dev: "dev" };
-const notes = {
-  zh: { stable: "随正式版发布", dev: "main 分支 · 含未发布改动" },
-  en: { stable: "Published with the release", dev: "main branch · unreleased changes" },
-};
+const notes = { stable: "随正式版发布", dev: "main 分支 · 含未发布改动" };
 const icons = { stable: "BookMarked", dev: "GitBranch" };
 
 // Read a repository file from the working tree (development) or from the documented commit.
 const source = (docs, file) =>
   docs.worktree ? readFile(join(root, file)) : fileAt(docs.ref, file);
 
-export function routeFor(file, base, docsDir = "docs") {
+export function routeFor(file, base) {
   return (
     base +
     file
-      .slice((docsDir + "/").length)
+      .slice("docs/".length)
       .replace(/(^|\/)README\.md$/, "$1")
       .replace(/\.md$/, "/")
   );
 }
 // docs/guide/README.md is the folder's index page; other names keep their stem.
-const pageName = (file, docsDir = "docs") =>
-  file.slice((docsDir + "/").length).replace(/(^|\/)README\.md$/, "$1index.md").replace(/\.md$/, "");
+const pageName = (file) =>
+  file.slice("docs/".length).replace(/(^|\/)README\.md$/, "$1index.md").replace(/\.md$/, "");
 // A page that opens a folder of its pages (folderPages) is that folder's index:
 // its address does not change.
-export const contentFile = (file, id, opensFolder = false, docsDir = "docs") =>
-  docsDir + "/" + folders[id] + "/" + pageName(file, docsDir) + (opensFolder ? "/index" : "") + ".md";
+export const contentFile = (file, id, opensFolder = false) =>
+  "docs/" + folders[id] + "/" + pageName(file) + (opensFolder ? "/index" : "") + ".md";
 
 // Sidebar icons (lucide names, resolved in src/lib/source.ts); a new document simply has none.
 const pageIcons = {
@@ -74,7 +70,6 @@ const pageIcons = {
   "docs/guide/settings.md": "Settings",
   "docs/guide/metrics.md": "Calculator",
   "docs/guide/hardware-data.md": "Cpu",
-  "docs/guide/troubleshooting.md": "Wrench",
   "docs/development/README.md": "Terminal",
   "docs/development/build.md": "Hammer",
   "docs/development/performance.md": "Gauge",
@@ -99,7 +94,6 @@ const pageIcons = {
   "docs/design/window.md": "PanelTop",
   "docs/design/hotkey.md": "Command",
   "docs/roadmap.md": "Map",
-  "docs/not-planned.md": "CircleSlash",
   "docs/known-issues.md": "TriangleAlert",
 };
 
@@ -113,7 +107,7 @@ export function excerpt(text, limit = 150) {
   return end >= 40 ? cut.slice(0, end + 1).trimEnd() : cut.slice(0, limit - 1) + "…";
 }
 
-export function documentPage(file, text, id, { updated = "", label = "", opensFolder = false, docsDir = "docs", base = bases[id] } = {}) {
+export function documentPage(file, text, id, { updated = "", label = "", opensFolder = false } = {}) {
   const body = text.replace(/\r\n/g, "\n");
   const heading = /^# (.+)$/m.exec(body);
   if (!heading) throw Error("Missing document title in " + file);
@@ -124,7 +118,7 @@ export function documentPage(file, text, id, { updated = "", label = "", opensFo
     // Older indexes open with an ASCII folder tree; the sidebar shows the same structure.
     .replace(/^`{3}[^\n]*\ndocs\/\n[\s\S]*?\n`{3}\s*/, "");
   // The documentation index becomes cards for each chapter group; keep its introduction.
-  if (file === docsDir + "/README.md") content = content.split(/^## /m)[0].trim() + "\n";
+  if (file === "docs/README.md") content = content.split(/^## /m)[0].trim() + "\n";
   const lead = markdown
     .parse(content, {})
     .find((t) => t.type === "inline" && t.content.length > 25);
@@ -134,7 +128,6 @@ export function documentPage(file, text, id, { updated = "", label = "", opensFo
       .join("")
       .replace(/\s+/g, " ") ?? "",
   );
-  const iconKey = "docs/" + file.slice((docsDir + "/").length);
   const front = {
     // The sidebar and search use the chapter name from the index; the page shows its own title.
     title: label || title,
@@ -144,12 +137,11 @@ export function documentPage(file, text, id, { updated = "", label = "", opensFo
     updated,
     // Earlier links to the page used GitHub's fragment for the title.
     anchor: new GithubSlugger().slug(title),
-    ...(pageIcons[iconKey] && { icon: pageIcons[iconKey] }),
-    ...(content.includes("<details>") && { disclosures: true }),
+    ...(pageIcons[file] && { icon: pageIcons[file] }),
   };
   return {
-    path: routeFor(file, base, docsDir),
-    file: contentFile(file, id, opensFolder, docsDir),
+    path: routeFor(file, bases[id]),
+    file: contentFile(file, id, opensFolder),
     markdown:
       "---\n" +
       Object.entries(front)
@@ -160,29 +152,8 @@ export function documentPage(file, text, id, { updated = "", label = "", opensFo
   };
 }
 
-// The images a document shows, as written: Markdown images and the sources of
-// <picture> (an image for each theme), outside fenced code.
-export function imagesOf(text) {
-  const images = new Set();
-  let fence = "";
-  for (const line of text.split("\n")) {
-    const [, marker, rest] = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
-    if (fence) {
-      if (marker?.[0] === fence[0] && marker.length >= fence.length && !rest.trim()) fence = "";
-      continue;
-    }
-    if (marker) {
-      fence = marker;
-      continue;
-    }
-    for (const [, href] of line.matchAll(/(?:!\[[^\]]*\]\(<?|\b(?:src|srcset)=")([^)>"\s]+)/g))
-      if (!/^(?:[a-z][\w+.-]*:|\/|#)/i.test(href)) images.add(decodeURIComponent(href));
-  }
-  return [...images];
-}
-
-export async function workspaceDocuments(docsDir = "docs") {
-  return (await Array.fromAsync(glob(docsDir + "/**/*.md", { cwd: root })))
+export async function workspaceDocuments() {
+  return (await Array.fromAsync(glob("docs/**/*.md", { cwd: root })))
     .map((name) => name.replaceAll("\\", "/"))
     .filter((name) => !name.endsWith("/AGENTS.md"))
     .sort();
@@ -191,7 +162,7 @@ export async function workspaceDocuments(docsDir = "docs") {
 // The documentation index lists every chapter in reading order; the sidebar
 // follows it. An item indented under another is one of its pages: x/y.md's
 // pages live in x/y/, and x/y.md opens the folder they make in the sidebar.
-export function navigation(index, routes, docsDir = "docs", otherLabel = "其他页面") {
+export function navigation(index, routes) {
   const groups = [];
   let group;
   const seen = new Set();
@@ -204,7 +175,7 @@ export function navigation(index, routes, docsDir = "docs", otherLabel = "其他
     }
     const item = /^( *)[-*] \[([^\]]+)\]\(([^)#]+)\)(?:\s*[：:]\s*(.+))?/.exec(line);
     if (!item || !group) continue;
-    const file = posix.normalize(posix.join(docsDir, item[3]));
+    const file = posix.normalize(posix.join("docs", item[3]));
     if (!routes[file] || seen.has(file)) continue;
     const entry = { label: item[2], file, path: routes[file], note: item[4]?.replaceAll("`", "").trim() ?? "" };
     const parent = group.items.at(-1);
@@ -214,13 +185,13 @@ export function navigation(index, routes, docsDir = "docs", otherLabel = "其他
   }
   const listed = new Set(groups.flatMap((g) => g.items.flatMap((i) => [i.file, ...(i.children ?? []).map((c) => c.file)])));
   const rest = Object.keys(routes).filter(
-    (file) => file !== docsDir + "/README.md" && !listed.has(file),
+    (file) => file !== "docs/README.md" && !listed.has(file),
   );
   if (rest.length)
     groups.push({
-      label: otherLabel,
+      label: "其他页面",
       items: rest.map((file) => ({
-        label: file.slice(docsDir.length + 1, -3),
+        label: file.slice(5, -3),
         file,
         path: routes[file],
         note: "",
@@ -238,7 +209,7 @@ export const folderPages = (nav) =>
 // the same page in the other one. As on fumadocs.dev, each chapter of the
 // index is a section under a separator; a page with pages of its own is a
 // folder that its page opens, with those pages in the index's order.
-export function editionMetas(edition, docsDir = "docs") {
+export function editionMetas(edition) {
   const metas = {};
   const rootPages = ["index"];
   const folders = folderPages(edition.nav);
@@ -246,13 +217,13 @@ export function editionMetas(edition, docsDir = "docs") {
     rootPages.push("---" + group.label + "---");
     for (const item of group.items) {
       if (!folders.has(item.file)) {
-        rootPages.push(pageName(item.file, docsDir));
+        rootPages.push(pageName(item.file));
         continue;
       }
-      const folder = pageName(item.file, docsDir);
+      const folder = pageName(item.file);
       rootPages.push(folder);
       metas[folder + "/meta.json"] = JSON.stringify(
-        { title: item.label, pages: item.children.map((child) => pageName(child.file, docsDir).slice(folder.length + 1)) },
+        { title: item.label, pages: item.children.map((child) => pageName(child.file).slice(folder.length + 1)) },
         null,
         2,
       );
@@ -266,28 +237,22 @@ export function editionMetas(edition, docsDir = "docs") {
   return metas;
 }
 
-async function prepareEdition({ id, label, requested, worktree, docsDir = "docs", docsLang = "zh" }, written) {
-  const base = docsLang === "en" ? basesEn[id] : bases[id];
+async function prepareEdition({ id, label, requested, worktree }, written) {
+  const base = bases[id];
   const ref = git(["rev-parse", "--verify", requested + "^{commit}"])
     .toString()
     .trim();
   const docs = { ref, worktree };
   const names = (
     worktree
-      ? await workspaceDocuments(docsDir)
-      : git(["ls-tree", "-r", "-z", "--name-only", ref, "--", docsDir])
+      ? await workspaceDocuments()
+      : git(["ls-tree", "-r", "-z", "--name-only", ref, "--", "docs"])
           .toString()
           .split("\0")
-  ).filter((f) => f.startsWith(docsDir + "/") && f.endsWith(".md") && !f.endsWith("/AGENTS.md"));
-  const routes = Object.fromEntries(names.map((file) => [file, routeFor(file, base, docsDir)]));
-  const indexFile = docsDir + "/README.md";
-  if (!routes[indexFile]) throw Error("Missing " + label + " documentation index");
-  const nav = navigation(
-    (await source(docs, indexFile)).toString(),
-    routes,
-    docsDir,
-    docsLang === "en" ? "Other pages" : "其他页面",
-  );
+  ).filter((f) => f.startsWith("docs/") && f.endsWith(".md") && !f.endsWith("/AGENTS.md"));
+  const routes = Object.fromEntries(names.map((file) => [file, routeFor(file, base)]));
+  if (!routes["docs/README.md"]) throw Error("Missing " + label + " documentation index");
+  const nav = navigation((await source(docs, "docs/README.md")).toString(), routes);
   const labels = new Map(
     nav.flatMap((group) => group.items.flatMap((i) => [i, ...(i.children ?? [])])).map((i) => [i.file, i.label]),
   );
@@ -295,7 +260,7 @@ async function prepareEdition({ id, label, requested, worktree, docsDir = "docs"
   // One git call gives the date of the last commit that touched each document in this edition.
   const updated = {};
   let date = "";
-  for (const line of git(["log", "--format=%x00%cs", "--name-only", ref, "--", docsDir])
+  for (const line of git(["log", "--format=%x00%cs", "--name-only", ref, "--", "docs"])
     .toString()
     .split("\n")) {
     if (line.startsWith("\0")) date = line.slice(1);
@@ -304,26 +269,15 @@ async function prepareEdition({ id, label, requested, worktree, docsDir = "docs"
   for (const file of names) {
     const page = documentPage(file, (await source(docs, file)).toString(), id, {
       updated: updated[file] ?? "",
-      label: file === indexFile ? (docsLang === "en" ? "Documentation" : "文档首页") : labels.get(file),
+      label: file === "docs/README.md" ? "文档首页" : labels.get(file),
       opensFolder: opensFolder.has(file),
-      docsDir,
-      base,
     });
     await putIfChanged(contentDir, page.file, page.markdown);
     written.add(join(contentDir, page.file));
-    // Each image sits where its path leads from the page's new place (a page
-    // that opens a folder lives a level down), and Fumadocs imports it there.
-    for (const href of imagesOf(page.markdown)) {
-      const image = posix.join(posix.dirname(file), href);
-      if (!image.startsWith("docs/images/")) throw Error(file + " shows " + href + ": images belong in docs/images/");
-      const copy = posix.join(posix.dirname(page.file), href);
-      await putIfChanged(contentDir, copy, await source(docs, image));
-      written.add(join(contentDir, copy));
-    }
   }
-  const edition = { id, label, note: notes[docsLang][id], ref, base, folder: folders[id], routes, nav };
-  for (const [path, json] of Object.entries(editionMetas(edition, docsDir))) {
-    const meta = docsDir + "/" + folders[id] + "/" + path;
+  const edition = { id, label, note: notes[id], ref, base, folder: folders[id], routes, nav };
+  for (const [path, json] of Object.entries(editionMetas(edition))) {
+    const meta = "docs/" + folders[id] + "/" + path;
     await putIfChanged(contentDir, meta, json);
     written.add(join(contentDir, meta));
   }
@@ -348,35 +302,6 @@ export function prepareStableEdition(written, release) {
     written,
   );
 }
-export function prepareEnglishDevelopmentEdition(written, worktree = !process.env.ARGUS_DOCS_DEV_REF) {
-  return prepareEdition(
-    {
-      id: "dev",
-      label: "Development",
-      requested: worktree ? "HEAD" : process.env.ARGUS_DOCS_DEV_REF,
-      worktree,
-      docsDir: "docs-en",
-      docsLang: "en",
-    },
-    written,
-  );
-}
-export function prepareEnglishStableEdition(written, release, worktree = !process.env.ARGUS_DOCS_DEV_REF) {
-  const hasStableEn = git(["ls-tree", "-z", "--name-only", release.tag, "--", "docs-en/README.md"])
-    .toString()
-    .includes("docs-en/README.md");
-  return prepareEdition(
-    {
-      id: "stable",
-      label: "Stable " + release.tag,
-      requested: hasStableEn ? release.tag : worktree ? "HEAD" : process.env.ARGUS_DOCS_DEV_REF,
-      worktree: !hasStableEn && worktree,
-      docsDir: "docs-en",
-      docsLang: "en",
-    },
-    written,
-  );
-}
 
 function section(text, heading) {
   const match = text.match(
@@ -396,10 +321,6 @@ function render(text, rewrite) {
         part.attrSet("href", rewrite(part.attrGet("href")));
     }
   return markdown.renderer.render(tokens, markdown.options, {});
-}
-
-export function renderPrivacy(markdownText, heading) {
-  return render(section(markdownText, heading), href => href.startsWith("docs/") ? repo + "/blob/main/" + href : href);
 }
 
 // Release notes of the published versions, newest first, as each language's
@@ -545,125 +466,69 @@ async function repository() {
   }
 }
 
-// The README's feature demos that fit a phone's width (drawn 440 × 260 and
-// shown 390 wide; the wide one spans both columns), with the README's
-// description and caption: the home page shows them on a phone held upright,
-// where the desktop demo is too small to read.
-const entities = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
-const plainText = (html) => html.replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => entities[name]).trim();
-export function featureDemos(readme, file) {
-  const demos = [
-    ...readme.matchAll(
-      /<source media="\(prefers-color-scheme: dark\)" srcset="(?:\.\.\/)*docs\/images\/features\/([\w.-]+)"><img src="(?:\.\.\/)*docs\/images\/features\/([\w.-]+)" width="390" alt="([^"]*)"><\/picture><br><b>([^<]+)<\/b>( ?[:：] ?)([^<]+)<\/td>/g,
-    ),
-  ].map(([, dark, light, alt, title, separator, text]) => ({ light, dark, alt: plainText(alt), title: plainText(title), separator, text: plainText(text) }));
-  if (!demos.length) throw Error("No feature demos in " + file + "'s feature table");
-  return demos;
-}
-// A demo's resting frame, which it shows when motion is reduced (its
-// attributes hold that frame): on a phone, each demo in motion took about as
-// much of the main thread as the rest of the page, so the cards hold still,
-// without the keyframes they would never play.
-const holdStill = "@media (prefers-reduced-motion:reduce){*{animation:none!important}}";
-export function stillFrame(svg, file) {
-  if (!svg.includes(holdStill)) throw Error(file + " has no frame to hold still on");
-  return svg
-    .replace(/@keyframes [\w-]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "")
-    .replace(/\.a\d+\{animation:[^{}]*\}/g, "")
-    .replace(holdStill, "*{animation:none!important}");
-}
-
 // Link previews use the documented build's process page.
-async function previews(at, assetsWritten) {
-  for (const lang of ["zh", "en"]) {
-    const rel = "preview-" + lang + "-dark.png";
+async function previews(at) {
+  for (const lang of ["zh", "en"])
     await putIfChanged(
       assetsDir,
-      rel,
+      "preview-" + lang + "-dark.png",
       await source(at, "docs/images/screenshot-" + (lang === "en" ? "en-" : "") + "dark.png"),
     );
-    assetsWritten.add(join(assetsDir, rel));
-  }
 }
-
-// A README's relative link as a repository path (the translations live in
-// readme/ and link ../docs/…); addresses and fragments stay as they are.
-const fromReadme = (readmeFile, href) =>
-  /^([a-z][\w+.-]*:|#|\/)/i.test(href) ? href : posix.normalize(posix.join(posix.dirname(readmeFile), href));
 
 export async function prepareContent(release, { worktree = !process.env.ARGUS_DOCS_DEV_REF } = {}) {
   await prepareReplicaCatalogs();
   const written = new Set();
-  const writtenEn = new Set();
-  const assetsWritten = new Set();
-  const putAsset = async (rel, data) => {
-    await putIfChanged(assetsDir, rel, data);
-    assetsWritten.add(join(assetsDir, rel));
-  };
   const editions = [
     await prepareStableEdition(written, release),
     await prepareDevelopmentEdition(written, worktree),
   ];
-  const editionsEn = [
-    await prepareEnglishStableEdition(writtenEn, release, worktree),
-    await prepareEnglishDevelopmentEdition(writtenEn, worktree),
-  ];
   const docs = editions[1];
-  const docsEn = editionsEn[1];
-  const allRoutes = { ...docs.routes, ...docsEn.routes };
   // The download page and the English capture describe the build about to ship, as main does.
   const at = { ref: docs.ref, worktree };
   const privacy = await readFile(join(root, "PRIVACY.md"), "utf8");
   const translations = {};
-  const privacyEnglish = renderPrivacy(privacy, "English");
+  const privacyEnglish = render(section(privacy, "English"), href => href.startsWith("docs/") ? repo + "/blob/main/" + href : href);
   for (const { id: lang, readme: readmeFile, requirements: heading } of languages) {
     const en = lang === "en";
+    const prefix = lang === "zh" ? "" : "/" + lang;
     const readme = (await source(at, readmeFile)).toString();
     const requirements = section(readme, heading);
     if (!requirements.trim()) throw Error("Missing system requirements: " + readmeFile);
     const messages = ["zh", "en"].includes(lang) ? {} : JSON.parse(await readFile(join(websiteRoot, "src/locales", lang + ".json"), "utf8"));
-    const features = featureDemos(readme, readmeFile);
-    for (const { light, dark } of features)
-      for (const file of [light, dark])
-        await putAsset("feature-stills/" + file, stillFrame((await source(at, "docs/images/features/" + file)).toString(), file));
     translations[lang] = {
-      features: features.map((demo) => ({ ...demo, light: "/assets/feature-stills/" + demo.light, dark: "/assets/feature-stills/" + demo.dark })),
       operatingSystem:
         requirements
           .match(/^[-*]\s+\*\*[^*]+\*\*\s*[:：]\s*(.+)$/m)?.[1]
           ?.trim() ?? "Windows x64 / ARM64",
-      requirements: render(requirements, (link) => {
-        const href = fromReadme(readmeFile, link);
+      requirements: render(requirements, (href) => {
         const [target, fragment] = href.split("#");
-        return allRoutes[target]
-          ? allRoutes[target] + (fragment ? "#" + fragment : "")
+        return docs.routes[target]
+          ? docs.routes[target] + (fragment ? "#" + fragment : "")
           : href;
       }),
-      privacy: labelTables(lang === "zh" ? renderPrivacy(privacy, "简体中文") : en ? privacyEnglish : translateHtml(privacyEnglish, messages)),
+      privacy: labelTables(lang === "zh" ? render(section(privacy, "简体中文"), href => href.startsWith("docs/") ? repo + "/blob/main/" + href : href) : en ? privacyEnglish : translateHtml(privacyEnglish, messages)),
+      signing: render(section(readme, "code signing policy"), (href) =>
+        href.startsWith("PRIVACY.md") ? prefix + "/privacy/" : href,
+      ),
     };
   }
-  await putAsset("argus.svg", await readFile(join(root, "resources/logo.svg")));
+  await putIfChanged(assetsDir, "argus.svg", await readFile(join(root, "resources/logo.svg")));
   // The logo's pixel masters, which the app draws below 64 px (widgets.rs
   // `logo`): the demo window's title bar and About page use them.
   for (const size of [24, 30, 36, 40, 42, 48])
-    await putAsset(`logo-${size}.svg`, await readFile(join(root, `resources/icons/logo-${size}.svg`)));
-  // Supporters' avatars and externalized signature SVGs for the thanks cards.
+    await putIfChanged(assetsDir, `logo-${size}.svg`, await readFile(join(root, `resources/icons/logo-${size}.svg`)));
+  // Supporters' avatars for the thanks cards on the home page (scripts/supporters.mjs).
   const avatars = join(websiteRoot, "src/data/supporters");
-  for (const file of await readdir(avatars)) await putAsset("supporters/" + file, await readFile(join(avatars, file)));
-  const supportersList = JSON.parse(await readFile(join(websiteRoot, "src/data/supporters.json"), "utf8"));
-  for (const s of supportersList) {
-    if (!s.signature) continue;
-    const { left, top, right, bottom, d } = s.signature;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${left} ${-top} ${right - left} ${top + bottom}"><path fill="#000" d="${d}"/></svg>`;
-    await putAsset(`supporters/${s.id}-sig.svg`, svg);
-  }
+  for (const file of await readdir(avatars)) await putIfChanged(assetsDir, "supporters/" + file, await readFile(join(avatars, file)));
   // Browsers ask for /favicon.ico regardless of the declared icon.
   await putIfChanged(join(websiteRoot, "public"), "favicon.ico", await readFile(join(root, "resources/icons/icon.ico")));
-  await putAsset(
+  await putIfChanged(
+    assetsDir,
     "geist-license.txt",
     await readFile(new URL("./LICENSE", import.meta.resolve("@fontsource-variable/geist"))),
   );
-  await previews(at, assetsWritten);
+  await previews(at);
   const contact = JSON.parse(
     await readFile(join(websiteRoot, "public-settings.json"), "utf8"),
   ).emailRoutingVerified;
@@ -671,47 +536,13 @@ export async function prepareContent(release, { worktree = !process.env.ARGUS_DO
   await putIfChanged(contentDir, "docs/meta.json", JSON.stringify({ title: "文档", pages: editions.map((e) => e.folder) }, null, 2));
   written.add(join(contentDir, "docs/meta.json"));
   await prune(join(contentDir, "docs"), written);
-  await putIfChanged(contentDir, "docs-en/meta.json", JSON.stringify({ title: "Documentation", pages: editionsEn.map((e) => e.folder) }, null, 2));
-  writtenEn.add(join(contentDir, "docs-en/meta.json"));
-  await prune(join(contentDir, "docs-en"), writtenEn);
   const changelog = await changelogs(release, at);
   // The released version's notes in each language that has them, read by the
   // demo window's What's new dialog when it opens.
   for (const [id, notes] of Object.entries(changelog)) {
     const note = notes.find((note) => note.version === release.version);
-    if (note) await putAsset(`release-notes-${id}.json`, JSON.stringify(note));
+    if (note) await putIfChanged(assetsDir, `release-notes-${id}.json`, JSON.stringify(note));
   }
-  await prune(assetsDir, assetsWritten);
-  // Sponsors live in the repository-level sponsors/ directory (shared with README generation).
-  const sponsorsRoot = join(root, "sponsors");
-  const sponsorEntries = JSON.parse(await readFile(join(sponsorsRoot, "sponsors.json"), "utf8"));
-  const cleanSvg = (raw) =>
-    raw
-      .replace(/<\?xml[\s\S]*?\?>/gi, "")
-      .replace(/<svg\b[^>]*>/i, (tag) =>
-        tag.replace(/\s+(?:width|height|role|aria-label)=["'][^"']*["']/gi, ""),
-      )
-      .trim();
-  const sponsorsData = await Promise.all(
-    sponsorEntries.map(async (entry) => {
-      const dir = join(sponsorsRoot, entry.id);
-      const [light, dark, mono] = await Promise.all([
-        readFile(join(dir, "light.svg"), "utf8"),
-        readFile(join(dir, "dark.svg"), "utf8"),
-        readFile(join(dir, "mono.svg"), "utf8"),
-      ]);
-      return {
-        id: entry.id,
-        name: entry.name,
-        url: entry.url,
-        tagline: entry.tagline,
-        light: cleanSvg(light),
-        dark: cleanSvg(dark),
-        mono: cleanSvg(mono),
-      };
-    }),
-  );
-  await putIfChanged(contentDir, "sponsors.json", JSON.stringify(sponsorsData, null, 2));
   await putIfChanged(
     contentDir,
     "site.json",
@@ -722,7 +553,6 @@ export async function prepareContent(release, { worktree = !process.env.ARGUS_DO
         softwareLanguages: git(["ls-tree", "--name-only", release.tag + ":locales"]).toString().trim().split("\n").filter(tag => /^[a-z]{2}-[A-Z]{2}$/.test(tag)),
         translations,
         editions,
-        editionsEn,
         contact,
         changelog,
         activity: activity(docs.ref),

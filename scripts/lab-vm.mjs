@@ -56,8 +56,7 @@ export async function labCommand(operation, id, args = []) {
   if (operation === "status") return pveRequest(`${base}/status/current`);
   if (operation === "config") return pveRequest(`${base}/config`);
   if (operation === "set-display") {
-    // qxl2-qxl4 give the guest that many displays (multi-display tests).
-    assert(["std", "qxl", "qxl2", "qxl3", "qxl4", "virtio"].includes(args[0]));
+    assert(["std", "qxl", "virtio"].includes(args[0]));
     return pveRequest(`${base}/config`, "PUT", { vga: `${args[0]},memory=32` });
   }
   if (operation === "utc-clock") {

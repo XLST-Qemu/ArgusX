@@ -3,8 +3,7 @@ use super::*;
 
 /// A lane's curve: `series` on the left axis of `axes`, shown in the window
 /// `shown` and drawn for the window from `drawn.0`, as long as `drawn.1`
-/// (none: the window shown), over the clock lines `ticks` and the gaps
-/// `hatch` drawn into its texture.
+/// (none: the window shown).
 pub(super) fn history_curve(
     id: String,
     series: Vec<charts::Series>,
@@ -12,7 +11,6 @@ pub(super) fn history_curve(
     (from, to): (f64, f64),
     drawn: (f64, Option<f64>),
     ticks: Option<(Arc<Vec<f64>>, Hsla)>,
-    hatch: Option<Arc<charts::Hatch>>,
 ) -> charts::TimePlot {
     charts::TimePlot {
         id: id.into(),
@@ -26,11 +24,9 @@ pub(super) fn history_curve(
         fill: true,
         background_separate: false,
         large_chart_layer: false,
-        dense_grid: false,
         curve_fade: None,
         smooth: false,
         ticks,
-        hatch,
         geometry_start: drawn.0,
         measured_width: Rc::new(Cell::new(1.)),
         live_clock: None,
@@ -182,26 +178,23 @@ impl Desktop {
     /// asked for, its instances summed: points spread evenly across it.
     fn history_process_curve(&self, reading: &Reading) -> Option<Vec<(f64, Option<f64>)>> {
         let name = self.perf.history.curve.as_deref()?;
-        let key = reading.process_curve()?;
-        // A fixture's one range table stands for every reading's.
-        let (from, to, table) = if self.options.fixture.is_some() {
-            let given = self.held.history_given.table.as_ref()?;
-            (given.from, given.to, &given.table)
+        let key = reading.process?;
+        let answer = if self.options.fixture.is_some() {
+            self.data.get("historyTable")?
         } else {
-            let kept = self.perf.history.curves.get(key)?;
-            (kept.from, kept.to, &kept.table)
+            self.perf.history.curves.get(key)?
         };
-        let (from, to) = (from as f64, to as f64);
+        let (from, to) = (answer["from"].as_f64()?, answer["to"].as_f64()?);
         let mut sum: Vec<Option<f64>> = Vec::new();
-        for process in &table.processes {
-            if !process.name.eq_ignore_ascii_case(name) {
+        for process in values(&answer["processes"]) {
+            if !text(process, "name").eq_ignore_ascii_case(name) {
                 continue;
             }
-            for (i, v) in process.trend.iter().enumerate() {
+            for (i, v) in values(&process["trend"]).iter().enumerate() {
                 if sum.len() <= i {
                     sum.resize(i + 1, None);
                 }
-                if let Some(v) = v.filter(|v| v.is_finite()) {
+                if let Some(v) = v.as_f64() {
                     sum[i] = Some(sum[i].unwrap_or(0.) + v);
                 }
             }

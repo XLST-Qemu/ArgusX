@@ -6,17 +6,14 @@
     "privilege": "Autorisations",
     "motion": "Animations",
     "data": "Données et historique",
-    "ai": "Accès IA",
     "rules": "Règles",
-    "update": "Mises à jour",
-    "transfer": "Importation et exportation"
+    "update": "Mises à jour"
   },
   "toggle": {
     "on": "Activé",
     "off": "Désactivé"
   },
   "refreshStatus": "Actualiser l’état",
-  "errorHelp": "Comment résoudre",
   "vitals": {
     "title": "Vue d’ensemble des ressources",
     "desc": "Le mode automatique replie la vue d’ensemble quand la fenêtre manque de place.",
@@ -41,14 +38,15 @@
   },
   "language": {
     "title": "Langue d’affichage",
-    "notSaved": "La langue a été changée, mais le paramètre n’a pas pu être enregistré ; Argus reviendra peut-être à la langue précédente au prochain démarrage. {error}"
+    "error": "Impossible de changer la langue : {error}"
   },
   "theme": {
     "title": "Thème",
     "system": "Comme Windows",
     "light": "Clair",
     "dark": "Sombre",
-    "notSaved": "Le thème a été changé, mais le paramètre n’a pas pu être enregistré ; Argus reviendra peut-être au thème précédent au prochain démarrage. {error}"
+    "black": "Noir",
+    "error": "Impossible de changer le thème : {error}"
   },
   "navigation": {
     "title": "Position de navigation",
@@ -60,11 +58,11 @@
     "autostart": {
       "title": "Lancer à l’ouverture de session Windows",
       "desc": "Démarre dans la zone de notification.",
-      "portableNote": "La version portable enregistre le chemin de cet exécutable au démarrage ; désactivez cette option avant de le déplacer ou de le supprimer.",
       "error": "Impossible de modifier le paramètre de démarrage : {error}"
     },
     "startPage": {
-      "title": "Page par défaut"
+      "title": "Page par défaut",
+      "desc": "La page affichée lorsque la fenêtre s’ouvre pour la première fois après le démarrage d’ArgusX."
     },
     "trayPage": {
       "title": "Réouverture depuis la zone de notification",
@@ -73,10 +71,21 @@
       "default": "Ouvrir la page par défaut"
     },
     "closeToTray": {
-      "title": "Continuer en arrière-plan après la fermeture",
-      "desc": "À la fermeture de la fenêtre, Argus reste en arrière-plan ; le moniteur de barre des tâches, le moniteur de bureau, l’historique et les règles continuent de fonctionner.",
-      "off": "La fermeture de la fenêtre quitte Argus ; le moniteur de barre des tâches, le moniteur de bureau, l’historique et les règles s’arrêtent avec lui.",
+      "title": "Conserver dans la zone de notification à la fermeture",
+      "desc": "Lorsqu’il est masqué, ArgusX continue d’enregistrer l’historique et d’appliquer les règles.",
       "error": "Impossible d’enregistrer le paramètre : {error}"
+    },
+    "trayIcon": {
+      "title": "Icône de la zone de notification",
+      "desc": "Tendance affiche les dernières mesures du CPU en colonnes, Part allume une grille de points selon l’utilisation actuelle et Chiffre affiche le pourcentage ; les trois passent à l’ambre à partir de 80 %.",
+      "logo": "Icône de l’application",
+      "load": "Tendance",
+      "share": "Part",
+      "number": "Chiffre"
+    },
+    "trayVisible": {
+      "title": "Afficher l’icône dans la zone de notification",
+      "desc": "Si désactivé, l’icône ArgusX est masquée de la zone de notification ; avec Fermer dans la zone de notification activé, relancez l’application pour ouvrir la fenêtre."
     }
   },
   "shortcuts": {
@@ -90,12 +99,12 @@
     "navigation": "Changer de page",
     "cyclePages": "Page suivante / précédente",
     "pauseTitle": "Suspendre pendant l’appui",
-    "searchTitle": "Rechercher",
-    "search": "Rechercher dans la page actuelle, ou accéder à la recherche de processus lorsque la page n’a pas de champ de recherche. La touche / fonctionne également lorsque vous ne tapez pas, et sur la page Processus, la saisie d’une lettre ou d’un chiffre lance une recherche.",
+    "searchTitle": "Rechercher des processus",
+    "search": "Accédez à la recherche de processus. La touche / fonctionne également lorsque vous ne tapez pas, et sur la page Processus, la saisie d’une lettre ou d’un chiffre lance une recherche.",
     "runTask": "Lancez un programme ou ouvrez un fichier ou un dossier depuis n’importe quelle page. Inactif pendant la saisie.",
     "pause": "Maintenez la touche enfoncée pour suspendre l’actualisation sur Processus ou Performances ; relâchez-la pour revenir à l’état précédent.",
     "end": "Terminez le processus ou le groupe d’applications sélectionné, avec confirmation.",
-    "taskManager": "Ouvrez Argus lorsque le remplacement de Gestionnaire des tâches est activé.",
+    "taskManager": "Ouvrez ArgusX lorsque le remplacement de Gestionnaire des tâches est activé.",
     "close": "Fermer l’aide",
     "table": "Lorsqu’une liste a le focus",
     "select": "Sélectionnez l’élément précédent/suivant",
@@ -111,7 +120,7 @@
     "copyDetails": "Copier les détails de la sélection",
     "endTable": "Processus : terminer la sélection, avec confirmation",
     "endDirect": "Processus : terminer la sélection sans confirmation",
-    "clear": "Effacer la sélection ; effacez d’abord la recherche de processus si elle est active. S’il n’y a rien à effacer, réduit la fenêtre dans la barre des tâches.",
+    "clear": "Effacer la sélection ; effacez d’abord la recherche de processus si elle est active.",
     "scrollSideways": "Le pointeur sur une liste, faire défiler horizontalement vers les autres colonnes",
     "history": "Lorsque le graphique historique a le focus",
     "time": "Sélectionnez le moment précédent/suivant",
@@ -152,7 +161,8 @@
     }
   },
   "hotkey": {
-    "title": "Afficher ou masquer Argus",
+    "title": "Afficher ou masquer ArgusX",
+    "desc": "Fonctionne dans la plupart des programmes.",
     "help": "Appuyez et relâchez une combinaison de touches pour l’enregistrer. Esc annule ; Retour arrière désactive le raccourci.",
     "recording": "Appuyez sur une nouvelle combinaison de touches…",
     "change": "Modifier",
@@ -173,16 +183,17 @@
     },
     "warning": {
       "common": "{shortcut} a sa propre utilisation dans de nombreuses applications. En tant que raccourci global, il cessera de fonctionner à cet endroit.",
-      "inApp": "{shortcut} change de page ou effectue une recherche dans Argus. En tant que raccourci global, cela ne sera plus le cas.",
+      "inApp": "{shortcut} change de page ou effectue une recherche dans ArgusX. En tant que raccourci global, cela ne sera plus le cas.",
       "imeSwitch": "Ctrl+Espace change généralement la méthode de saisie. En tant que raccourci global, cela ne sera plus le cas.",
       "numpad": "Les chiffres et le séparateur décimal du pavé numérique déclenchent le raccourci uniquement lorsque Verr. num est activé.",
       "printScreen": "{shortcut} peut entrer en conflit avec la capture d’écran de Windows ou une application de capture d’écran."
     },
     "error": {
       "invalid": "Impossible d’utiliser {shortcut} comme raccourci : {reason}",
-      "taken": "{shortcut} est utilisé par Windows ou une autre application (éventuellement un autre Argus en cours d’exécution). Choisissez une combinaison différente.",
+      "taken": "{shortcut} est utilisé par Windows ou une autre application (éventuellement un autre ArgusX en cours d’exécution). Choisissez une combinaison différente.",
       "failed": "Impossible d’enregistrer {shortcut} (erreur {code}).",
-      "saveFailed": "Impossible d’enregistrer le réglage. Le raccourci reste inchangé."
+      "saveFailed": "Impossible d’enregistrer le réglage. Le raccourci reste inchangé.",
+      "selfConflict": "{shortcut} est déjà utilisé pour l'autre raccourci global d'ArgusX. Choisissez une autre combinaison."
     },
     "issue": {
       "invalid": "La combinaison n’est pas reconnue.",
@@ -191,13 +202,13 @@
       "lockKey": "Le verrouillage des majuscules, le verrouillage numérique et le verrouillage du défilement ne peuvent pas faire partie d’une combinaison.",
       "needsModifier": "Une combinaison nécessite Ctrl, Alt ou Win (sauf F13–F24 et Shift+F1–F11). D’autres combinaisons Shift uniquement interféreraient avec la saisie dans chaque application.",
       "reserved": "{shortcut} est utilisé par Windows ou par la plupart des applications.",
-      "taskManager": "Ctrl+Shift+Esc ouvre le Gestionnaire des tâches. Pour ouvrir Argus, activez « Remplacer le Gestionnaire des tâches » dans Paramètres → Autorisations.",
+      "taskManager": "Ctrl+Shift+Esc ouvre le Gestionnaire des tâches. Pour ouvrir ArgusX, activez « Remplacer le Gestionnaire des tâches » dans Paramètres → Autorisations.",
       "editing": "{shortcut} est utilisé pour copier, coller et autres modifications."
     }
   },
   "privilege": {
-    "desc": "Permet à Argus exécuté en tant qu’utilisateur standard de gérer les processus et services système, et de collecter les données qui nécessitent des droits d’administrateur.",
-    "statusDesc": "Argus se connecte automatiquement au service pendant son exécution.",
+    "desc": "Permet à ArgusX exécuté en tant qu’utilisateur standard de gérer les processus et services système, et de collecter les données qui nécessitent des droits d’administrateur.",
+    "statusDesc": "ArgusX se connecte automatiquement au service pendant son exécution.",
     "state": {
       "busy": "En attente de l’autorisation de l’administrateur ou travail sur le service…",
       "checking": "Vérification de l’état du service…",
@@ -213,23 +224,18 @@
       "broken": "Endommagé",
       "deletePending": "Suppression en cours"
     },
-    "outdated": "La version du service {service} ne correspond pas à Argus {app}. Cliquez sur « Mettre le service à jour ».",
-    "incompatible": "Cliquez sur « Mettre le service à jour » pour installer la version correspondant à Argus et établir la connexion.",
+    "outdated": "La version du service {service} ne correspond pas à ArgusX {app}. Cliquez sur « Mettre le service à jour ».",
+    "incompatible": "Cliquez sur « Mettre le service à jour » pour installer la version correspondant à ArgusX et établir la connexion.",
     "install": {
       "title": "Activer le service privilégié ?",
-      "body": "Le service en arrière-plan démarre avec Windows et permet au compte Windows actuel, sans nouvelle autorisation, de :\n· terminer, suspendre ou reprendre les processus de tout utilisateur, sauf les processus système critiques, et modifier leur priorité, leurs cœurs du CPU et leur mode d’efficacité ;\n· démarrer, arrêter et supprimer tout service Windows et modifier son type de démarrage, y compris les services des logiciels de sécurité et de Windows Update ;\n· fermer toute connexion IPv4 TCP et consulter les fichiers utilisés, le trafic réseau et les lectures et écritures disque de tous les processus ;\n· consulter, en lecture seule, les données SMART des disques et les capteurs du noyau.\n\nLes autres programmes exécutés sous ce compte peuvent également appeler ce service, ce qui confère des droits d’administrateur partiels ; ne l’installez que sur un compte personnel. L’installation requiert une autorisation d’administrateur et peut être désinstallée à tout moment dans les paramètres.",
-      "portableWarning": "Vous utilisez la version portable, sans entrée de désinstallation Windows. L’installation enregistre un service à démarrage automatique dans Program Files\\Argus Privileged ; désinstallez le service ou utilisez « Nettoyer les composants système » dans les paramètres avant de supprimer ce fichier. L’installeur est recommandé au quotidien.",
+      "body": "Après l’installation, le compte Windows actuel peut utiliser le service en arrière-plan sans nouvelle autorisation pour :\n· terminer, suspendre ou reprendre les processus de tout utilisateur, sauf les processus système critiques, et régler leur priorité, leur priorité d’I/O, leur priorité mémoire et leur mode d’efficacité ;\n· démarrer, arrêter et supprimer tout service Windows et modifier son type de démarrage, y compris les services des logiciels de sécurité et de Windows Update ;\n· fermer toute connexion IPv4 TCP et consulter les fichiers utilisés, le trafic réseau et les lectures et écritures disque de tous les processus ;\n· consulter l’identité des disques, les attributs SMART et les journaux de santé avec des commandes fixes en lecture seule ;\n· lire les données des capteurs CPU et les vitesses des ventilateurs de la carte mère via des modules fixes lorsque PawnIO est installé.\n\nLes autres programmes exécutés avec des droits standard sous ce compte peuvent aussi utiliser ces opérations, ce qui accorde au compte une partie des droits d’administrateur. Installez le service uniquement sur un compte que vous utilisez personnellement. Il démarre avec Windows. Son installation nécessite une autorisation d’administrateur ; il peut être désinstallé ensuite dans Paramètres.",
       "action": "Installer et activer"
     },
     "uninstall": {
       "title": "Désinstaller le service privilégié ?",
-      "body": "{lead} Les opérations sur les processus et services système sont ensuite limitées par les droits actuels. La désinstallation nécessite une autorisation d’administrateur.",
+      "body": "Le Gestionnaire des tâches Windows est d’abord restauré, puis le service en arrière-plan est arrêté et supprimé. Les opérations sur les processus et services système sont ensuite limitées par les droits actuels. La désinstallation nécessite une autorisation d’administrateur.",
       "confirm": "Désinstaller le service",
-      "action": "Désinstaller",
-      "leadRestore": "Le Gestionnaire des tâches Windows est d’abord restauré, puis le service en arrière-plan est arrêté et supprimé.",
-      "leadNative": "Le service en arrière-plan est arrêté et supprimé.",
-      "leadOther": "Le service en arrière-plan est arrêté et supprimé ; la configuration du Gestionnaire des tâches d’un autre programme reste inchangée.",
-      "leadUnknown": "Si Argus remplace le Gestionnaire des tâches, celui de Windows est d’abord restauré, puis le service en arrière-plan est arrêté et supprimé."
+      "action": "Désinstaller"
     },
     "start": "Démarrer le service",
     "update": "Mettre le service à jour",
@@ -245,18 +251,17 @@
     "deletePending": "Le service a été désinstallé. Windows termine la suppression une fois fermés les programmes qui l’affichent, comme la console Services ; actualisez l’état pour vérifier. Un redémarrage de Windows la termine également.",
     "repair": {
       "title": "Réparer le service privilégié ?",
-      "body": "L’enregistrement d’autorisation est manquant et le compte initialement autorisé ne peut pas être vérifié. La réparation réinstalle les fichiers du service et l’autorise pour le compte Windows actuel (d’autres programmes de ce compte peuvent aussi l’appeler ; n’effectuez cette opération que sur un compte personnel). Le Gestionnaire des tâches Windows est d’abord restauré s’il était remplacé. Autorisation d’administrateur requise.",
+      "body": "L’enregistrement d’autorisation est perdu ; le compte pour lequel le service était autorisé ne peut pas être confirmé. La réparation réinstalle les fichiers du service et autorise le service pour le compte Windows actuel ; si le remplacement du Gestionnaire des tâches est activé, le Gestionnaire des tâches Windows est d’abord restauré.",
       "confirm": "Réparer et activer",
       "action": "Réparer le service"
     }
   },
   "taskManager": {
     "title": "Remplacer le Gestionnaire des tâches",
-    "desc": "Permet à Ctrl+Shift+Esc et aux autres raccourcis du Gestionnaire des tâches d’ouvrir Argus.",
+    "desc": "Permet à Ctrl+Shift+Esc et aux autres raccourcis du Gestionnaire des tâches d’ouvrir ArgusX.",
     "confirm": {
       "title": "Remplacer le Gestionnaire des tâches ?",
-      "body": "Ctrl+Shift+Esc et les autres accès au Gestionnaire des tâches ouvriront Argus. La modification concerne tout le PC ; les autres comptes continueront à ouvrir le Gestionnaire des tâches Windows. L’activation nécessite une autorisation d’administrateur. Si Argus ne démarre pas, une tentative d’ouverture du Gestionnaire des tâches Windows est effectuée. Conservez l’outil de récupération autonome pour pouvoir restaurer le réglage si l’interface ou le service ne fonctionne plus.",
-      "portableWarning": "Vous utilisez la version portable, sans entrée de désinstallation Windows. Ne supprimez pas cet exécutable ni le dossier Argus Privileged tant que le remplacement est actif, sinon les raccourcis du Gestionnaire des tâches échoueront ; restaurez d’abord le Gestionnaire des tâches de Windows ou utilisez « Nettoyer les composants système »."
+      "body": "Ctrl+Shift+Esc et les autres accès au Gestionnaire des tâches ouvriront ArgusX. La modification concerne tout le PC ; les autres comptes continueront à ouvrir le Gestionnaire des tâches Windows. L’activation nécessite une autorisation d’administrateur. Si ArgusX ne démarre pas, une tentative d’ouverture du Gestionnaire des tâches Windows est effectuée. Conservez l’outil de récupération autonome pour pouvoir restaurer le réglage si l’interface ou le service ne fonctionne plus."
     },
     "enable": "Activer le remplacement",
     "restore": "Restaurer le Gestionnaire des tâches Windows",
@@ -272,7 +277,7 @@
     "state": {
       "disabled": "Gestionnaire des tâches Windows utilisé",
       "revoked": "Remplacement annulé",
-      "enabled": "Remplacé par Argus",
+      "enabled": "Remplacé par ArgusX",
       "recoveryNeeded": "Besoin de restauration",
       "conflict": "Configuré par un autre programme"
     },
@@ -299,8 +304,7 @@
     "acceleration": {
       "title": "Accélération matérielle",
       "desc": "Une fois l’option désactivée, le CPU dessine l’interface à la place du GPU et son utilisation augmente.",
-      "error": "Impossible de changer l’accélération matérielle : {error}",
-      "recovery": "Le démarrage précédent a été interrompu lors de l’affichage. Argus utilise le CPU pour cette session. Si le problème persiste, désactivez l’accélération matérielle."
+      "error": "Impossible de changer l’accélération matérielle : {error}"
     },
     "gpu": {
       "title": "GPU de rendu",
@@ -309,29 +313,24 @@
       "numbered": "{name} #{index}",
       "unavailable": "{name} (indisponible)",
       "error": "Impossible de changer le GPU de rendu : {error}"
-    },
-    "taskManager": {
-      "title": "Fondu depuis les accès au Gestionnaire des tâches",
-      "desc": "Affiche la fenêtre en fondu lorsque Ctrl+Shift+Esc, le menu de la barre des tâches ou un autre accès au Gestionnaire des tâches ouvre Argus. Désactivé, la fenêtre apparaît immédiatement, même si le système est surchargé."
     }
   },
   "data": {
-    "intervalDesc": "Des intervalles plus courts donnent des graphiques plus fins mais font que Argus lui-même utilise plus de ressources.",
+    "intervalDesc": "Des intervalles plus courts donnent des graphiques plus fins mais font que ArgusX lui-même utilise plus de ressources.",
     "minimized": {
       "title": "Actualisation lorsque la fenêtre est réduite",
-      "desc": "S’applique lorsque la fenêtre est réduite dans la barre des tâches. Un intervalle plus long réduit la charge en arrière-plan, mais retarde les règles pour les nouveaux processus et l’échantillonnage de l’historique."
+      "desc": "Un intervalle plus long réduit la consommation en arrière-plan, mais peut retarder l’application des règles aux nouveaux programmes d’un intervalle au maximum. Au-delà de 5 secondes, l’historique est aussi enregistré moins souvent."
     },
     "tray": {
       "title": "Actualisation dans la zone de notification",
-      "desc": "S’applique lorsqu’Argus tourne en arrière-plan fenêtre fermée ou que la fenêtre est masquée dans la zone de notification, pas lorsqu’elle est réduite. Un intervalle plus long réduit la charge en arrière-plan, mais retarde les règles pour les nouveaux processus et l’échantillonnage de l’historique."
+      "desc": "Un intervalle plus long réduit la consommation en arrière-plan, mais peut retarder l’application des règles aux nouveaux programmes d’un intervalle au maximum. Au-delà de 5 secondes, l’historique est aussi enregistré moins souvent."
     },
     "background": {
-      "error": "Impossible d’enregistrer le taux de rafraîchissement : {error}",
-      "fastHint": "Les intervalles inférieurs à 5 secondes augmentent l’utilisation du CPU et la consommation en arrière-plan."
+      "error": "Impossible d’enregistrer le taux de rafraîchissement : {error}"
     },
     "releaseHidden": {
       "title": "Libérer la mémoire lorsque la fenêtre est masquée",
-      "desc": "Lorsque la fenêtre reste réduite ou masquée dans la zone de notification pendant cette durée, Argus libère la mémoire des graphiques. La réouverture peut alors prendre un instant.",
+      "desc": "Lorsque la fenêtre reste réduite ou masquée dans la zone de notification pendant cette durée, ArgusX libère la mémoire des graphiques. La réouverture peut alors prendre un instant.",
       "option": "Après {minutes} min",
       "never": "Jamais"
     },
@@ -441,19 +440,13 @@
         "default": "(par défaut)",
         "open": "Ouvrir",
         "change": "Modifier…",
-        "pick": "Choisissez un dossier pour l’historique",
         "reset": "Rétablir l’emplacement par défaut",
         "new": "Nouvel emplacement",
         "records": "Déplacer aussi les enregistrements existants ({size}) ; sinon l’enregistrement repart de zéro au nouvel emplacement",
         "pause": "L’enregistrement est suspendu pendant le déplacement puis reprend.",
         "moveAndChange": "Déplacer et modifier",
         "changeOnly": "Modifier l’emplacement",
-        "moved": "L’emplacement de l’historique a été modifié.",
-        "leftBehind": {
-          "one": "L’emplacement de l’historique a été modifié. {count} fichier n’a pas pu être supprimé de l’ancien emplacement et peut être supprimé manuellement : {dir}",
-          "many": "L’emplacement de l’historique a été modifié. {count} fichiers n’ont pas pu être supprimés de l’ancien emplacement et peuvent être supprimés manuellement : {dir}",
-          "other": "L’emplacement de l’historique a été modifié. {count} fichiers n’ont pas pu être supprimés de l’ancien emplacement et peuvent être supprimés manuellement : {dir}"
-        }
+        "moved": "L’emplacement de l’historique a été modifié."
       },
       "part": "{name} {size}",
       "parts": {
@@ -462,10 +455,17 @@
         "watch": "Observations"
       }
     },
-    "monitorPace": {
-      "desktop": "Le moniteur de bureau est activé : cet intervalle ne s’applique pas, l’échantillonnage a lieu toutes les {seconds} s.",
-      "taskbar": "Le moniteur de barre des tâches est activé : cet intervalle ne s’applique pas, l’échantillonnage a lieu toutes les {seconds} s.",
-      "both": "Les moniteurs de bureau et de barre des tâches sont activés : cet intervalle ne s’applique pas, l’échantillonnage a lieu toutes les {seconds} s."
+    "config": {
+      "title": "Importer et exporter la configuration",
+      "desc": "Enregistrez les paramètres et les préférences d’interface dans un fichier, ou restaurez-les depuis un fichier. Les éléments locaux (dossier d’historique, capteurs du noyau et accélération matérielle) ne sont pas remplacés lors de l’importation.",
+      "export": "Exporter la configuration",
+      "import": "Importer la configuration",
+      "exported": "Configuration exportée",
+      "imported": "Configuration importée ; redémarrez ArgusX pour l’appliquer",
+      "importConfirmTitle": "Importer la configuration ?",
+      "importConfirmBody": "Vos paramètres et préférences d’interface actuels seront remplacés par ceux du fichier importé (les éléments locaux restent inchangés).",
+      "importConfirm": "Importer",
+      "jsonFilter": "Fichiers JSON"
     }
   },
   "rules": {
@@ -499,9 +499,9 @@
         "other": "Appliqué à {count} processus"
       },
       "denied": {
-        "one": "accès refusé pour {count} processus ; activez le service privilégié",
-        "many": "accès refusé pour {count} processus ; activez le service privilégié",
-        "other": "accès refusé pour {count} processus ; activez le service privilégié"
+        "one": "Accès refusé pour {count} processus. Activez le service privilégié ; les processus protégés peuvent rester inaccessibles",
+        "many": "Accès refusé pour {count} processus. Activez le service privilégié ; les processus protégés peuvent rester inaccessibles",
+        "other": "Accès refusé pour {count} processus. Activez le service privilégié ; les processus protégés peuvent rester inaccessibles"
       },
       "failed": {
         "one": "Impossible d’appliquer la règle à {count} processus. Vérifiez le service privilégié, puis enregistrez à nouveau les règles",
@@ -519,22 +519,23 @@
       "disabled": "Vérification des mises à jour désactivée",
       "idle": "Aucune vérification effectuée",
       "checking": "Vérification des mises à jour…",
-      "upToDate": "Argus est à jour",
+      "upToDate": "ArgusX est à jour",
       "available": "Nouvelle version disponible : {version}",
       "downloading": "Téléchargement de {version}",
       "downloadingPercent": "Téléchargement de {version} · {percent} %",
-      "ready": "Argus {version} est prêt",
+      "ready": "ArgusX {version} est prêt",
       "installing": "Démarrage du programme d’installation de {version}…",
       "error": "Échec de la mise à jour"
     },
     "current": "Version actuelle {version} · {build}",
     "detail": {
-      "ready": "L’installation nécessite l’autorisation de l’administrateur. Argus se ferme pendant l’installation et redémarre une fois l’opération terminée.",
+      "ready": "L’installation nécessite l’autorisation de l’administrateur. ArgusX se ferme pendant l’installation et redémarre une fois l’opération terminée.",
+      "portable": "La version portable ne se met pas à jour automatiquement. Téléchargez la nouvelle version depuis la page de publication.",
       "downloaded": "Téléchargé {received} depuis {source}.",
       "downloadedOf": "Téléchargé {received} de {total} à partir de {source}.",
       "checked": "Dernière vérification : {time}.",
       "checkedFrom": "Dernière vérification : {time}, de {source}.",
-      "source": "Les mises à jour proviennent de GitHub Releases ou du miroir officiel d’Argus. La signature du programme d’installation est vérifiée avant l’installation."
+      "source": "Les mises à jour proviennent de GitHub Releases ou du miroir officiel d’ArgusX. La signature du programme d’installation est vérifiée avant l’installation."
     },
     "restart": "Redémarrer et mettre à jour",
     "download": "Télécharger",
@@ -550,7 +551,7 @@
     },
     "channel": {
       "label": "Canal de mise à jour",
-      "desc": "La version bêta bénéficie de nouvelles fonctionnalités plus tôt mais peut être moins stable que Stable. Après être passé de la version bêta à stable, Argus n’est mis à jour qu’une fois qu’une version stable est plus récente que la version actuelle.",
+      "desc": "La version bêta bénéficie de nouvelles fonctionnalités plus tôt mais peut être moins stable que Stable. Après être passé de la version bêta à stable, ArgusX n’est mis à jour qu’une fois qu’une version stable est plus récente que la version actuelle.",
       "stable": "Stable",
       "beta": "Bêta"
     },
@@ -563,7 +564,7 @@
     },
     "proxy": {
       "label": "Proxy GitHub",
-      "fallback": "Si GitHub et le miroir officiel ne sont pas disponibles, Argus essaie ce proxy, puis les autres proxys intégrés.",
+      "fallback": "Si GitHub et le miroir officiel ne sont pas disponibles, ArgusX essaie ce proxy, puis les autres proxys intégrés.",
       "only": "Toutes les demandes de mise à jour passent par ce proxy.",
       "custom": "Personnalisé…"
     },
@@ -573,15 +574,9 @@
       "label": "Adresse du proxy personnalisé",
       "save": "Enregistrer"
     },
-    "star": {
-      "title": "Rappel d’étoile",
-      "desc": "Affiche une fois par jour, en bas à droite de la fenêtre, une carte invitant à attribuer une étoile sur GitHub."
-    },
     "notify": {
       "title": "Signaler les nouvelles versions",
-      "desc": "Lorsque la fenêtre est masquée dans la zone de notification ou n’est pas au premier plan, une notification Windows signale les nouvelles versions. Cliquez dessus pour voir les nouveautés. Désactivé, seule la fenêtre affiche l’avis.",
-      "manual": "La recherche automatique des mises à jour est désactivée : les nouvelles versions ne sont signalées qu’après un clic sur « Rechercher des mises à jour ».",
-      "trayHidden": "L’icône de la zone de notification est masquée : les nouvelles versions sont signalées dans la fenêtre à son ouverture."
+      "desc": "Lorsque la fenêtre est masquée dans la zone de notification ou n’est pas au premier plan, une notification Windows signale les nouvelles versions. Cliquez dessus pour voir les nouveautés. Désactivé, seule la fenêtre affiche l’avis."
     }
   },
   "about": {
@@ -590,15 +585,9 @@
     "service": "Exécution en tant qu’utilisateur standard. Le service privilégié est connecté et effectue des actions nécessitant des droits d’administrateur.",
     "standard": "Exécution en tant qu’utilisateur standard. Les informations et les actions pour certains processus système sont limitées.",
     "whatsNew": "Nouveautés",
-    "quit": "Quitter Argus",
+    "quit": "Quitter ArgusX",
     "support": "Projet et support",
     "links": {
-      "website": {
-        "title": "Site Web Argus",
-        "download": "Télécharger",
-        "guide": "Guide",
-        "changelog": "Modifications"
-      },
       "repository": {
         "title": "Dépôt GitHub",
         "issues": "Signalements",
@@ -611,28 +600,14 @@
       "desc": "Parcourez à nouveau les paramètres et astuces essentiels.",
       "open": "Ouvrir le guide"
     },
-    "community": {
-      "title": "Commentaires et communauté",
-      "groupTitle": "Groupe QQ (chinois)",
-      "desc": "Rejoignez le groupe QQ {group} pour signaler des problèmes, proposer des fonctions ou échanger avec d’autres utilisateurs (en chinois).",
-      "join": "Rejoindre le groupe QQ",
-      "copy": "Copier le numéro du groupe",
-      "number": "numéro du groupe"
-    },
-    "channel": {
-      "title": "Chaîne Telegram",
-      "desc": "Rejoignez la chaîne Telegram {channel} pour suivre les nouvelles versions et l’actualité du projet.",
-      "join": "Rejoindre la chaîne",
-      "copy": "Copier le lien",
-      "link": "lien de la chaîne"
-    },
     "license": {
       "title": "Licence",
-      "desc": "Argus est un logiciel libre distribué sous la GNU Affero General Public License, version 3 ou toute version ultérieure (AGPL-3.0-or-later). Il peut être redistribué et modifié selon les termes de cette licence. Argus est fourni sans garantie.",
+      "desc": "ArgusX est un logiciel libre distribué sous la GNU Affero General Public License, version 3 ou toute version ultérieure (AGPL-3.0-or-later). Il peut être redistribué et modifié selon les termes de cette licence. ArgusX est fourni sans garantie.",
       "view": "Afficher la licence"
     },
     "notices": {
       "title": "Composants tiers",
+      "desc": "Composants open source inclus dans ArgusX, avec leurs licences et mentions de droits d’auteur.",
       "view": "Afficher les avis",
       "dialog": "Avis de tiers"
     },
@@ -646,7 +621,7 @@
       "desc": "Copie la version actuelle, l’état d’exécution, le matériel et les paramètres d’affichage pour les coller dans un rapport de problème.",
       "copy": "Copier les informations de diagnostic",
       "unknown": "Inconnu",
-      "version": "Version complète d’Argus",
+      "version": "Version complète d’ArgusX",
       "windows": "Version de Windows",
       "build": "Type de compilation",
       "installation": "Installation",
@@ -668,59 +643,35 @@
       "sensorReadings": "État des capteurs dans l’instantané",
       "row": "{name} : {value}"
     },
-    "discord": {
-      "title": "Serveur Discord officiel",
-      "join": "Rejoindre le serveur",
-      "link": "lien d’invitation Discord"
-    }
+    "upstreamNotice": "ArgusX est un dérivé modifié du projet open source Argus (© 2026 Argus contributors), distribué sous la licence AGPL-3.0-or-later."
   },
   "sensors": {
     "title": "Capteurs du noyau",
-    "desc": "Lit la température du CPU, les fréquences et tensions par cœur, les limites de puissance et les ventilateurs de la carte mère (nécessite le pilote PawnIO ; la désactivation conserve le pilote).",
+    "desc": "Activez d’abord le service privilégié. L’installation, la mise à jour ou le démarrage du pilote PawnIO nécessite une autorisation d’administrateur. La désactivation arrête la lecture des capteurs du noyau par ArgusX ; le pilote reste installé.",
     "off": "Désactivé ; Les capteurs Windows restent disponibles.",
-    "resume": "L’installation de PawnIO est incomplète. Les mesures peuvent aussi manquer dans d’autres applications. Après le redémarrage de Windows, réactivez les capteurs du noyau.",
     "driver": "Site Web PawnIO",
-    "repair": "Réparer le pilote",
-    "preparing": "Préparation du pilote. Confirmez la demande d’autorisation d’administrateur si elle apparaît ; la première installation nécessite le téléchargement de fichiers.",
-    "needService": "Installez d’abord le service privilégié, puis activez cette option.",
-    "driverUnavailable": "Pilote PawnIO indisponible ou inaccessible. Cliquez sur « Réparer le pilote » pour le revérifier, le réinstaller ou le démarrer.",
-    "moduleRejected": "PawnIO a rejeté le module de capteur. Cliquez sur « Réparer le pilote » pour vérifier ou mettre à jour le pilote officiel.",
-    "portableConfirm": {
-      "title": "Activer les capteurs noyau dans la version portable ?",
-      "body": "L’activation installe si nécessaire le pilote système partagé PawnIO. Comme d’autres outils de surveillance peuvent l’utiliser, désactiver cette option ou supprimer la version portable ne désinstalle pas PawnIO ; désinstallez-le séparément dans Paramètres Windows → Applications si besoin.",
-      "confirm": "Continuer"
-    }
+    "preparing": "Préparation du pilote. Confirmez la demande d’autorisation d’administrateur si elle apparaît ; la première installation nécessite le téléchargement de fichiers."
   },
   "administrator": {
+    "development": "L’autorisation d’administrateur persistante n’est pas disponible avec le rechargement à chaud de développement. Utilisez une version release.",
     "title": "Exécuter en tant qu’administrateur",
     "allow": "Autoriser l’exécution en tant qu’administrateur",
-    "desc": "Autorisez une fois à exécuter Argus en tant qu’administrateur à partir de la connexion, des raccourcis et des points d’entrée Gestionnaire des tâches.",
+    "desc": "Autorisez une fois à exécuter ArgusX en tant qu’administrateur à partir de la connexion, des raccourcis et des points d’entrée Gestionnaire des tâches.",
     "authorized": "Autorisé",
     "off": "Désactivé",
     "busy": "En cours",
     "repair": "Réparer l’autorisation",
     "currentAdmin": "Processus actuel : administrateur",
     "currentStandard": "Processus actuel : autorisations standard",
-    "restart": "Argus redémarre après la commutation, en conservant les paramètres et l’historique.",
-    "afterOnboarding": "Après l’autorisation, vous pouvez poursuivre le guide. Argus redémarre avec les droits choisis à la fin du guide.",
-    "portableConfirm": {
-      "title": "Activer l’exécution en tant qu’administrateur dans la version portable ?",
-      "body": "Cela enregistre une tâche persistante dans le Planificateur de tâches et conserve une copie protégée dans Program Files\\Argus Privileged. La version portable n’a pas d’entrée de désinstallation ; désactivez cette option ou utilisez « Nettoyer les composants système » avant de déplacer ou supprimer ce fichier. L’installeur est recommandé au quotidien.",
-      "confirm": "Activer quand même"
-    }
+    "restart": "ArgusX redémarre après la commutation, en conservant les paramètres et l’historique.",
+    "afterOnboarding": "Après l’autorisation, vous pouvez poursuivre le guide. ArgusX redémarre avec les droits choisis à la fin du guide.",
+    "standardAccount": "Ce compte n’a pas d’identité d’administrateur, le démarrage automatique de l’administrateur n’est donc pas disponible. Le service privilégié peut effectuer des actions administratives prises en charge."
   },
   "appearance": {
     "scaleTitle": "Échelle de l’interface",
     "scaleDesc": "Redimensionnez le texte, les icônes et les contrôles de 80 % à 150 %.",
     "fontTitle": "Taille de la police",
     "fontDesc": "Taille de police de base : 11 à 20 px. Les titres et le texte secondaire sont mis à l’échelle proportionnellement.",
-    "familyTitle": "Police de l’interface",
-    "familyDesc": "Utilisée pour tout le texte de l’interface. Les caractères absents de la police s’affichent avec les polices du système.",
-    "monoTitle": "Police à chasse fixe",
-    "monoDesc": "Utilisée pour les chemins, les lignes de commande, les adresses réseau et les ports.",
-    "fontDefault": "Par défaut ({name})",
-    "fontMissing": "La police {name} n’est pas installée. La police par défaut est utilisée.",
-    "fontUnsuitable": "La police {name} ne peut pas afficher le texte de l’interface. La police par défaut est utilisée.",
     "reset": "Réinitialiser",
     "saveFailed": "Impossible d’enregistrer les préférences d’interface. Vérifiez que le dossier de configuration est accessible en écriture."
   },
@@ -733,136 +684,8 @@
       "other": "Rétablir {count} programmes ignorés"
     }
   },
-  "ai": {
-    "title": "Autoriser les clients IA",
-    "desc": "Les clients IA de cet ordinateur peuvent lire les processus, les performances, l’historique, les services et les éléments de démarrage via MCP. Ils ne peuvent ni arrêter de processus ni modifier les paramètres.",
-    "scope": "Les lignes de commande, noms de compte, connexions réseau et adresses ne sont pas fournis ; les dossiers utilisateur des chemins apparaissent sous forme de variables d’environnement.",
-    "guide": "Guide",
-    "error": "Impossible d’enregistrer le paramètre : {error}",
-    "state": {
-      "on": "Activé",
-      "off": "Désactivé",
-      "failed": "Échec",
-      "checking": "Vérification"
-    },
-    "status": {
-      "title": "État de l’accès",
-      "off": "Désactivé ; les clients IA ne peuvent pas se connecter.",
-      "waiting": "En attente de la connexion d’un client IA.",
-      "last": "Dernier accès : {client}, {time}",
-      "unknownClient": "client IA",
-      "failed": "Impossible de créer le canal local (erreur {code}). Désactivez puis réactivez l’option pour réessayer."
-    },
-    "client": {
-      "title": "Configuration du client",
-      "desc": "Ajoutez cette commande aux paramètres MCP du client IA (stdio). Argus doit être en cours d’exécution pendant que le client lit les données.",
-      "copyConfig": "Copier la configuration",
-      "copyCommand": "Copier la commande",
-      "config": "configuration MCP",
-      "command": "commande"
-    },
-    "prompt": {
-      "title": "Configuration par le client IA",
-      "desc": "Copiez cette instruction et envoyez-la à un client IA capable d’exécuter des commandes ou de modifier des fichiers ; le client ajoute Argus à sa propre configuration MCP.",
-      "copy": "Copier l’instruction",
-      "what": "instruction",
-      "text": "Ajoutez Argus comme serveur MCP local (nom argus, transport stdio, commande `{program}`, arguments `{args}`) à la configuration MCP de ce client IA, puis expliquez comment la recharger pour que la modification prenne effet."
-    }
-  },
-  "fonts": {
-    "monoDesc": "Choisissez la police des chemins, des lignes de commande et des adresses réseau. Seules les polices à chasse fixe sont proposées.",
-    "search": "Rechercher des polices",
-    "loading": "Lecture des polices installées…",
-    "noMatch": "Aucune police correspondante",
-    "sampleTitle": "Processus et performances",
-    "sample": "Suivez en temps réel les processus, les performances et l’historique, et repérez les programmes qui consomment des ressources.",
-    "lacksScript": "Il manque à cette police certains caractères de la langue de l’interface. Ils s’affichent avec les polices du système.",
-    "proportionalDigits": "Les chiffres de cette police n’ont pas tous la même largeur : les valeurs qui changent peuvent se décaler.",
-    "notMonospaced": "Cette police n’est pas à chasse fixe : les caractères des chemins et des adresses ne s’alignent pas en colonnes.",
-    "apply": "Appliquer"
-  },
-  "unread": {
-    "title": "Impossible de lire le fichier de paramètres",
-    "notice": "Cette session utilise les paramètres par défaut et n’enregistre pas les modifications ; l’historique, le raccourci clavier et la recherche de mises à jour sont suspendus. Fermez le programme qui utilise le fichier, puis redémarrez Argus pour retrouver vos paramètres."
-  },
-  "search": {
-    "placeholder": "Rechercher un paramètre",
-    "noMatch": "Aucun paramètre correspondant"
-  },
-  "transfer": {
-    "title": "Fichier de configuration",
-    "desc": "Exporte les paramètres et les préférences de l’interface dans un fichier afin de les importer sur un autre ordinateur ou après une réinstallation. Argus redémarre après l’importation.",
-    "excluded": "N’inclut pas l’historique ni les réglages propres à cet ordinateur (démarrage à l’ouverture de session, autorisations, accès IA, GPU, dossiers et positions des fenêtres).",
-    "export": "Exporter…",
-    "import": "Importer…",
-    "filter": "Configuration Argus",
-    "fileStem": "Argus-configuration",
-    "exported": "Le fichier de configuration a été exporté.",
-    "confirm": {
-      "title": "Importer la configuration",
-      "body": "Les paramètres et préférences actuels de l’interface seront remplacés, puis Argus redémarrera.\n\nExporté depuis Argus {version}, {time}",
-      "action": "Importer et redémarrer"
-    },
-    "error": {
-      "export": "Impossible d’exporter le fichier de configuration : {error}",
-      "read": "Impossible de lire le fichier de configuration : {error}",
-      "tooLarge": "Le fichier de configuration dépasse 4 MiB et ne peut pas être importé.",
-      "notConfig": "Le fichier sélectionné n’est pas un fichier de configuration Argus.",
-      "newerVersion": "Ce fichier de configuration a été exporté par une version plus récente d’Argus. Veuillez d’abord mettre à jour Argus.",
-      "corrupt": "Le fichier de configuration est endommagé et ne peut pas être importé.",
-      "apply": "Impossible d’importer la configuration : {error}",
-      "restart": "La configuration a été importée, mais Argus n’a pas pu redémarrer : {error}"
-    }
-  },
   "confirmEnd": {
-    "title": "Confirmer avant de mettre fin à une tâche"
-  },
-  "portable": {
-    "useInstaller": "Télécharger l’installeur"
-  },
-  "portableCleanup": {
-    "title": "Retirer la version portable",
-    "desc": "Avant de supprimer l’exécutable, restaurez le Gestionnaire des tâches, désinstallez le service privilégié et supprimez la tâche planifiée ainsi que le démarrage automatique en une étape.",
-    "activeSummary": "Actuellement actif : {items}. Nettoyez ces éléments avant de supprimer le fichier pour éviter des services résiduels ou des raccourcis cassés du Gestionnaire des tâches.",
-    "cleanSummary": "Aucun composant système n’est actif. Vous pouvez quitter Argus et supprimer directement le fichier.",
-    "open": "Nettoyer les composants système",
-    "dialogTitle": "Nettoyer les composants système de la version portable",
-    "dialogLead": "Les éléments actifs seront restaurés et supprimés dans un ordre sûr (une seule demande administrateur si nécessaire) :",
-    "sharedScope": "Le remplacement du Gestionnaire des tâches et le service privilégié s’appliquent à tout le PC : ils sont retirés même si un autre compte ou un Argus installé les a activés. L’exécution en tant qu’administrateur et le lancement à l’ouverture de session ne sont nettoyés que pour ce compte.",
-    "statusWillRestore": "Restaurera le Gestionnaire des tâches de Windows",
-    "statusWillUninstall": "Arrêtera et supprimera le service et les fichiers protégés",
-    "statusWillRemove": "Sera supprimé",
-    "statusDeletePending": "En attente de finalisation par Windows",
-    "statusNotEnabled": "Non activé",
-    "statusChecking": "Vérification…",
-    "statusUnknown": "Vérification impossible",
-    "pawnioNote": "Le pilote partagé PawnIO n’est pas désinstallé ici ; si aucun autre logiciel ne l’utilise, désinstallez-le séparément dans Paramètres Windows → Applications.",
-    "openApps": "Ouvrir Applications",
-    "deleteData": "Supprimer aussi les réglages, l’historique et les journaux",
-    "deleteDataHint": "Supprime définitivement les dossiers de configuration et d’historique de ce compte.",
-    "run": "Nettoyer",
-    "running": "Nettoyage des composants système ; validez l’invite administrateur si elle apparaît…",
-    "doneTitle": "Composants système nettoyés",
-    "doneBody": "Vous pouvez maintenant quitter Argus et supprimer l’exécutable portable.",
-    "doneDeletePending": "Le service privilégié est marqué pour suppression et disparaîtra après la fermeture des outils qui le consultent ou au redémarrage de Windows. Vous pouvez maintenant quitter Argus et supprimer le fichier.",
-    "doneCopyLocked": "Le service, la tâche planifiée et le remplacement du Gestionnaire des tâches ont été retirés ; la copie protégée en cours d’exécution sera supprimée au prochain redémarrage de Windows. Vous pouvez maintenant quitter Argus et supprimer le fichier.",
-    "doneDataLeft": "Des fichiers de ces dossiers restent utilisés et peuvent être supprimés après avoir quitté Argus : {paths}",
-    "nothingToClean": "Aucun composant système à nettoyer. Vous pouvez quitter Argus et supprimer directement le fichier.",
-    "uncertain": "L’état de certains composants système n’a pas pu être vérifié. Lancez le nettoyage avant de supprimer le fichier ; il les vérifie à nouveau et retire ceux qui sont encore actifs.",
-    "revealAndQuit": "Afficher le fichier et quitter",
-    "quitOnly": "Quitter Argus",
-    "failed": "Échec du nettoyage : {error}"
-  },
-  "nameMarks": {
-    "title": "Indicateurs à côté des noms",
-    "desc": "Indique après le nom, sur les pages Processus et Historique, l’état et la nature du programme.",
-    "hung": "Programmes qui ne répondent pas",
-    "hungDesc": "Lorsqu’une fenêtre du processus cesse de répondre. Les processus suspendus sont exclus.",
-    "x86": "Programmes 32 bits",
-    "elevated": "Exécutés en tant qu’administrateur",
-    "elevatedDesc": "Uniquement les processus des sessions utilisateur qui ne sont pas des processus système.",
-    "signature": "Signature numérique",
-    "signatureDesc": "Signale les programmes non signés ou dont la signature n’est pas valide. Si cette option est désactivée, les signatures ne sont vérifiées que lorsque la colonne « Signature numérique » est affichée ou que les détails sont ouverts.",
-    "summary": "{on} sur {total} activés"
+    "title": "Confirmer avant de terminer les processus",
+    "desc": "Demander avant de terminer un processus ou une arborescence ; maintenez Maj lors de la fin pour ignorer cette confirmation."
   }
 }

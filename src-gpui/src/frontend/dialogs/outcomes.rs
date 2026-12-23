@@ -75,15 +75,9 @@ pub(in crate::frontend::dialogs) fn valid_task(command: &str) -> bool {
 }
 
 pub(in crate::frontend::dialogs) fn hex_code(code: &Value) -> Option<String> {
-    code.as_i64().filter(|code| *code != 0).map(|code| {
-        let code = code as u32;
-        let hresult = if code <= u32::from(u16::MAX) {
-            argus_core::os_message::win32_to_hresult(code)
-        } else {
-            code
-        };
-        tr!("tasks.code", code = format!("0x{hresult:08X}"))
-    })
+    code.as_i64()
+        .filter(|code| *code != 0)
+        .map(|code| tr!("tasks.code", code = format!("0x{:08X}", code as u32)))
 }
 
 /// The executable name as the processes report it, else as given.
@@ -100,8 +94,153 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        use crate::app_command::{AppReply, PendingCommand};
+        use crate::app_command::{AppCommand, AppReply, PendingCommand, RequestMeta};
+        if let AppReply::MemoryClean(report) = reply {
+            self.notify_memory_clean_toast(report);
+            self.request(
+                AppCommand::GetSettings,
+                Some("settings"),
+                RequestMeta::default(),
+                window,
+                cx,
+            );
+            return;
+        }
+        if let AppReply::DpcTweakReport(report) = reply {
+            let reverting = matches!(pending, PendingCommand::Unit("revert_dpc_tweaks"));
+            self.notify_dpc_tweak_toast(report, reverting);
+            self.request(
+                AppCommand::DpcTweaksStatus,
+                Some("dpcTweaks"),
+                RequestMeta::default(),
+                window,
+                cx,
+            );
+            return;
+        }
+        if self.scheduling_command_completed(pending, meta, reply, window, cx) {
+            return;
+        }
         match pending {
+            PendingCommand::Pid {
+                command: "suspend_process",
+                ..
+            } => {
+                let name = meta.target_name.as_deref().unwrap_or("");
+                let msg = match (meta.tree, meta.resume) {
+                    (true, true) => tr!("actions.suspendTree.resumed", name = name),
+                    (true, false) => tr!("actions.suspendTree.done", name = name),
+                    (false, true) => tr!("actions.suspend.off.done", name = name),
+                    (false, false) => tr!("actions.suspend.on.done", name = name),
+                };
+                self.notify_toast(ToastKind::Success, msg);
+            }
+            PendingCommand::Pid {
+                command: "trim_working_set",
+                ..
+            } => {
+                let reclaimed = match reply {
+                    AppReply::ReclaimedBytes(bytes) => *bytes,
+                    _ => 0,
+                };
+                let name = meta.target_name.as_deref().unwrap_or("");
+                self.notify_toast(
+                    ToastKind::Success,
+                    tr!(
+                        "actions.trimMemory.done",
+                        name = name,
+                        size = theme::bytes(reclaimed as f64, false)
+                    ),
+                );
+            }
+            PendingCommand::Pid {
+                command: "control_process_window",
+                ..
+            } if meta.window_action.is_some() => {
+                let name = meta.target_name.as_deref().unwrap_or("");
+                let msg = match meta.window_action {
+                    Some("toggleTopmost") => tr!("actions.window.done.topmost", name = name),
+                    _ => tr!("actions.window.done.center", name = name),
+                };
+                self.notify_toast(ToastKind::Success, msg);
+            }
+            PendingCommand::Unit("xlst_clean_memory") => {
+                self.notify_toast(ToastKind::Success, label("governor.xlst.cleanTriggered"));
+            }
+            PendingCommand::Unit("import_governor_profile") => {
+                if let AppReply::OptionalGovernorState(Some(state)) = reply {
+                    if let Ok(val) = serde_json::to_value(state) {
+                        self.data.insert("governor".into(), val);
+                    }
+                    self.request(
+                        AppCommand::GetSettings,
+                        Some("settings"),
+                        RequestMeta::default(),
+                        window,
+                        cx,
+                    );
+                    self.notify_toast(ToastKind::Success, label("governor.profile.imported"));
+                }
+            }
+            PendingCommand::Unit("export_governor_profile") => {
+                if matches!(reply, AppReply::Bool(true)) {
+                    self.notify_toast(ToastKind::Success, label("governor.profile.exported"));
+                }
+            }
+            PendingCommand::Unit("export_config") => {
+                if matches!(reply, AppReply::Bool(true)) {
+                    self.notify_toast(ToastKind::Success, label("settings.data.config.exported"));
+                }
+            }
+            PendingCommand::Unit("import_config") => {
+                if matches!(reply, AppReply::Bool(true)) {
+                    self.request(
+                        AppCommand::GetSettings,
+                        Some("settings"),
+                        RequestMeta::default(),
+                        window,
+                        cx,
+                    );
+                    self.notify_toast(ToastKind::Success, label("settings.data.config.imported"));
+                }
+            }
+            PendingCommand::Unit("set_gamemode" | "toggle_gamemode") => {
+                if let AppReply::GamemodeToggle(outcome) = reply {
+                    if let Ok(val) = serde_json::to_value(&outcome.view) {
+                        self.data.insert("governor".into(), val);
+                    }
+                    self.notify_gamemode_transition(
+                        outcome.enabled,
+                        outcome.launched,
+                        &outcome.errors,
+                    );
+                }
+            }
+            PendingCommand::Unit(
+                "save_governor_profile"
+                | "set_governor_profile"
+                | "set_probalance"
+                | "set_memory_guard"
+                | "set_governor_dry_run"
+                | "sync_blocked_programs"
+                | "clear_governance_events"
+                | "set_gamemode_actions"
+                | "set_gamemode_hotkey"
+                | "set_gamemode_hotkey_enabled",
+            ) => {
+                if let AppReply::GovernorState(state) = reply
+                    && let Ok(val) = serde_json::to_value(state)
+                {
+                    self.data.insert("governor".into(), val);
+                }
+                self.request(
+                    AppCommand::GetSettings,
+                    Some("settings"),
+                    RequestMeta::default(),
+                    window,
+                    cx,
+                );
+            }
             PendingCommand::Unit("delete_service") => {
                 let name = deleted_name("delete_service", meta);
                 let pending_delete = matches!(reply, AppReply::ServiceDeletion(del) if del.pending);
@@ -121,11 +260,6 @@ impl Desktop {
                 self.poll_page(window, cx);
             }
             PendingCommand::Unit("complete_onboarding") => self.onboarding_saved(window, cx),
-            PendingCommand::Unit("portable_cleanup") => {
-                if let AppReply::PortableCleanup(report) = reply {
-                    self.portable_cleanup_finished(report.clone(), window, cx);
-                }
-            }
             PendingCommand::Unit("batch") => {
                 if let AppReply::Batch(batch) = reply {
                     self.batch_done(batch);
@@ -134,6 +268,7 @@ impl Desktop {
             PendingCommand::Unit("pick_path") => {
                 self.overlay.busy.remove("pick");
                 let AppReply::OptionalText(Some(path)) = reply else {
+                    self.overlay.busy.remove("pickHistory");
                     return;
                 };
                 let path = path.as_str();
@@ -152,6 +287,11 @@ impl Desktop {
                     }
                     Some(ModalKind::FileLock) => {
                         self.search_lockers(vec![path.to_owned()], window, cx)
+                    }
+                    // A folder for the history, from its settings card.
+                    None if self.overlay.busy.remove("pickHistory") => {
+                        self.data.insert("historyMoveTo".into(), json!(path));
+                        self.data.insert("historyMoveRecords".into(), json!(true));
                     }
                     _ => {}
                 }
@@ -191,24 +331,28 @@ impl Desktop {
                     self.recheck_lockers(window, cx);
                 }
             }
-            PendingCommand::Unit("set_tray") if meta.tray_hidden => {
-                self.notify_toast_for(ToastKind::Info, label("components.tray.hide.toast"), 4500)
-            }
-            // Closing the window asked to keep Argus running: it closes now
-            // as it would have with the setting on.
-            PendingCommand::Unit("set_close_to_tray") if meta.keep_running => {
-                if let Some(main) = self.host.get_window("main") {
-                    crate::shell::hide_main(&main);
-                }
-            }
             PendingCommand::Unit("set_theme") => {
                 let saved = self.host.settings().get();
-                self.set_theme(crate::platform::is_dark(saved.theme), window, cx);
+                self.set_theme(
+                    crate::platform::is_dark(saved.theme),
+                    saved.theme == crate::settings::Theme::Black,
+                    window,
+                    cx,
+                );
             }
             PendingCommand::Unit("privileged_service_status") => {
                 if let AppReply::PrivilegedServiceStatus(status) = reply {
                     self.overlay.errors.remove("privilegeStatus");
                     self.notice_service_damage(status);
+                    if !self.perf.dpc.paused
+                        && !self.options.test
+                        && self.options.fixture.is_none()
+                        && self.dpc_window_active
+                        && self.privileged()
+                        && self.perf.dpc.state != argus_app::dpc::DpcSessionState::Running
+                    {
+                        self.poll_dpc(window, cx);
+                    }
                 }
             }
             PendingCommand::Pid {
@@ -247,8 +391,36 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        use crate::app_command::{HostActionError, PendingCommand};
+        use crate::app_command::{AppCommand, HostActionError, PendingCommand, RequestMeta};
+        if self.scheduling_command_failed(pending, meta, &message, window, cx) {
+            window.refresh();
+            return;
+        }
         match pending {
+            PendingCommand::Unit("set_gamemode_hotkey" | "set_gamemode_hotkey_enabled") => {
+                self.overlay.errors.insert("gamemodeHotkey".into(), message);
+                self.request(
+                    AppCommand::GovernorState,
+                    Some("governor"),
+                    RequestMeta::default(),
+                    window,
+                    cx,
+                );
+                self.request(
+                    AppCommand::GetSettings,
+                    Some("settings"),
+                    RequestMeta::default(),
+                    window,
+                    cx,
+                );
+                cx.notify();
+            }
+            PendingCommand::Unit("sync_blocked_programs") => {
+                self.overlay
+                    .errors
+                    .insert("blockedPrograms".into(), message);
+                cx.notify();
+            }
             PendingCommand::Unit("run_task") => {
                 self.overlay.busy.remove("task");
                 let err_kind = error.kind();
@@ -265,20 +437,23 @@ impl Desktop {
                 {
                     input.update(cx, |state, cx| state.focus(window, cx));
                 }
-                self.show_task_failure(if matches!(error, HostActionError::Message(_)) {
-                    json!({"kind": "os"})
-                } else {
-                    error.to_value()
-                });
+                if let Some(modal) = self.task_modal_mut() {
+                    modal.args["failure"] = if matches!(error, HostActionError::Message(_)) {
+                        json!({"kind": "os"})
+                    } else {
+                        error.to_value()
+                    };
+                }
             }
             PendingCommand::Unit("pick_path") => {
                 self.overlay.busy.remove("pick");
+                self.overlay.busy.remove("pickHistory");
                 self.notify_toast(ToastKind::Error, message);
             }
             PendingCommand::Unit("find_lockers") => {
                 let text_error = if error.kind() == "notFound" {
                     label("fileLock.error.notFound")
-                } else if error.cause().is_some() {
+                } else if error.kind() == "os" {
                     message
                 } else {
                     tr!("fileLock.error.failed", error = message)
@@ -310,14 +485,6 @@ impl Desktop {
                 self.notify_toast_for(ToastKind::Error, message, 8000);
             }
             PendingCommand::Unit("sign_out_user") => self.signed_out(Some((error, &message))),
-            PendingCommand::Unit("portable_cleanup") => self.portable_cleanup_failed(message),
-            // The host's message is Windows's words alone: say what failed.
-            PendingCommand::Unit("reveal_in_explorer") => {
-                self.notify_toast(
-                    ToastKind::Error,
-                    tr!("common.openFileLocationFailed", error = message.trim()),
-                );
-            }
             PendingCommand::Unit("open_user_accounts") => {
                 self.notify_toast(ToastKind::Error, label("processes.user.manageFailed"));
             }
@@ -372,23 +539,6 @@ impl Desktop {
 #[cfg(test)]
 mod delete_tests {
     use super::runs_from_windows;
-
-    #[test]
-    fn task_codes_normalize_win32_and_preserve_hresult() {
-        use super::hex_code;
-        use serde_json::json;
-        crate::catalog::register();
-        let hresult = |bits: u32| {
-            Some(argus_core::tr!(
-                "tasks.code",
-                code = format!("0x{bits:08X}")
-            ))
-        };
-        assert_eq!(hex_code(&json!(2)), hresult(0x8007_0002));
-        assert_eq!(hex_code(&json!(0x8000_4005u32)), hresult(0x8000_4005));
-        assert_eq!(hex_code(&json!(-2147467259i32)), hresult(0x8000_4005));
-        assert_eq!(hex_code(&json!(0)), None);
-    }
 
     #[test]
     fn services_of_windows_are_told_by_their_program() {

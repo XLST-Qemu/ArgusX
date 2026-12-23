@@ -2,7 +2,7 @@
 use super::*;
 use std::sync::Weak;
 
-#[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ResourceKind {
     Cpu,
@@ -13,14 +13,14 @@ pub enum ResourceKind {
     Disk,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+#[derive(Debug, Serialize)]
 pub struct HistoryTop {
     pub name: String,
     pub share: f64,
     pub mean: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum HistoryEvent {
     Resource {
@@ -38,62 +38,8 @@ pub enum HistoryEvent {
         gap: Gap,
     },
 }
-/// What a gap among the events is told as.
-const GAP_KIND: &str = "gap";
-/// Read back as told: an event is a gap by its kind, and a resource's by the
-/// resource its kind names.
-impl<'de> serde::Deserialize<'de> for HistoryEvent {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(serde::Deserialize)]
-        enum GapKind {
-            #[serde(rename = "gap")]
-            Gap,
-        }
-        #[derive(serde::Deserialize)]
-        #[serde(untagged)]
-        enum Told {
-            Resource {
-                kind: ResourceKind,
-                from: i64,
-                to: i64,
-                peak: f64,
-                #[serde(rename = "peakAt")]
-                peak_at: i64,
-                top: Option<HistoryTop>,
-            },
-            Gap {
-                #[serde(rename = "kind")]
-                _kind: GapKind,
-                #[serde(flatten)]
-                gap: Gap,
-            },
-        }
-        Ok(match Told::deserialize(deserializer)? {
-            Told::Resource {
-                kind,
-                from,
-                to,
-                peak,
-                peak_at,
-                top,
-            } => Self::Resource {
-                kind,
-                from,
-                to,
-                peak,
-                peak_at,
-                top,
-            },
-            Told::Gap { gap, .. } => Self::Gap {
-                kind: GAP_KIND,
-                gap,
-            },
-        })
-    }
-}
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
-#[serde(default)]
+#[derive(Debug, Default, Serialize)]
 pub struct HistoryEvents {
     pub events: Vec<HistoryEvent>,
     pub truncated: bool,
@@ -269,7 +215,11 @@ impl Observation {
 }
 
 fn scan_day(path: &Path, idx: &Arc<Index>, from: i64, to: i64) -> Option<Arc<[EventMinute]>> {
-    let resolution = if idx.is_sealed() { MINUTE_MS } else { FRAME_MS };
+    let resolution = if idx.version == MINUTE_VERSION {
+        MINUTE_MS
+    } else {
+        FRAME_MS
+    };
     let day = DayRead::open(
         path,
         idx.day,
@@ -298,22 +248,20 @@ fn scan_day(path: &Path, idx: &Arc<Index>, from: i64, to: i64) -> Option<Arc<[Ev
         let Some(row) = day.row(i) else { continue };
         let mut start = row.ts().max(from);
         let next = idx
-            .frame_day_ms(i + 1)
-            .map_or(to, |ms| idx.day * DAY_MS + i64::from(ms));
+            .frames
+            .get(i + 1)
+            .map_or(to, |f| idx.day * DAY_MS + i64::from(f.0));
         let end = (row.ts() + row.span()).min(to).min(next);
         if start >= end {
             continue;
         }
-        if idx.is_sealed() && (start != row.ts() || end != row.ts() + MINUTE_MS) {
-            let overlaps = if idx.version == MINUTE_VERSION {
-                day.v6_minute_intervals_overlap(i, start, end)
-            } else {
-                day.minute(i)
-                    .is_some_and(|m| m.intervals().any(|(a, b)| a < end && b > start))
-            };
-            if !overlaps {
-                continue;
-            }
+        if idx.version == MINUTE_VERSION
+            && (start != row.ts() || end != row.ts() + MINUTE_MS)
+            && !day
+                .minute(i)
+                .is_some_and(|m| m.intervals().any(|(a, b)| a < end && b > start))
+        {
+            continue;
         }
         let obs = Observation::read(&row, &keys);
         while start < end {
@@ -418,7 +366,7 @@ fn visit_minutes(
             std::thread::scope(|scope| {
                 for d in others
                     .iter_mut()
-                    .filter(|d| d.minutes.is_none() && d.idx.frame_len() >= 720)
+                    .filter(|d| d.minutes.is_none() && d.idx.frames.len() >= 720)
                 {
                     let _ = std::thread::Builder::new().spawn_scoped(scope, || d.load());
                 }
@@ -596,14 +544,7 @@ pub fn events(dir: &Path, from: i64, to: i64) -> Option<HistoryEvents> {
         gap.from = gap.from.max(from);
         gap.to = gap.to.min(to);
         if gap.to.saturating_sub(gap.from) >= RULES.gap_minutes * MINUTE_MS {
-            found.insert(
-                gap.from,
-                None,
-                HistoryEvent::Gap {
-                    kind: GAP_KIND,
-                    gap,
-                },
-            );
+            found.insert(gap.from, None, HistoryEvent::Gap { kind: "gap", gap });
         }
         true
     });

@@ -75,9 +75,9 @@ export default function HistoryRaster({
   useEffect(() => {
     const forget = () => resolved.current.clear();
     const watch = new MutationObserver(forget);
-    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme"] });
+    watch.observe(document.documentElement, { attributes: true });
     const app = host.current?.closest(".argus-app");
-    if (app) watch.observe(app, { attributes: true, attributeFilter: ["class", "style", "data-mode"] });
+    if (app) watch.observe(app, { attributes: true });
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     scheme.addEventListener("change", forget);
     return () => {

@@ -12,26 +12,26 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-!if "${BUNDLEID}" == "dev.argus.taskmanager"
-  ; Restart Manager (CheckIfAppIsRunning) closed only $INSTDIR's argus.exe. An
-  ; Argus the task manager replacement opened, left in the tray, is a copy in
+!if "${BUNDLEID}" == "dev.argusx.taskmanager"
+  ; Restart Manager (CheckIfAppIsRunning) closed only $INSTDIR's argusx.exe. An
+  ; ArgusX the task manager replacement opened, left in the tray, is a copy in
   ; the service's folder: it would keep the single-instance lock, so every
   ; start after the upgrade would go to the old version until it exits. The
-  ; new argus.exe ends it, which also lets the refresh below delete it.
+  ; new argusx.exe ends it, which also lets the refresh below delete it.
   ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --argus-close-copies'
   ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --argus-admin-refresh'
 
   ; The installer already runs elevated: bring an installed privileged service
   ; to this version now, so an update needs no second administrator prompt.
-  ; The new argus.exe brings an enabled task manager replacement along, which
-  ; stays on; when anything fails, Argus offers the update when it starts.
+  ; The new argusx.exe brings an enabled task manager replacement along, which
+  ; stays on; when anything fails, ArgusX offers the update when it starts.
   ; A service whose program file is gone comes back with this update. One
   ; whose authorization record is gone is left as it is (exit 0x20000009):
   ; nothing says which account to authorize, and this installer may run as
-  ; another one. Argus reads the service's state itself when it starts, says
+  ; another one. ArgusX reads the service's state itself when it starts, says
   ; that it is damaged and offers the repair. Never blocks the install.
   ClearErrors
-  ReadRegStr $1 HKLM "SYSTEM\CurrentControlSet\Services\ArgusPrivileged" "ImagePath"
+  ReadRegStr $1 HKLM "SYSTEM\CurrentControlSet\Services\ArgusXPrivileged" "ImagePath"
   ${IfNot} ${Errors}
     !insertmacro ARGUS_TEXT $2 ArgusServiceUpdating
     DetailPrint "$2"
@@ -40,24 +40,24 @@
   ${EndIf}
 !endif
 
-  ; An update replaces argus.exe, and the refresh above argus.ico, under the
+  ; An update replaces argusx.exe, and the refresh above argusx.ico, under the
   ; same names. Explorer caches icons by path and index, so the shortcuts on
   ; the desktop and pinned to the taskbar, and the taskbar button, would keep
-  ; the previous version's icon until Explorer restarts. The new argus.exe
+  ; the previous version's icon until Explorer restarts. The new argusx.exe
   ; makes the shell drop that cache and the taskbar reread its pinned items:
   ; SHCNE_ASSOCCHANGED from this 32-bit installer itself has no effect.
   ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --argus-refresh-icons'
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
-!if "${BUNDLEID}" == "dev.argus.taskmanager"
+!if "${BUNDLEID}" == "dev.argusx.taskmanager"
   ; An installer that uninstalls before upgrading (the base template offers it;
-  ; Argus's upgrade in place) runs the old uninstaller in place (with _?=). A
+  ; ArgusX's upgrade in place) runs the old uninstaller in place (with _?=). A
   ; real uninstall, from Apps or from uninstall.exe, runs a copy from %TEMP%.
   ; Reinstalling keeps both.
   ${If} $EXEDIR != $INSTDIR
-    ; Restart Manager (CheckIfAppIsRunning) closes only $INSTDIR's argus.exe.
-    ; An Argus the task manager replacement opened is a copy in the service's
+    ; Restart Manager (CheckIfAppIsRunning) closes only $INSTDIR's argusx.exe.
+    ; An ArgusX the task manager replacement opened is a copy in the service's
     ; folder: left running, it keeps the single-instance lock and its settings,
     ; so the next install's first start goes to it (no onboarding though the
     ; data was deleted, the old settings written back). Ending it first also
@@ -76,14 +76,14 @@
     ; may have deleted the registration and left its files: those go without a
     ; question. --argus-service-remove does only that then, and returns 0.
     ClearErrors
-    ReadRegStr $1 HKLM "SYSTEM\CurrentControlSet\Services\ArgusPrivileged" "ImagePath"
+    ReadRegStr $1 HKLM "SYSTEM\CurrentControlSet\Services\ArgusXPrivileged" "ImagePath"
     ${If} ${Errors}
       ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --argus-service-remove'
     ${EndIf}
 
     !insertmacro ARGUS_TEXT $2 ArgusRemoveService
     ClearErrors
-    ReadRegStr $1 HKLM "SYSTEM\CurrentControlSet\Services\ArgusPrivileged" "ImagePath"
+    ReadRegStr $1 HKLM "SYSTEM\CurrentControlSet\Services\ArgusXPrivileged" "ImagePath"
     ${IfNot} ${Errors}
     ${AndIf} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION "$2" /SD IDYES IDYES`
       ClearErrors
@@ -113,8 +113,7 @@
     ; Last, after the helpers above may have written failure reports: remove
     ; them, the PawnIO setup lock and staging leftovers from Program Files\Argus
     ; Privileged\setup (and Argus Sensor Setup, where 0.5 and earlier kept them),
-    ; then the empty folders. Never blocks the uninstall. The PawnIO driver
-    ; itself is shared and stays; the done page (un.ArgusPageDone) says so.
+    ; then the empty folders. Never blocks the uninstall.
     ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --argus-sensor-setup-remove'
     ClearErrors
   ${EndIf}

@@ -4,7 +4,7 @@ use super::*;
 
 #[derive(Clone)]
 pub(in crate::frontend) struct Target {
-    page: Page,
+    page: String,
     row: Option<String>,
     column: Option<String>,
 }
@@ -44,11 +44,18 @@ impl Desktop {
                                 )
                             })
                             .map(|index| app.process.rows[index].key.clone());
-                        let column = (app.nav.page == Page::Processes)
-                            .then(|| app.header_column_at(event.start_position))
+                        let column = matches!(app.nav.page.as_str(), "processes" | "startup")
+                            .then(|| {
+                                app.table_chrome
+                                    .header_bounds
+                                    .borrow()
+                                    .iter()
+                                    .find(|(_, bounds)| bounds.contains(&event.start_position))
+                                    .map(|(key, _)| key.clone())
+                            })
                             .flatten();
                         *target.borrow_mut() = Some(Target {
-                            page: app.nav.page,
+                            page: app.nav.page.clone(),
                             row,
                             column,
                         });
@@ -88,7 +95,7 @@ impl Desktop {
                                     this.open_row_menu(row, window, cx);
                                 }
                             } else {
-                                this.process_header_menu(target.column, None, window, cx);
+                                this.table_header_menu(target.column, None, window, cx);
                             }
                         });
                     });

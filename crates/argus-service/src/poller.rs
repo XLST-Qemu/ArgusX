@@ -5,8 +5,6 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-mod cadence;
-
 #[derive(Clone)]
 pub(crate) struct CachedSnapshot<T> {
     pub value: T,
@@ -22,7 +20,6 @@ pub(crate) struct HostSnapshotPoller<T> {
     signal: Option<Signal>,
     cache: Arc<Mutex<Option<CachedSnapshot<T>>>>,
     last: Option<CachedSnapshot<T>>,
-    cleared: Option<Instant>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -58,7 +55,6 @@ impl<T: Send + 'static> HostSnapshotPoller<T> {
             signal: thread.is_some().then_some(Signal::Trigger(tx)),
             cache,
             last: None,
-            cleared: None,
             thread,
         }
     }
@@ -73,7 +69,7 @@ impl<T: Send + 'static> HostSnapshotPoller<T> {
         let thread = std::thread::Builder::new()
             .name(name.into())
             .spawn(move || {
-                cadence::run(rx, || {
+                crate::sensors::poll::run(rx, || {
                     // The host sampler can still be blocked in a driver when
                     // the window receives the suspend notification.
                     let Some(value) = argus_core::standby::read(&mut read) else {
@@ -98,7 +94,6 @@ impl<T: Send + 'static> HostSnapshotPoller<T> {
             signal: thread.is_some().then_some(Signal::Cadence(tx)),
             cache,
             last: None,
-            cleared: None,
             thread,
         }
     }
@@ -124,7 +119,6 @@ impl<T> HostSnapshotPoller<T> {
     {
         if let Ok(guard) = self.cache.try_lock()
             && let Some(snapshot) = guard.as_ref()
-            && self.cleared.is_none_or(|at| snapshot.received >= at)
         {
             self.last = Some(snapshot.clone());
         }
@@ -133,7 +127,6 @@ impl<T> HostSnapshotPoller<T> {
 
     pub(crate) fn clear_last(&mut self) {
         self.last = None;
-        self.cleared = Some(Instant::now());
     }
 
     #[cfg(test)]

@@ -1,0 +1,147 @@
+{
+  "loading": "Cargando configuración de memoria…",
+  "lastClean": "Última limpieza: {time}",
+  "neverCleaned": "Aún sin limpiezas",
+  "overview": {
+    "title": "Resumen de memoria",
+    "desc": "Composición de la memoria física y cachés recuperables",
+    "summary": "{percent} % en uso",
+    "used": "En uso",
+    "usedValue": "{used} / {total}",
+    "percentNote": "{percent} % de la memoria física",
+    "reclaimable": "Recuperable",
+    "reclaimableNote": "Lista de espera + páginas modificadas",
+    "cached": "Caché",
+    "commit": "Comprometida",
+    "commitNote": "Límite {limit}",
+    "kernel": "Grupo del kernel",
+    "kernelNote": "Paginado / no paginado",
+    "compressed": "Comprimida",
+    "compressedNote": "Almacén comprimido {stored}"
+  },
+  "composition": {
+    "used": "En uso",
+    "modified": "Modificada",
+    "standby": "En espera",
+    "free": "Libre"
+  },
+  "cleaner": {
+    "title": "Limpieza de memoria",
+    "desc": "Recorta los conjuntos de trabajo de los procesos y vacía cachés del kernel recuperables a demanda"
+  },
+  "preset": {
+    "gentle": "Suave",
+    "gentleDesc": "Solo recorta los conjuntos de trabajo de los procesos; conserva la lista de espera y la caché de archivos para que las aplicaciones respondan",
+    "deep": "Profunda",
+    "deepDesc": "Recorta los conjuntos de trabajo y vacía la lista de espera, la espera de baja prioridad, la lista de páginas modificadas y la caché del sistema de archivos",
+    "workingSets": "Conjuntos de trabajo",
+    "workingSetsDesc": "Solo libera páginas no usadas de los conjuntos de trabajo; no vacía la caché del sistema",
+    "custom": "Personalizada",
+    "customDesc": "Elija abajo exactamente qué regiones limpiar"
+  },
+  "actions": {
+    "cleaning": "Limpiando…",
+    "cleanNow": "Limpiar ahora",
+    "targetSummary": "{preset} · {count} objetivos",
+    "adminHint": "Algunos objetivos requieren permisos de administrador",
+    "apply": "Aplicar",
+    "save": "Guardar"
+  },
+  "targets": {
+    "title": "Objetivos de limpieza",
+    "hint": "Haga clic en un objetivo para alternarlo; editarlo cambia el perfil a Personalizada. Se requieren permisos de administrador para la lista de espera y la caché de archivos sin el servicio privilegiado.",
+    "workingSets": {
+      "name": "Conjuntos de trabajo de procesos",
+      "desc": "Libera páginas físicas no usadas de procesos en segundo plano (omite primer plano, juegos, audio y procesos protegidos)"
+    },
+    "lowPriorityStandby": {
+      "name": "Lista de espera de baja prioridad",
+      "desc": "Descarta primero las páginas en caché marcadas como baja prioridad; poco impacto en aplicaciones activas"
+    },
+    "standbyList": {
+      "name": "Lista de espera",
+      "desc": "Vacía todas las páginas en espera; las aplicaciones pueden necesitar recargar archivos del disco después"
+    },
+    "systemFileCache": {
+      "name": "Caché del sistema de archivos",
+      "desc": "Contrae el conjunto de trabajo de la caché de archivos del kernel"
+    },
+    "modifiedPageList": {
+      "name": "Lista de páginas modificadas",
+      "desc": "Escribe las páginas sucias en disco antes de recuperarlas"
+    },
+    "combinePages": {
+      "name": "Combinar páginas de memoria",
+      "desc": "Pide al kernel que combine páginas idénticas y deduplique memoria"
+    }
+  },
+  "risk": {
+    "low": "Poco impacto",
+    "medium": "Puede causar tirones"
+  },
+  "result": {
+    "summary": "Liberado {freed} · {before} % → {after} %"
+  },
+  "guard": {
+    "title": "Guardián de memoria",
+    "desc": "Recorta automáticamente el conjunto de trabajo de procesos inactivos de alto consumo ante presión sostenida de memoria (omite primer plano, juegos, audio y protegidos)",
+    "enabled": "Activar recorte automático",
+    "highPercent": "Umbral alto (%)",
+    "sustainSecs": "Duración (s)",
+    "minWorkingSetMb": "Mínimo por proceso (MB)",
+    "cooldownSecs": "Enfriamiento (s)",
+    "stats": "Recortes {count} · Liberado {reclaimed}",
+    "invalid": "Parámetros no válidos: el umbral debe ser 50–99 y el mínimo al menos 32 MB.",
+    "yieldedBadge": "Cedido al limpiador de XLST-ACE",
+    "apply": "Aplicar"
+  },
+  "auto": {
+    "title": "Limpieza automática",
+    "desc": "Limpia en segundo plano cuando sube la presión de memoria o según un horario fijo; funciona también desde la bandeja",
+    "summary": "Umbral {threshold} % · cada {interval} min · enfriamiento {cooldown} s",
+    "threshold": "Limpiar al alcanzar el umbral alto",
+    "thresholdDesc": "Inicia la limpieza cuando el uso de memoria física alcanza el umbral",
+    "thresholdPercent": "Umbral de activación (%)",
+    "interval": "Limpiar según horario",
+    "intervalDesc": "Inicia la limpieza cuando transcurre el intervalo",
+    "intervalMinutes": "Intervalo (minutos)",
+    "cooldown": "Enfriamiento (segundos)",
+    "invalid": "Valores no válidos: umbral 50–95, intervalo 5–1440 min, enfriamiento 10–3600 s.",
+    "nextHint": "El enfriamiento evita limpiezas repetidas por instantáneas consecutivas."
+  },
+  "hotkey": {
+    "title": "Atajo de limpieza",
+    "desc": "Atajo global para ejecutar el perfil actual sin abrir ArgusX",
+    "placeholder": "p. ej., Ctrl+Alt+M",
+    "enabled": "Activar atajo",
+    "note": "Haga clic en Guardar tras escribir una combinación; la limpieza se ejecuta en segundo plano y avisa mediante notificación.",
+    "error": {
+      "taken": "Este atajo ya lo usa otra aplicación.",
+      "conflict": "Este atajo entra en conflicto con otro atajo de ArgusX.",
+      "invalid": "Combinación de atajo no válida.",
+      "failed": "No se pudo registrar el atajo.",
+      "saveFailed": "No se pudo guardar el atajo."
+    }
+  },
+  "history": {
+    "title": "Historial de limpiezas",
+    "desc": "Limpiezas recientes, memoria liberada y si la elevación fue incompleta",
+    "summary": "{count} registros · {freed} liberados",
+    "empty": "Aún no hay registros de limpieza",
+    "totalNote": "Total liberado en registros recientes: {freed}",
+    "triggers": {
+      "manual": "Manual",
+      "threshold": "Umbral",
+      "interval": "Horario",
+      "hotkey": "Atajo"
+    },
+    "delta": "{before} % → {after} %",
+    "duration": "{ms} ms",
+    "admin": "Falta admin"
+  },
+  "toast": {
+    "freed": "Liberado {freed} · memoria {before} % → {after} %",
+    "admin": "Liberado {freed} · memoria {before} % → {after} % (algunos objetivos requieren permisos de administrador)",
+    "failed": "Error al limpiar la memoria: {error}"
+  }
+}

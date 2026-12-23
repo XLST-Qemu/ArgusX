@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { aboutOf, parseSteps, pickFrames, refusals, resizes, runOptions, runSeconds, settles, stepAudits, summary, unlike, unmet, unwanted, verdict } from "../lib/ui-shots.mjs";
-import { outdatedSize, windowProbe } from "../lib/window-probe.mjs";
+import { aboutOf, parseSteps, pickFrames, runOptions, runSeconds, settles, summary, unlike, unmet, unwanted, verdict } from "../lib/ui-shots.mjs";
+import { windowProbe } from "../lib/window-probe.mjs";
 
 test("results name each inspection and every image a run wrote", () => {
   const steps = parseSteps([
@@ -32,21 +32,12 @@ test("a worktree without a probe uses the main checkout's", () => {
   assert.deepEqual(windowProbe("probe.exe", { root, main, exists: () => false }), { path: `${root}\\probe.exe`, shared: false });
 });
 
-test("a probe that sizes in physical pixels is asked to be rebuilt", () => {
-  assert.equal(outdatedSize({ event: "started", logicalSize: true }, "probe.exe"), null);
-  assert.match(outdatedSize({ event: "started", jobCommitLimit: 1 }, "D:\\work\\probe.exe"), /D:\\work\\probe\.exe predates .*cargo build --release -p argus-window-probe/);
-  assert.match(outdatedSize(undefined, "probe.exe"), /predates/);
-});
-
 test("steps are checked before the window starts", () => {
   assert.throws(() => parseSteps({}), /array/);
   assert.throws(() => parseSteps([{ click: "x" }]), /unknown "click"/);
   assert.throws(() => parseSteps([{ expect: { a: 1 } }]), /expect needs inspect/);
   assert.throws(() => parseSteps([{ crop: { from: "later", name: "c", region: [0, 0, 1, 1] } }]), /earlier capture/);
   assert.throws(() => parseSteps([{ probe: "stop" }]), /other than stop/);
-  for (const probe of ["size 720", "size 720 560 dip", "size 720.5 560", "size 0 560", "size 720 560px"])
-    assert.throws(() => parseSteps([{ probe }]), /size takes a width and a height/, probe);
-  assert.deepEqual(parseSteps([{ probe: "size 720 560" }, { probe: "size 1240 800 px" }]).map(resizes), [true, true]);
   assert.throws(() => parseSteps([{ capture: "a" }, { crop: { from: "a", name: "c", region: [0, 0, 1.5, 1] } }]), /whole pixels/);
   const [inspect, , sheet] = parseSteps([
     { inspect: "menu", expect: { "state.open": true } },
@@ -126,15 +117,9 @@ test("a drag spells out hover, press, even moves and release", () => {
 });
 
 test("a steps file states what its run needs", () => {
-  assert.deepEqual(runOptions([{ wait: 1 }]), { live: false, audit: true, env: {}, parity: {}, settings: {} });
-  assert.deepEqual(runOptions({ steps: [] }), { live: false, audit: true, env: {}, parity: {}, settings: {} });
-  assert.deepEqual(runOptions({ run: { live: true, audit: false, env: { ARGUS_TEST_BACKDROP_BUILD: "22000" } }, steps: [] }), {
-    live: true,
-    audit: false,
-    env: { ARGUS_TEST_BACKDROP_BUILD: "22000" },
-    parity: {},
-    settings: {},
-  });
+  assert.deepEqual(runOptions([{ wait: 1 }]), { live: false, env: {}, parity: {}, settings: {} });
+  assert.deepEqual(runOptions({ steps: [] }), { live: false, env: {}, parity: {}, settings: {} });
+  assert.deepEqual(runOptions({ run: { live: true, env: { ARGUS_TEST_BACKDROP_BUILD: "22000" } }, steps: [] }), { live: true, env: { ARGUS_TEST_BACKDROP_BUILD: "22000" }, parity: {}, settings: {} });
   assert.deepEqual(runOptions({ run: { parity: { ARGUS_TABLE_ROWS: "component" } }, steps: [] }).parity, { ARGUS_TABLE_ROWS: "component" });
   assert.deepEqual(runOptions({ run: { settings: { desktopMonitor: { enabled: true } } }, steps: [] }).settings, { desktopMonitor: { enabled: true } });
   assert.throws(() => runOptions({ run: { settings: [] } }), /run.settings is an object/);
@@ -144,7 +129,6 @@ test("a steps file states what its run needs", () => {
   assert.throws(() => runOptions({ run: { env: { ARGUS_X: 1 } } }), /string value/);
   assert.throws(() => runOptions({ run: { release: true } }), /unknown "release"/);
   assert.throws(() => runOptions({ run: { live: "yes" } }), /true or false/);
-  assert.throws(() => runOptions({ run: { audit: "no" } }), /true or false/);
 });
 
 test("a listed failure is expected, and its passing is not", () => {
@@ -156,18 +140,6 @@ test("a listed failure is expected, and its passing is not", () => {
 
 test("the run lasts as long as its waits and recordings", () => {
   assert.equal(runSeconds(parseSteps([{ wait: 2000 }, { record: { name: "r", ms: 1500 } }])), 67);
-});
-
-test("what the instance refused of a fixture or a control fails the run", () => {
-  assert.deepEqual(refusals([{ event: "ui-settled", label: "start" }, { event: "ui-layout", label: "x" }]), []);
-  assert.deepEqual(
-    refusals([
-      { event: "ui-control-refused", control: "data", key: "privileges", reason: "name" },
-      { event: "ui-control-refused", control: "fixture", key: "updates", reason: "field", detail: "notes" },
-      { event: "ui-control-refused", control: "hold", command: "set_priority" },
-    ]),
-    ['data refused "privileges" (name)', 'fixture refused "updates" (field: notes)', 'hold refused "set_priority"'],
-  );
 });
 
 test("steps settle after what can change the window, with a fixture or where they ask", () => {
@@ -188,41 +160,4 @@ test("steps settle after what can change the window, with a fixture or where the
   // A drag keeps its pace: only the hover before it and the release settle.
   const drag = parseSteps([{ drag: { at: "header:cpu", dx: 10, steps: 2 } }]);
   assert.deepEqual(drag.map((step) => settles(step, false)), [true, false, false, false, true]);
-});
-
-test("text audit runs after settled captures or explicit audit:true steps", () => {
-  assert.throws(() => parseSteps([{ capture: "a", audit: "no" }]), /audit is true or false/);
-  const fixtureSteps = parseSteps([
-    { control: { page: "settings" }, capture: "main" },
-    { captureWindow: { name: "desk", class: "Zed::Window" } },
-    { control: { page: "about" }, capture: "skipped", audit: false },
-    { control: { page: "history" }, audit: true },
-    { control: { keys: ["down"] }, settle: false, capture: "mid-motion" },
-    { captureFlyout: "still-moving" },
-    { wait: 200, captureFlyout: "settled-flyout" },
-    { control: { hold: { command: "find_lockers" } }, settle: false, audit: true, capture: "spinning" },
-  ]);
-  assert.deepEqual(stepAudits(fixtureSteps, false), [
-    { label: "main", capture: "main", mainCapture: true },
-    { label: "desk", capture: "desk", mainCapture: false },
-    null,
-    { label: "step-4", capture: null, mainCapture: false },
-    null,
-    null,
-    { label: "settled-flyout", capture: "settled-flyout", mainCapture: false },
-    { label: "spinning", capture: "spinning", mainCapture: true },
-  ]);
-
-  const liveSteps = parseSteps([
-    { wait: 500, capture: "busy" },
-    { wait: 500, settle: true, capture: "settled" },
-    { wait: 500, audit: true },
-    { wait: 500, settle: true, audit: true },
-  ]);
-  assert.deepEqual(stepAudits(liveSteps, true), [
-    null,
-    { label: "settled", capture: "settled", mainCapture: true },
-    null,
-    { label: "step-4", capture: null, mainCapture: false },
-  ]);
 });

@@ -45,8 +45,7 @@ export function readChecksums(text, names) {
   return checksums;
 }
 
-// With `optional`, a 404 gives null instead of failing.
-async function response(url, optional = false) {
+async function response(url) {
   for (let attempt = 0; attempt < 3; attempt++) {
     let res;
     try {
@@ -61,7 +60,6 @@ async function response(url, optional = false) {
     if (res?.ok) return res;
     if (res) {
       await res.body?.cancel();
-      if (optional && res.status === 404) return null;
       if (attempt === 2 || (res.status !== 429 && res.status < 500))
         throw Error(`${res.status} fetching ${url}`);
     }
@@ -69,23 +67,17 @@ async function response(url, optional = false) {
   }
 }
 
-// Null for a 404 when `optional`.
-async function smallText(url, { limit = 2 * 1024 * 1024, optional = false } = {}) {
-  const res = await response(url, optional);
-  if (!res) return null;
+async function smallText(url) {
+  const res = await response(url);
   const parts = [];
   let length = 0;
   for await (const part of res.body) {
     length += part.length;
-    if (length > limit) throw Error(`Metadata exceeds ${limit} bytes: ${url}`);
+    if (length > 2 * 1024 * 1024) throw Error(`Metadata exceeds 2 MiB: ${url}`);
     parts.push(part);
   }
   return Buffer.concat(parts).toString("utf8");
 }
-
-// The app's own limit on a notes file (MAX_NOTES_FILE_BYTES in src-gpui/src/updater.rs).
-const notesFileLimit = 8 * 1024 * 1024;
-const localePattern = /^[a-z]{2,3}-[A-Z]{2}$/;
 
 async function artifact(url, path, expected) {
   try {
@@ -125,8 +117,6 @@ async function artifact(url, path, expected) {
   }
 }
 
-// The ML-DSA signature, where the manifest has one, is checked from `${path}.pqsig`;
-// manifests of releases signed before it have none.
 function verify(root, version, path, signature) {
   execFileSync(
     process.execPath,
@@ -136,7 +126,6 @@ function verify(root, version, path, signature) {
       version,
       path,
       signature,
-      "--pq-optional",
     ],
     { cwd: root, stdio: ["ignore", "pipe", "inherit"] },
   );
@@ -194,16 +183,6 @@ export async function buildRelease(root, cache, downloads, feeds) {
   );
   if (manifests.latest.version !== stableVersion)
     throw Error("Stable release and manifest disagree");
-  // The manifests 0.9.0 and later read, which list the notes by language
-  // instead of carrying them; releases before 0.9.0 have none.
-  const split = Object.fromEntries(
-    await Promise.all(
-      ["latest", "beta"].map(async (channel) => {
-        const text = await smallText(`${repo}/releases/download/${tag}/${channel}-v2.json`, { optional: true });
-        return [channel, text === null ? null : JSON.parse(text)];
-      }),
-    ),
-  );
   const versions = new Map();
   for (const [channel, manifest] of Object.entries(manifests)) {
     const version = manifest.version;
@@ -267,66 +246,28 @@ export async function buildRelease(root, cache, downloads, feeds) {
       versions.set(version, { version, files });
     }
     const sigPath = join(versionCache, `${channel}.sig`);
-    // A file against one entry's signatures.
-    const check = async (path, { signature, pqSignature }) => {
-      if (pqSignature !== undefined && typeof pqSignature !== "string")
-        throw Error(`Invalid post-quantum signature in ${channel} channel`);
-      await writeFile(sigPath, signature);
-      if (pqSignature === undefined) await rm(`${path}.pqsig`, { force: true });
-      else await writeFile(`${path}.pqsig`, pqSignature);
-      verify(root, version, path, sigPath);
-    };
-    const distinct = (entries) => [
-      ...new Map(entries.map((p) => [`${p.signature}\n${p.pqSignature}`, p])).values(),
-    ];
-    for (const p of distinct(windowsX64))
-      await check(join(versionCache, names.installer), p);
-    for (const p of distinct(windowsArm64))
-      await check(join(versionCache, names.installerArm64), p);
+    for (const sig of new Set(windowsX64.map((p) => p.signature))) {
+      await writeFile(sigPath, sig);
+      verify(root, version, join(versionCache, names.installer), sigPath);
+    }
+    for (const sig of new Set(windowsArm64.map((p) => p.signature))) {
+      await writeFile(sigPath, sig);
+      verify(root, version, join(versionCache, names.installerArm64), sigPath);
+    }
     if (manifest.argus) {
-      const { releaseNotes, signature, pqSignature } = manifest.argus;
+      const { releaseNotes, signature } = manifest.argus;
       if (
         typeof releaseNotes !== "string" ||
         typeof signature !== "string" ||
         JSON.parse(releaseNotes).version !== version
       )
         throw Error("Invalid signed release notes");
-      // Under the release workflow's name, which tells the check what the
-      // post-quantum signature covers.
-      const notesDir = join(versionCache, `${channel}-notes`);
-      await mkdir(notesDir, { recursive: true });
-      const notesPath = join(notesDir, "release-notes.json");
-      await writeFile(notesPath, releaseNotes);
-      await check(notesPath, { signature, pqSignature });
-    }
-    const v2 = split[channel];
-    if (v2) {
-      // Published with the manifest above: the same installers and signatures,
-      // already checked, and the notes in files of their own, checked here.
-      // Each written at its own moment, so pub_date may differ.
-      const { notes, pub_date: _, ...rest } = v2;
-      const { argus, pub_date: __, ...legacy } = manifest;
-      if (JSON.stringify(rest) !== JSON.stringify(legacy))
-        throw Error(`${channel}-v2.json does not match ${channel}.json`);
-      if (!Array.isArray(notes) || !notes.length || notes.some((l) => !localePattern.test(l)) || new Set(notes).size !== notes.length)
-        throw Error(`Invalid notes list in ${channel}-v2.json`);
-      const notesDir = join(versionCache, `${channel}-notes-v2`);
-      await mkdir(notesDir, { recursive: true });
-      for (const locale of notes) {
-        const name = `release-notes.${locale}.json`;
-        const text = await smallText(`${upstream}/${name}`, { limit: notesFileLimit });
-        const { releaseNotes, signature, pqSignature } = JSON.parse(text);
-        if (typeof releaseNotes !== "string" || typeof signature !== "string")
-          throw Error(`Invalid signed release notes: ${name}`);
-        const payload = JSON.parse(releaseNotes);
-        if (payload.version !== version || payload.locale !== locale)
-          throw Error(`Release notes for another version or language: ${name}`);
-        const notesPath = join(notesDir, name);
-        await writeFile(notesPath, releaseNotes);
-        await check(notesPath, { signature, pqSignature });
-        // Served as it came, beside the installers.
-        await writeFile(join(output, name), text);
-      }
+      const notesPath = join(versionCache, `${channel}-notes.json`);
+      await Promise.all([
+        writeFile(notesPath, releaseNotes),
+        writeFile(sigPath, signature),
+      ]);
+      verify(root, version, notesPath, sigPath);
     }
     const builtFiles = versions.get(version).files;
     for (const p of windowsX64) p.url = builtFiles.installer.url;
@@ -335,11 +276,6 @@ export async function buildRelease(root, cache, downloads, feeds) {
       join(feeds, `${channel}.json`),
       JSON.stringify(manifest) + "\n",
     );
-    if (v2)
-      await writeFile(
-        join(feeds, `${channel}-v2.json`),
-        JSON.stringify({ ...manifest, pub_date: v2.pub_date, argus: undefined, notes: v2.notes }) + "\n",
-      );
   }
   return {
     ...versions.get(stableVersion),

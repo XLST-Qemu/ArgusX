@@ -108,46 +108,21 @@ pub(super) struct Runtime<'a> {
     pub swapped: Option<crate::layout::Swapped>,
 }
 
-fn put_image_with(
-    dir: &Path,
-    current: &Path,
-    create: impl FnOnce(&Path) -> Result<fs::File>,
-    wait: std::time::Duration,
-) -> Result<crate::layout::Swapped> {
-    let pending = dir.join(format!("image-{}.exe", guid()?));
-    let mut input = util::file_stage(
-        "administrator copy source read",
-        current,
-        fs::File::open(current).map_err(io),
-    )?;
-    let mut output = create(&pending)?;
-    let copied = std::io::copy(&mut input, &mut output).and_then(|_| output.sync_all());
-    drop(output);
-    // Re-enabling or repairing from the running copy replaces the very
-    // image we just read. Windows denies the rename while it is open.
-    drop(input);
-    util::file_stage("administrator copy write", &pending, copied.map_err(io))
-        .and_then(|_| {
-            let target = dir.join(IMAGE);
-            util::file_stage(
-                "administrator copy replacement",
-                &target,
-                crate::layout::swap_in_within(&pending, &target, STEM, wait),
-            )
-        })
-        .inspect_err(|_| {
-            let _ = fs::remove_file(&pending);
-        })
-}
-
 impl Steps for Runtime<'_> {
     fn put_image(&mut self) -> Result<()> {
-        self.swapped = Some(put_image_with(
-            &self.dir,
-            &self.current,
-            crate::layout::new_protected_file,
-            WAIT,
-        )?);
+        let pending = self.dir.join(format!("image-{}.exe", guid()?));
+        let copied = (|| {
+            let mut input = fs::File::open(&self.current).map_err(io)?;
+            let mut output = crate::install::new_protected_file(&pending)?;
+            std::io::copy(&mut input, &mut output).map_err(io)?;
+            output.sync_all().map_err(io)?;
+            drop(output);
+            crate::layout::swap_in(&pending, &self.dir.join(IMAGE), STEM)
+        })();
+        if copied.is_err() {
+            let _ = fs::remove_file(&pending);
+        }
+        self.swapped = Some(copied?);
         Ok(())
     }
 
@@ -163,18 +138,22 @@ impl Steps for Runtime<'_> {
         if let Some(swapped) = self.swapped.take() {
             swapped.release();
         }
-        if let Ok(Some(dir)) = crate::cleanup::Directory::open(&self.dir) {
-            sweep(&dir, Some(IMAGE));
-        }
+        sweep(&self.dir, Some(IMAGE));
     }
 
     fn prepare(&mut self) -> Result<()> {
         if let Some(bytes) = crate::taskmgr::launcher_asset() {
             put_launcher(&self.dir, bytes)?;
-            put_icon(&self.dir)?;
+            let icon = self.dir.join(format!("icon-{}.ico", guid()?));
+            let mut file = crate::install::new_protected_file(&icon)?;
+            file.write_all(include_bytes!("../../../../resources/icons/icon.ico"))
+                .map_err(io)?;
+            file.sync_all().map_err(io)?;
+            drop(file);
+            replace(&icon, &self.dir.join(ICON))?;
         }
         // Prepare the complete replacement before changing the authoritative task.
-        let mut output = crate::layout::new_protected_file(&self.pending)?;
+        let mut output = crate::install::new_protected_file(&self.pending)?;
         output
             .write_all(&serde_json::to_vec(&self.record).map_err(|_| 13u32)?)
             .map_err(io)?;
@@ -183,8 +162,8 @@ impl Steps for Runtime<'_> {
 
     fn follow(&mut self) -> Result<()> {
         // An older replacement copy must also learn the new startup policy.
-        if self.id == "dev.argus.taskmanager" {
-            let service = crate::layout::root()?;
+        if self.id == "dev.argusx.taskmanager" {
+            let service = crate::install::directory()?;
             if service.exists() {
                 let _guard = security::protect_directory(&service, &service)?;
                 crate::taskmgr::follow_update(&service).map_err(|error| {
@@ -218,11 +197,7 @@ impl Steps for Runtime<'_> {
         if self.enable {
             replace(&self.pending, &self.dir.join("grant.json"))
         } else {
-            util::file_stage(
-                "administrator pending grant removal",
-                &self.pending,
-                fs::remove_file(&self.pending).map_err(io),
-            )
+            fs::remove_file(&self.pending).map_err(io)
         }
     }
 
@@ -260,55 +235,12 @@ impl Steps for Runtime<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::test_files::{Scratch, running};
     use std::collections::{BTreeMap, HashMap};
 
-    fn put_copy(dir: &Path, source: &Path) -> Result<crate::layout::Swapped> {
-        put_image_with(
-            dir,
-            source,
-            |path| fs::File::create_new(path).map_err(io),
-            std::time::Duration::from_millis(250),
-        )
-    }
-
-    #[test]
-    fn a_running_admin_copy_can_replace_itself() {
-        let dir = Scratch::new();
-        let (image, mut child) = running(&dir.0, IMAGE);
-        let result = put_copy(&dir.0, &image);
-        child.kill().unwrap();
-        child.wait().unwrap();
-        let swapped = result.unwrap();
-        let previous = swapped.aside.as_ref().unwrap();
-        assert_eq!(fs::read(&image).unwrap(), fs::read(previous).unwrap());
-        swapped.release();
-        assert_eq!(dir.names(), [IMAGE]);
-    }
-
-    #[test]
-    fn another_reader_blocking_repair_leaves_the_image_and_no_staged_copy() {
-        use std::os::windows::fs::OpenOptionsExt;
-        let dir = Scratch::new();
-        let image = dir.0.join(IMAGE);
-        fs::write(&image, b"original").unwrap();
-        let held = fs::OpenOptions::new()
-            .read(true)
-            .share_mode(1)
-            .open(&image)
-            .unwrap();
-        assert!(matches!(put_copy(&dir.0, &image), Err(5 | 32)));
-        assert_eq!(dir.names(), [IMAGE]);
-        assert_eq!(fs::read(&image).unwrap(), b"original");
-        drop(held);
-        put_copy(&dir.0, &image).unwrap().release();
-        assert_eq!(dir.names(), [IMAGE]);
-    }
-
     /// A copy of Argus 0.5 or earlier, in the folder it kept.
-    const LEGACY: &str = "legacy/argus-admin-12345678-1234-1234-1234-123456789abc.exe";
-    const NEW: &str = "new/argus-admin.exe";
-    const ASIDE: &str = "new/argus-admin.old.exe";
+    const LEGACY: &str = "legacy/argusx-admin-12345678-1234-1234-1234-123456789abc.exe";
+    const NEW: &str = "new/argusx-admin.exe";
+    const ASIDE: &str = "new/argusx-admin.old.exe";
     const REFUSED: u32 = 0x00c0_ffee;
 
     /// The account's folders and task in memory. Each step is checked

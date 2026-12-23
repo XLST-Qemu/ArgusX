@@ -41,6 +41,8 @@ use windows::Win32::System::Threading::{
     STARTUPINFOW, UpdateProcThreadAttribute,
 };
 #[cfg(windows)]
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+#[cfg(windows)]
 use windows::core::{PCWSTR, PWSTR, w};
 
 #[cfg(windows)]
@@ -540,17 +542,13 @@ pub(super) fn spawn_with_primary_token(
 
     let expanded = expand_for_token(raw_command, Some(env.0))?;
     let line = build_process_command_line(&expanded, &sys_dir, &sys_dir, fs_existing)?;
-    let mut line_w = wide(&line.text);
-    let opening = line.environment(unsafe { super::environment_block(env.0.cast()) });
-    let env_ptr = opening
-        .as_ref()
-        .map_or(env.0.cast_const(), |block| block.as_ptr().cast());
+    let mut line_w = wide(&line);
 
     let startup = STARTUPINFOW {
         cb: size_of::<STARTUPINFOW>() as u32,
         lpDesktop: PWSTR(desktop.as_mut_ptr()),
         dwFlags: STARTF_USESHOWWINDOW,
-        wShowWindow: line.show(),
+        wShowWindow: SW_SHOWNORMAL.0 as u16,
         ..Default::default()
     };
     let mut pi = PROCESS_INFORMATION::default();
@@ -582,7 +580,7 @@ pub(super) fn spawn_with_primary_token(
                 None,
                 false,
                 CREATE_UNICODE_ENVIRONMENT,
-                Some(env_ptr),
+                Some(env.0),
                 PCWSTR(sys_dir_w.as_ptr()),
                 &startup,
                 &mut pi,
@@ -590,9 +588,8 @@ pub(super) fn spawn_with_primary_token(
         };
         match as_user {
             Ok(()) => {
-                let finished = line.finished(pi.hProcess);
                 close_pi(pi);
-                return finished;
+                return Ok(());
             }
             Err(err) => {
                 let mapped = TaskError::win("CreateProcessAsUserW", err);
@@ -610,15 +607,7 @@ pub(super) fn spawn_with_primary_token(
     if let Some(scope) = impersonation {
         scope.revert_now();
     }
-    // No desktop named: Secondary Logon then grants the token's account access
-    // to the window station and desktop inherited from this process (another
-    // account's program fails to start without it, 0xC0000142). It grants
-    // none for a named one, even `WinSta0\Default`.
-    let startup = STARTUPINFOW {
-        lpDesktop: PWSTR::null(),
-        ..startup
-    };
-    let mut line_w = wide(&line.text);
+    let mut line_w = wide(&line);
     unsafe {
         CreateProcessWithTokenW(
             primary,
@@ -626,16 +615,15 @@ pub(super) fn spawn_with_primary_token(
             PCWSTR::null(),
             Some(PWSTR(line_w.as_mut_ptr())),
             CREATE_UNICODE_ENVIRONMENT,
-            Some(env_ptr),
+            Some(env.0),
             PCWSTR(sys_dir_w.as_ptr()),
             &startup,
             &mut pi,
         )
     }
     .map_err(|e| TaskError::win("CreateProcessWithTokenW", e))?;
-    let finished = line.finished(pi.hProcess);
     close_pi(pi);
-    finished
+    Ok(())
 }
 
 #[cfg(windows)]

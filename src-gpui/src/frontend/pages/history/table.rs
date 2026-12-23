@@ -3,30 +3,17 @@
 //! columns chosen for each mode, a search, and a trend over the window that
 //! follows the topmost lane's reading. A row's menu lays its curve over the
 //! lanes, goes to the live process or copies its name and PIDs.
-use super::marks::{MarkHints, mark_elements};
 use super::state::{Section, TableMode};
 use super::*;
-use argus_core::history::{FrameProcess, GpuAdapterUse, HistoryFrame, HistoryTable, TableProcess};
-use argus_view_logic::name_marks;
 use widgets::Tone;
 
 /// Points in each process's trend.
 pub(super) const TREND_POINTS: usize = 32;
 const ROW: f32 = 28.;
-const HEADER: f32 = 30.;
-const NAME_MIN: f32 = 200.;
-const ROW_INSET: f32 = 6.;
 /// The trend column, beside the name.
 const TREND_WIDTH: f32 = 96.;
 /// The groups listed while the table follows the running processes.
 const LIVE_GROUPS: usize = 40;
-
-/// The header and every virtual row share this minimum. The vertical
-/// scrollbar has its own gutter outside the horizontal viewport.
-fn columns_min_width(widths: &[f32], has_trend: bool) -> Pixels {
-    let trend = if has_trend { TREND_WIDTH } else { 0. };
-    px(ROW_INSET * 2. + NAME_MIN + trend + widths.iter().sum::<f32>())
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -130,128 +117,31 @@ pub(super) fn shown_columns(saved: &Value, mode: TableMode) -> Vec<&'static str>
     }
 }
 
-/// A recorded process: one of a moment's frame, or of a range's table.
-pub(super) trait Recorded {
-    fn name(&self) -> &str;
-    fn pid(&self) -> u32;
-    fn create_time(&self) -> Option<i64>;
-    /// Its reading by a column's key, as recorded; none where the column is
-    /// not recorded for it.
-    fn reading(&self, key: &str) -> Option<f64>;
-    /// Its GPU use on one adapter (`gpu.<id>.util`), in percent; none where
-    /// part of its GPU use was recorded without its adapter.
-    fn gpu_on(&self, adapter: &str) -> Option<f64>;
-}
-
-/// The use on `adapter` of the uses recorded by adapter, unless `untold`
-/// use was not.
-fn use_on(uses: &[GpuAdapterUse], untold: f64, adapter: &str) -> Option<f64> {
-    (untold <= 0.).then(|| {
-        uses.iter()
-            .find(|u| u.adapter == adapter)
-            .map_or(0., |u| u.gpu)
-    })
-}
-
-/// A reading that is a number.
-fn finite(value: f64) -> Option<f64> {
-    value.is_finite().then_some(value)
-}
-
-impl Recorded for FrameProcess {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn pid(&self) -> u32 {
-        self.pid
-    }
-
-    fn create_time(&self) -> Option<i64> {
-        self.create_time
-    }
-
-    fn reading(&self, key: &str) -> Option<f64> {
-        match key {
-            "cpu" => finite(f64::from(self.cpu)),
-            "mem" => Some(self.mem as f64),
-            "diskRead" => self.disk_read.and_then(finite),
-            "diskWrite" => self.disk_write.and_then(finite),
-            "io" => finite(self.io),
-            "net" => finite(self.net),
-            "gpu" => finite(f64::from(self.gpu)),
-            "gpuMem" => self.gpu_mem.map(|bytes| bytes as f64),
-            "power" => self.power.and_then(finite),
-            "threads" => self.threads.map(f64::from),
-            "handles" => self.handles.map(f64::from),
-            _ => None,
-        }
-    }
-
-    fn gpu_on(&self, adapter: &str) -> Option<f64> {
-        use_on(&self.gpu_adapters, f64::from(self.gpu_untold), adapter)
-    }
-}
-
-impl Recorded for TableProcess {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn pid(&self) -> u32 {
-        self.pid
-    }
-
-    fn create_time(&self) -> Option<i64> {
-        self.create_time
-    }
-
-    fn reading(&self, key: &str) -> Option<f64> {
-        let bytes = |bytes: u64| bytes as f64;
-        match key {
-            "cpu" => finite(self.cpu),
-            "cpuMax" => finite(self.cpu_max),
-            "mem" => Some(bytes(self.mem)),
-            "disk" => self.disk.map(bytes),
-            "diskRead" => self.disk_read.map(bytes),
-            "diskWrite" => self.disk_write.map(bytes),
-            "io" => Some(bytes(self.io)),
-            "net" => self.net.map(bytes),
-            "gpu" => finite(self.gpu),
-            "gpuMem" => self.gpu_mem.map(bytes),
-            "power" => self.power.and_then(finite),
-            "seen" => Some(self.seen as f64),
-            "threads" => self.threads.map(f64::from),
-            "handles" => self.handles.map(f64::from),
-            _ => None,
-        }
-    }
-
-    fn gpu_on(&self, adapter: &str) -> Option<f64> {
-        use_on(&self.gpu_adapters, self.gpu_untold, adapter)
-    }
-}
-
 /// A process's value in a column; a disk total is its read and write together.
-fn value_of(process: &dyn Recorded, key: &str) -> Option<f64> {
+fn value_of(process: &Value, key: &str) -> Option<f64> {
     if key == "disk" {
-        return match (process.reading("diskRead"), process.reading("diskWrite")) {
-            (None, None) => process.reading("disk"),
+        let read = process["diskRead"].as_f64();
+        let write = process["diskWrite"].as_f64();
+        return match (read, write) {
+            (None, None) => process["disk"].as_f64(),
             (a, b) => Some(a.unwrap_or(0.) + b.unwrap_or(0.)),
         };
     }
-    process.reading(key)
+    process[key].as_f64()
 }
 
 /// A process's reading for the trend or tooltip key: CPU and GPU in percent,
 /// memory in bytes, disk and network in bytes per second (a range's totals
 /// divided by `seconds`).
-pub(super) fn process_value(
-    process: &dyn Recorded,
-    key: &str,
-    seconds: Option<f64>,
-) -> Option<f64> {
-    let value = value_of(process, key)?;
+pub(super) fn process_value(process: &Value, key: &str, seconds: Option<f64>) -> Option<f64> {
+    let value = match key {
+        "disk" => value_of(process, "disk"),
+        "net" => process["net"].as_f64(),
+        "mem" => process["mem"].as_f64(),
+        "gpu" => process["gpu"].as_f64(),
+        "gpuMem" => process["gpuMem"].as_f64(),
+        _ => process["cpu"].as_f64(),
+    }?;
     Some(match (key, seconds) {
         ("disk" | "net", Some(seconds)) => value / seconds.max(1.),
         _ => value,
@@ -271,32 +161,42 @@ pub(super) fn format_process(key: &str, value: f64, bits: bool) -> String {
 #[derive(Clone, Copy)]
 enum ProcRef<'a> {
     Live(&'a argus_core::ProcessRow),
-    Recorded(&'a dyn Recorded),
+    Recorded(&'a Value),
 }
 
 impl<'a> ProcRef<'a> {
     fn name(self) -> &'a str {
         match self {
             Self::Live(p) => p.name.as_ref(),
-            Self::Recorded(p) => p.name(),
+            Self::Recorded(v) => text(v, "name"),
         }
     }
 
-    fn pid(self) -> u32 {
+    fn pid_i64(self) -> Option<i64> {
         match self {
-            Self::Live(p) => p.pid,
-            Self::Recorded(p) => p.pid(),
+            Self::Live(p) => Some(i64::from(p.pid)),
+            Self::Recorded(v) => v["pid"].as_i64(),
+        }
+    }
+
+    fn pid_u32(self) -> Option<u32> {
+        match self {
+            Self::Live(p) => Some(p.pid),
+            Self::Recorded(v) => v["pid"].as_u64().and_then(|n| u32::try_from(n).ok()),
         }
     }
 
     fn pid_display(self) -> String {
-        self.pid().to_string()
+        match self {
+            Self::Live(p) => p.pid.to_string(),
+            Self::Recorded(v) => v["pid"].to_string(),
+        }
     }
 
     fn create_time(self) -> Option<i64> {
         match self {
             Self::Live(p) => Some(p.create_time.0),
-            Self::Recorded(p) => p.create_time(),
+            Self::Recorded(v) => v["createTime"].as_i64(),
         }
     }
 
@@ -304,23 +204,21 @@ impl<'a> ProcRef<'a> {
         match self {
             // The process table's reading of the same quantity.
             Self::Live(p) => series::live_process_value(p, key),
-            Self::Recorded(p) => value_of(p, key),
+            Self::Recorded(v) => value_of(v, key),
         }
     }
 
-    /// What kind of program it is, which only a running process tells; a
-    /// recorded one's name is looked up instead (`Kinds::section`).
-    fn in_apps(self) -> bool {
+    fn app_window(self) -> bool {
         match self {
-            Self::Live(p) => p.in_apps(),
-            Self::Recorded(_) => false,
+            Self::Live(p) => p.app_window,
+            Self::Recorded(v) => boolean(v, "appWindow"),
         }
     }
 
-    fn windows_core(self) -> bool {
+    fn windows_process(self) -> bool {
         match self {
-            Self::Live(p) => p.windows_core,
-            Self::Recorded(_) => false,
+            Self::Live(p) => p.windows_process,
+            Self::Recorded(v) => boolean(v, "windowsProcess"),
         }
     }
 
@@ -330,7 +228,7 @@ impl<'a> ProcRef<'a> {
         if created >= end {
             return None;
         }
-        let pid = self.pid();
+        let pid = self.pid_u32()?;
         let name = self.name();
         match self {
             Self::Live(_) => Some(json!({
@@ -372,6 +270,7 @@ struct Group<'a> {
 
 #[derive(Clone)]
 struct PreparedCell {
+    width: f32,
     alpha: f32,
     quiet: bool,
     text: SharedString,
@@ -392,7 +291,6 @@ enum PreparedRow {
         publisher: Option<SharedString>,
         count_badge: Option<SharedString>,
         single_pid_badge: Option<SharedString>,
-        marks: MarkHints,
         single_pid: String,
         pids: Rc<[String]>,
         target: Option<Value>,
@@ -418,70 +316,24 @@ struct PreparedTable {
     rows: Vec<PreparedRow>,
 }
 
-impl CachedHistoryTable {
-    pub(super) fn retained(&self) -> argus_core::diagnostics::memory::Estimate {
-        argus_core::diagnostics::memory::Estimate::vector(&self.data.rows)
-    }
-}
-
-/// What the table lists when it is not the running processes.
-#[derive(Clone)]
-enum Listed {
-    /// The frame of a moment; none when no frame is recorded there.
-    Moment(Option<Rc<HistoryFrame>>),
-    /// The table of a range.
-    Range(Rc<HistoryTable>),
-}
-
-impl Listed {
-    /// Whether both are one answer, not only alike: a newer answer is listed
-    /// anew.
-    fn same(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Moment(Some(a)), Self::Moment(Some(b))) => Rc::ptr_eq(a, b),
-            (Self::Moment(None), Self::Moment(None)) => true,
-            (Self::Range(a), Self::Range(b)) => Rc::ptr_eq(a, b),
-            _ => false,
-        }
-    }
-
-    /// The moment's frame, when one is recorded there.
-    fn frame(&self) -> Option<&HistoryFrame> {
-        match self {
-            Self::Moment(frame) => frame.as_deref(),
-            Self::Range(_) => None,
-        }
-    }
-
-    /// The range's table.
-    fn table(&self) -> Option<&HistoryTable> {
-        match self {
-            Self::Moment(_) => None,
-            Self::Range(table) => Some(table),
-        }
-    }
-}
-
 struct TableCacheKey {
     mode: TableMode,
     live: bool,
     snapshot: Option<Arc<argus_core::Snapshot>>,
-    answer: Option<Listed>,
-    trends: Option<Rc<HistoryTable>>,
+    answer: Option<Rc<Value>>,
+    trends: Option<Rc<Value>>,
     frame: Option<i64>,
     seconds_bits: u64,
     bits: bool,
     byte_unit: crate::frontend::units::ByteUnit,
     locale: argus_core::i18n::Locale,
     shown_keys: Vec<&'static str>,
-    sort_key: &'static str,
+    sort_key: String,
     descending: bool,
     search: String,
     folded: Vec<String>,
     expanded: Vec<String>,
     kinds_version: u64,
-    /// The marks shown after the names.
-    marks: name_marks::Shown,
 }
 
 impl PartialEq for TableCacheKey {
@@ -491,12 +343,7 @@ impl PartialEq for TableCacheKey {
             (None, None) => true,
             _ => false,
         };
-        let same_answer = match (&self.answer, &other.answer) {
-            (Some(a), Some(b)) => a.same(b),
-            (None, None) => true,
-            _ => false,
-        };
-        let same_trends = match (&self.trends, &other.trends) {
+        let same_rc = |left: &Option<Rc<Value>>, right: &Option<Rc<Value>>| match (left, right) {
             (Some(a), Some(b)) => Rc::ptr_eq(a, b),
             (None, None) => true,
             _ => false,
@@ -504,8 +351,8 @@ impl PartialEq for TableCacheKey {
         self.mode == other.mode
             && self.live == other.live
             && same_arc
-            && same_answer
-            && same_trends
+            && same_rc(&self.answer, &other.answer)
+            && same_rc(&self.trends, &other.trends)
             && self.frame == other.frame
             && self.seconds_bits == other.seconds_bits
             && self.bits == other.bits
@@ -518,7 +365,6 @@ impl PartialEq for TableCacheKey {
             && self.folded == other.folded
             && self.expanded == other.expanded
             && self.kinds_version == other.kinds_version
-            && self.marks == other.marks
     }
 }
 
@@ -541,7 +387,7 @@ fn build_row_menu(
         tr!(
             "history.copy.text",
             name = name.to_owned(),
-            pids = pids.join(&label("common.listSeparator"))
+            pids = pids.join(", ")
         )
     };
     vec![
@@ -570,15 +416,14 @@ impl Desktop {
     pub(super) fn history_table_min_height(&self) -> f32 {
         let geometry = self.perf.history.geometry.borrow();
         f32::from(geometry.table_head).max(36.)
-            + HEADER
+            + 30.
             + ROW * 3.
-            + scrollbar::SIZE
             + f32::from(geometry.table_foot).max(34.)
             + 2.
     }
 
     fn history_table_redraw(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.nav.page != Page::History {
+        if self.nav.page != "history" {
             return;
         }
         if self.nav.page_enter_pending || self.page_entering(cx) {
@@ -607,8 +452,12 @@ impl Desktop {
                     .perf
                     .history
                     .frame
-                    .get()
-                    .map(|frame| frame.ts)
+                    .as_ref()
+                    .and_then(|frame| {
+                        frame["ts"]
+                            .as_i64()
+                            .or_else(|| frame["system"]["ts"].as_i64())
+                    })
                     .unwrap_or_else(|| self.history_moment());
                 let time = with_offset(moment_label(at, true), at, self.history_offsets_differ());
                 if self.perf.history.pin.is_none() && self.perf.history.follow {
@@ -619,12 +468,10 @@ impl Desktop {
             }
             TableMode::Range => {
                 let (from, to) = self.history_table_range();
-                // As the tip writes a span: across the change of the offset
-                // each end carries its own, else the start's while the chart
-                // spans such a change.
-                let (range, split) = span_label(from, to, to - from < series::HOUR);
-                let range = with_offset(range, from, self.history_offsets_differ() && !split);
-                tr!("history.table.range", range = range)
+                tr!(
+                    "history.table.range",
+                    range = range_label(from, to, to - from < series::HOUR)
+                )
             }
         }
     }
@@ -652,12 +499,8 @@ impl Desktop {
         let live = mode == TableMode::Moment && self.history_table_live();
         let answer = match mode {
             TableMode::Moment if live => None,
-            TableMode::Moment => match &self.perf.history.frame {
-                Heard::NotYet => None,
-                Heard::Nothing => Some(Listed::Moment(None)),
-                Heard::Told(frame) => Some(Listed::Moment(Some(frame.clone()))),
-            },
-            TableMode::Range => self.perf.history.table.clone().map(Listed::Range),
+            TableMode::Moment => self.perf.history.frame.clone(),
+            TableMode::Range => self.perf.history.table.clone(),
         };
         let no_answer = answer.is_none();
         // Live processes are the running ones: any of them can be gone to.
@@ -666,8 +509,7 @@ impl Desktop {
         } else {
             answer
                 .as_ref()
-                .and_then(Listed::frame)
-                .map(|frame| frame.ts)
+                .and_then(|a| a["ts"].as_i64().or_else(|| a["system"]["ts"].as_i64()))
         };
         let seconds = match mode {
             TableMode::Moment => 1.,
@@ -675,8 +517,7 @@ impl Desktop {
                 let (from, to) = self.history_table_range();
                 answer
                     .as_ref()
-                    .and_then(Listed::table)
-                    .map(|table| table.recorded as f64)
+                    .and_then(|a| a["recorded"].as_f64())
                     .unwrap_or((to - from) as f64)
                     .max(1000.)
                     / 1000.
@@ -688,6 +529,7 @@ impl Desktop {
             "disk" => p.io,
             "net" => p.network,
             "gpu" => p.gpu,
+            "gpuMem" => p.group_users[2],
             _ => p.cpu,
         };
         let has_trend = self.history_trend_shown();
@@ -709,18 +551,17 @@ impl Desktop {
             .overlay
             .inputs
             .get("historySearch")
-            .map(|input| argus_view_logic::search_fold::fold(input.read(cx).value().trim()))
+            .map(|input| input.read(cx).value().trim().to_lowercase())
             .unwrap_or_default();
         let query = argus_view_logic::search_fold::Query::parse(&search);
         let searching = !query.is_empty();
         // The order survives restarts (`tableSort.history`).
         let (sort_key, descending) = {
-            let saved = tables::Sort::saved(Page::History, &self.prefs)
-                .map(|sort| (sort.key.field(), sort.descending));
-            match saved {
-                Some(saved) if saved.0 == "name" || shown.iter().any(|c| c.key == saved.0) => saved,
-                // A column this source does not show orders nothing.
-                _ => ("cpu", true),
+            let saved = tables::saved_sort("history", &self.prefs);
+            if saved.0 == "name" || shown.iter().any(|c| c.key == saved.0) {
+                saved
+            } else {
+                ("cpu".to_owned(), true)
             }
         };
         let mut folded_vec: Vec<String> = self.perf.history.folded.iter().cloned().collect();
@@ -739,13 +580,12 @@ impl Desktop {
             byte_unit: crate::frontend::units::ByteUnit::current(),
             locale: argus_core::i18n::locale(),
             shown_keys: shown_keys.clone(),
-            sort_key,
+            sort_key: sort_key.clone(),
             descending,
             search: search.clone(),
             folded: folded_vec,
             expanded: expanded_vec,
             kinds_version: self.perf.history.kinds.version,
-            marks: name_marks::Shown::load(&self.prefs),
         };
         let prepared = if let Some(cached) = self
             .perf
@@ -757,47 +597,42 @@ impl Desktop {
             cached.data.clone()
         } else {
             let live_slice = self.snapshot.as_ref().map_or(&[][..], |s| &s.processes);
-            let recorded = |process| ProcRef::Recorded(process);
             let processes: Vec<ProcRef<'_>> = if live {
                 live_slice.iter().map(ProcRef::Live).collect()
             } else {
-                match &answer {
-                    Some(Listed::Moment(Some(frame))) => frame
-                        .processes
-                        .iter()
-                        .map(|process| recorded(process))
-                        .collect(),
-                    Some(Listed::Range(table)) => table
-                        .processes
-                        .iter()
-                        .map(|process| recorded(process))
-                        .collect(),
-                    Some(Listed::Moment(None)) | None => Vec::new(),
-                }
+                answer
+                    .as_deref()
+                    .map(|a| {
+                        values(&a["processes"])
+                            .iter()
+                            .map(ProcRef::Recorded)
+                            .collect()
+                    })
+                    .unwrap_or_default()
             };
             // Trends: a range's own; in moment mode, each process over the window.
-            let trend_source: &[TableProcess] = match mode {
+            let trend_source: &[Value] = match mode {
                 TableMode::Range => answer
-                    .as_ref()
-                    .and_then(Listed::table)
-                    .map_or(&[][..], |table| &table.processes),
+                    .as_deref()
+                    .map_or(&[][..], |a| values(&a["processes"])),
                 TableMode::Moment => moment_trends
                     .as_deref()
-                    .map_or(&[][..], |trends| &trends.processes),
+                    .map_or(&[][..], |t| values(&t["processes"])),
             };
-            type InstanceKey = (String, u32, Option<i64>);
+            let trend_of = |process: &Value| -> Option<Rc<Vec<Option<f64>>>> {
+                process["trend"]
+                    .as_array()
+                    .map(|list| Rc::new(list.iter().map(Value::as_f64).collect()))
+            };
+            type InstanceKey = (String, Option<i64>, Option<i64>);
             type SharedTrend = Rc<Vec<Option<f64>>>;
             let mut trend_by_name: HashMap<String, Vec<Option<f64>>> = HashMap::new();
             let mut trend_by_instance: HashMap<InstanceKey, SharedTrend> = HashMap::new();
             for process in trend_source {
-                let trend: SharedTrend = Rc::new(
-                    process
-                        .trend
-                        .iter()
-                        .map(|value| value.and_then(finite))
-                        .collect(),
-                );
-                let name = process.name.to_lowercase();
+                let Some(trend) = trend_of(process) else {
+                    continue;
+                };
+                let name = text(process, "name").to_lowercase();
                 let sum = trend_by_name.entry(name.clone()).or_default();
                 if sum.len() < trend.len() {
                     sum.resize(trend.len(), None);
@@ -807,7 +642,14 @@ impl Desktop {
                         sum[i] = Some(sum[i].unwrap_or(0.) + v);
                     }
                 }
-                trend_by_instance.insert((name, process.pid, process.create_time), trend);
+                trend_by_instance.insert(
+                    (
+                        name,
+                        process["pid"].as_i64(),
+                        process["createTime"].as_i64(),
+                    ),
+                    trend,
+                );
             }
             let trend_by_name: HashMap<String, Rc<Vec<Option<f64>>>> = trend_by_name
                 .into_iter()
@@ -815,7 +657,11 @@ impl Desktop {
                 .collect();
             let instance_trend = |process: ProcRef<'_>, name_lower: &str| {
                 trend_by_instance
-                    .get(&(name_lower.to_owned(), process.pid(), process.create_time()))
+                    .get(&(
+                        name_lower.to_owned(),
+                        process.pid_i64(),
+                        process.create_time(),
+                    ))
                     .cloned()
             };
             // Per-process network needs the privileged service under a standard user.
@@ -894,8 +740,8 @@ impl Desktop {
             let section_of = |group: &Group<'_>| {
                 if live {
                     Section::of(
-                        group.instances.iter().any(|p| p.in_apps()),
-                        group.instances.iter().all(|p| p.windows_core()),
+                        group.instances.iter().any(|p| p.app_window()),
+                        group.instances.iter().all(|p| p.windows_process()),
                     )
                 } else {
                     self.perf.history.kinds.section(&group.name)
@@ -984,6 +830,7 @@ impl Desktop {
                     .iter()
                     .zip(values)
                     .map(|(column, value)| PreparedCell {
+                        width: column.width,
                         alpha: if with_heat { heat(column, *value) } else { 0. },
                         quiet: column.key == "net" && net_missing,
                         text: format(column, *value),
@@ -1023,19 +870,6 @@ impl Desktop {
                         });
                         let count_badge = expandable
                             .then(|| SharedString::from(format!("×{}", group.instances.len())));
-                        // The instances running now, or the name as last seen.
-                        let marks = if live {
-                            let running = group.instances.iter().filter_map(|p| match p {
-                                ProcRef::Live(p) => Some(&**p),
-                                ProcRef::Recorded(_) => None,
-                            });
-                            MarkHints::live(running, cache_key.marks)
-                        } else {
-                            MarkHints::last_seen(
-                                self.perf.history.kinds.marked(&group.name),
-                                cache_key.marks,
-                            )
-                        };
                         let pids: Rc<[String]> = group
                             .instances
                             .iter()
@@ -1051,7 +885,6 @@ impl Desktop {
                             publisher,
                             count_badge,
                             single_pid_badge,
-                            marks,
                             single_pid,
                             pids,
                             target,
@@ -1106,31 +939,14 @@ impl Desktop {
         let net_missing = prepared.net_missing;
         let net_shown = shown.iter().any(|c| c.key == "net");
         let column_name = |key: &str| label(&format!("history.column.{mode_key}.{key}"));
-        // Each column as wide as set, or as its heading with the sort arrow
-        // and padding where that is wider: a heading in a longer language is
-        // not cut short, and the column keeps its width as the order changes.
-        let widths: Rc<[f32]> = shown
-            .iter()
-            .map(|column| {
-                let heading = format!("{} ↓", column_name(column.key));
-                let text = theme::text_width(&heading, theme::font(12.), window, cx);
-                let mark = if column.key == "net" && net_missing {
-                    12. + 4.
-                } else {
-                    0.
-                };
-                column.width.max((f32::from(text) + 16. + mark).ceil())
-            })
-            .collect();
-        let min_width = columns_min_width(&widths, has_trend);
         // The head: name, the trend, the shown columns.
         let mut head = div()
             .flex()
             .flex_shrink_0()
-            .min_w(min_width)
-            .h(px(HEADER))
+            .h(px(30.))
             .items_center()
-            .px(px(ROW_INSET))
+            .pl(px(6.))
+            .pr(px(6. + scrollbar::SIZE))
             .border_b_1()
             .border_color(p.stroke)
             .text_size(theme::font(12.))
@@ -1139,12 +955,17 @@ impl Desktop {
                 "name",
                 label("common.name"),
                 None,
-                sort_key,
+                &sort_key,
                 descending,
                 false,
                 cx,
             ));
         if has_trend {
+            let trend_name = if trend_key == "gpuMem" {
+                label("history.reading.short.vramUsed")
+            } else {
+                label(&format!("history.trend.{trend_key}"))
+            };
             head = head.child(
                 div()
                     .id("history-head-trend")
@@ -1152,21 +973,18 @@ impl Desktop {
                     .flex_shrink_0()
                     .px(px(8.))
                     .truncate()
-                    .child(tr!(
-                        "history.column.trend",
-                        name = label(&format!("history.trend.{trend_key}"))
-                    ))
+                    .child(tr!("history.column.trend", name = trend_name))
                     .tooltip(|window, cx| {
                         widgets::tooltip(label("history.column.trendTitle"), window, cx)
                     }),
             );
         }
-        for (column, width) in shown.iter().zip(widths.iter()) {
+        for column in &shown {
             head = head.child(self.history_head_cell(
                 column.key,
                 column_name(column.key),
-                Some(*width),
-                sort_key,
+                Some(column.width),
+                &sort_key,
                 descending,
                 column.key == "net" && net_missing,
                 cx,
@@ -1174,28 +992,35 @@ impl Desktop {
         }
         let list_scroll = self.perf.history.table_scroll.clone();
         let base_scroll = list_scroll.0.borrow().base_handle.clone();
-        let has_rows = !prepared.rows.is_empty();
-        let focus = self
-            .perf
-            .history
-            .table_focus
-            .get_or_insert_with(|| cx.focus_handle())
-            .clone();
-        let list_name = self.history_table_title();
-        let list = has_rows.then(|| {
+        let body = if prepared.rows.is_empty() {
+            div()
+                .id("history-processes")
+                .flex_1()
+                .min_h(px(ROW * 3.))
+                .pr(px(scrollbar::SIZE))
+                .flex()
+                .flex_col()
+                .child(div().p_4().text_color(p.faint).child(label(if no_answer {
+                    "history.table.loading"
+                } else if mode == TableMode::Range {
+                    "history.table.emptyRange"
+                } else {
+                    "history.noRecordAt"
+                })))
+                .into_any_element()
+        } else {
             let desktop = cx.entity().downgrade();
             let curve = self.perf.history.curve.clone();
             let selected_row = self.perf.history.selected.clone();
             let table_data = prepared.clone();
-            let count = table_data.rows.len();
-            uniform_list(
+            let list = uniform_list(
                 "history-processes-list",
-                count,
+                table_data.rows.len(),
                 move |visible: std::ops::Range<usize>, _window: &mut Window, cx: &mut App| {
-                    let render_cell = |c: &PreparedCell, width: f32| {
+                    let render_cell = |c: &PreparedCell| {
                         div()
                             .h_full()
-                            .w(px(width))
+                            .w(px(c.width))
                             .flex_shrink_0()
                             .px(px(8.))
                             .flex()
@@ -1212,20 +1037,7 @@ impl Desktop {
                         };
                         // Each virtual row is a layout root. Fill the list width so
                         // its flexible name column gets the same space as the header's.
-                        let row = div()
-                            .w_full()
-                            .h(px(ROW))
-                            .flex()
-                            .items_center()
-                            .px(px(ROW_INSET));
-                        // Each row is an item of the list, where assistive
-                        // technology reads its place.
-                        let item = |row: Stateful<Div>, name: SharedString| {
-                            row.role(Role::ListItem)
-                                .aria_label(name)
-                                .aria_position_in_set(index + 1)
-                                .aria_size_of_set(count)
-                        };
+                        let row = div().w_full().h(px(ROW)).flex().items_center().px(px(6.));
                         match entry {
                             PreparedRow::Heading {
                                 section,
@@ -1241,16 +1053,12 @@ impl Desktop {
                                 };
                                 let mut line = row
                                     .id(SharedString::from(format!("history-section-{key}")))
-                                    .map(|row| {
-                                        item(row, label(&format!("processes.section.{key}")).into())
-                                    })
-                                    .aria_expanded(*open)
                                     .bg(tone.opacity(tables::HEADING_TINT))
                                     .when(!searching, |d| d.cursor_pointer())
                                     .child(
                                         div()
                                             .flex_1()
-                                            .min_w(px(NAME_MIN))
+                                            .min_w(px(200.))
                                             .px(px(8.))
                                             .flex()
                                             .items_center()
@@ -1312,8 +1120,8 @@ impl Desktop {
                                 if has_trend {
                                     line = line.child(div().w(px(TREND_WIDTH)).flex_shrink_0());
                                 }
-                                for (c, width) in cells.iter().zip(widths.iter()) {
-                                    line = line.child(render_cell(c, *width));
+                                for c in cells {
+                                    line = line.child(render_cell(c));
                                 }
                                 let owner = desktop.clone();
                                 out.push(
@@ -1348,12 +1156,11 @@ impl Desktop {
                                 publisher,
                                 count_badge,
                                 single_pid_badge,
-                                marks,
+                                single_pid,
                                 pids,
                                 target,
                                 trend,
                                 cells,
-                                ..
                             } => {
                                 let selected = selected_row.as_deref() == Some(name.as_str());
                                 let icon_el = desktop
@@ -1378,25 +1185,14 @@ impl Desktop {
                                     );
                                 let expand_owner = desktop.clone();
                                 let toggle_key = name.clone();
-                                // Selected: the accent's tint and the selection
-                                // mark, the row that assistive technology
-                                // follows while the table holds the focus.
                                 let mut line = row
                                     .id(SharedString::from(format!("history-row-{name}")))
-                                    .map(|row| item(row, name.clone().into()))
-                                    .relative()
-                                    .aria_selected(selected)
-                                    .when(*expandable, |d| d.aria_expanded(*expanded))
-                                    .when(selected, |d| {
-                                        d.bg(p.accent.opacity(widgets::SELECTED_TINT))
-                                            .aria_active_descendant()
-                                            .child(widgets::selection_mark(p.accent))
-                                    })
+                                    .when(selected, |d| d.bg(p.control))
                                     .when(!selected, |d| d.hover(move |s| s.bg(p.hover)))
                                     .child(
                                         div()
                                             .flex_1()
-                                            .min_w(px(NAME_MIN))
+                                            .min_w(px(200.))
                                             .px(px(8.))
                                             .flex()
                                             .items_center()
@@ -1485,18 +1281,24 @@ impl Desktop {
                                                         .text_color(p.faint)
                                                         .child(publisher),
                                                 )
-                                            })
-                                            .children(mark_elements(marks, name, p)),
+                                            }),
                                     );
                                 if has_trend {
                                     line = line.child(sparkline(trend.clone(), trend_color));
                                 }
-                                for (c, width) in cells.iter().zip(widths.iter()) {
-                                    line = line.child(render_cell(c, *width));
+                                for c in cells {
+                                    line = line.child(render_cell(c));
                                 }
+                                let expandable = *expandable;
+                                let running = target.is_some();
+                                let reveal = FrontendAction::RevealProcess(
+                                    target.clone().unwrap_or(Value::Null),
+                                );
                                 let menu =
                                     build_row_menu(curve.as_deref(), name, pids, target.clone());
                                 let select_key = name.clone();
+                                let dbl_key = name.clone();
+                                let single_pid = single_pid.clone();
                                 let click_owner = desktop.clone();
                                 let menu_owner = desktop.clone();
                                 out.push(
@@ -1504,7 +1306,27 @@ impl Desktop {
                                         let _ = click_owner.update(cx, |this, cx| {
                                             this.perf.history.selected = Some(select_key.clone());
                                             if event.click_count() >= 2 {
-                                                this.history_open_group(&select_key, window, cx);
+                                                if expandable {
+                                                    if !this.perf.history.expanded.remove(&dbl_key)
+                                                    {
+                                                        this.perf
+                                                            .history
+                                                            .expanded
+                                                            .insert(dbl_key.clone());
+                                                    }
+                                                } else if running {
+                                                    this.act(reveal.clone(), window, cx);
+                                                } else {
+                                                    let exited = tr!(
+                                                        "history.instanceUnavailable",
+                                                        name = dbl_key.clone(),
+                                                        pid = single_pid.clone()
+                                                    );
+                                                    this.notify_toast(
+                                                        widgets::ToastKind::Info,
+                                                        exited,
+                                                    );
+                                                }
                                             }
                                             this.history_table_redraw(window, cx);
                                         });
@@ -1529,19 +1351,11 @@ impl Desktop {
                                 trend,
                                 cells,
                             } => {
-                                let mut line = row
-                                    .id(SharedString::from(format!(
-                                        "history-instance-{group_name}-{pid}"
-                                    )))
-                                    .map(|row| {
-                                        item(row, format!("{group_name}, {pid_label}").into())
-                                    })
-                                    .text_color(p.muted)
-                                    .hover(move |s| s.bg(p.hover))
-                                    .child(
+                                let mut line =
+                                    row.text_color(p.muted).hover(move |s| s.bg(p.hover)).child(
                                         div()
                                             .flex_1()
-                                            .min_w(px(NAME_MIN))
+                                            .min_w(px(200.))
                                             .pl(px(56.))
                                             .pr(px(8.))
                                             .truncate()
@@ -1550,8 +1364,8 @@ impl Desktop {
                                 if has_trend {
                                     line = line.child(sparkline(trend.clone(), trend_color));
                                 }
-                                for (c, width) in cells.iter().zip(widths.iter()) {
-                                    line = line.child(render_cell(c, *width));
+                                for c in cells {
+                                    line = line.child(render_cell(c));
                                 }
                                 let menu = build_row_menu(
                                     curve.as_deref(),
@@ -1574,24 +1388,20 @@ impl Desktop {
                                 );
                             }
                             PreparedRow::Rest { label, cells } => {
-                                let mut line = row
-                                    .id(("history-rest", index))
-                                    .map(|row| item(row, label.clone()))
-                                    .text_color(p.faint)
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w(px(NAME_MIN))
-                                            .pl(px(56.))
-                                            .pr(px(8.))
-                                            .truncate()
-                                            .child(label.clone()),
-                                    );
+                                let mut line = row.text_color(p.faint).child(
+                                    div()
+                                        .flex_1()
+                                        .min_w(px(200.))
+                                        .pl(px(56.))
+                                        .pr(px(8.))
+                                        .truncate()
+                                        .child(label.clone()),
+                                );
                                 if has_trend {
                                     line = line.child(div().w(px(TREND_WIDTH)).flex_shrink_0());
                                 }
-                                for (c, width) in cells.iter().zip(widths.iter()) {
-                                    line = line.child(render_cell(c, *width));
+                                for c in cells {
+                                    line = line.child(render_cell(c));
                                 }
                                 out.push(line.into_any_element());
                             }
@@ -1600,90 +1410,27 @@ impl Desktop {
                     out
                 },
             )
-            .flex_1()
-            .min_h_0()
-            .min_w(min_width)
-            .with_sizing_behavior(ListSizingBehavior::Auto)
-            .track_scroll(&list_scroll)
-        });
-        // A single scroller moves the header and list together, including
-        // during isolated glides. Leave vertical scrolling to the virtual list.
-        let column_scroll = window
-            .use_keyed_state("history-processes-columns", cx, |_, _| {
-                let handle = ScrollHandle::new();
-                handle.isolate_glides();
-                handle
-            })
-            .read(cx)
-            .clone();
-        let view = window.current_view();
-        let table = div()
-            .id("history-processes")
-            .relative()
-            .flex_1()
-            .min_h_0()
+            .flex_grow_1()
+            .size_full()
             .pr(px(scrollbar::SIZE))
-            .pb(px(scrollbar::SIZE))
-            .child(scrollbar::wheel_glide(None, &column_scroll, view))
-            // Capture horizontal trackpad gestures before the vertical list
-            // can interpret them as vertical scrolling.
-            .child(gpui_kit::base::ScrollableMask::new(
-                gpui_kit::Axis::Horizontal,
-                &column_scroll,
-            ))
-            .child(
-                div()
-                    .id("history-processes-viewport")
-                    .size_full()
-                    .overflow_x_scroll()
-                    .restrict_scroll_to_axis()
-                    .track_scroll(&column_scroll)
-                    .flex()
-                    .flex_col()
-                    .child(head)
-                    .children(list.map(|list| {
-                        // The rows as a list that takes the keyboard focus
-                        // when clicked or when Up and Down move the selection.
-                        div()
-                            .id("history-processes-rows")
-                            .role(Role::List)
-                            .aria_label(list_name)
-                            .track_focus(&focus)
-                            .flex_1()
-                            .min_h_0()
-                            .min_w(min_width)
-                            .flex()
-                            .flex_col()
-                            .child(list)
-                    })),
-            )
-            .when(has_rows, |d| {
-                d.child(
+            .with_sizing_behavior(ListSizingBehavior::Auto)
+            .track_scroll(&list_scroll);
+            div()
+                .id("history-processes")
+                .relative()
+                .flex()
+                .flex_row()
+                .items_center()
+                .flex_1()
+                .min_h(px(ROW * 3.))
+                .size_full()
+                .child(list)
+                .child(
                     scrollbar::scrollbar("history-processes-scrollbar", &base_scroll, p.dark)
-                        .at_frame_edge()
-                        .view(view),
+                        .view(window.current_view()),
                 )
-            })
-            .when(!has_rows, |d| {
-                // Keep the message in view even when the header is scrolled.
-                d.child(
-                    div()
-                        .absolute()
-                        .top(px(HEADER))
-                        .left_0()
-                        .right(px(scrollbar::SIZE))
-                        .p_4()
-                        .text_color(p.faint)
-                        .child(label(if no_answer {
-                            "history.table.loading"
-                        } else if mode == TableMode::Range {
-                            "history.table.emptyRange"
-                        } else {
-                            "history.noRecordAt"
-                        })),
-                )
-            })
-            .child(scrollbar::table_columns(&column_scroll, p.dark, view));
+                .into_any_element()
+        };
         // The card's head: whose processes, the mode, a search, the columns.
         let clearing = self.perf.history.pin.is_some() || self.perf.history.selection.is_some();
         let mode_choice = self.segments(
@@ -1777,6 +1524,7 @@ impl Desktop {
             .child(div().w(px(200.)).child(self.text_field(
                 &search_input,
                 widgets::input(&search_input),
+                widgets::Field::Boxed,
                 label("history.table.search").into(),
                 true,
                 window,
@@ -1838,11 +1586,15 @@ impl Desktop {
                                 window,
                                 cx,
                             );
-                            this.act(FrontendAction::Page(Page::Settings), window, cx);
+                            this.act(FrontendAction::Page("settings".into()), window, cx);
                         })),
                 )
         });
-        let recording_off = !self.held.settings.history;
+        let recording_off = self
+            .data
+            .get("settings")
+            .and_then(|s| s["history"].as_bool())
+            == Some(false);
         let foot = div()
             .flex()
             .flex_wrap()
@@ -1865,9 +1617,7 @@ impl Desktop {
                     ),
                 )
             })
-            .child(if self.held.settings.unread {
-                div().child(label("app.settingsUnread")).into_any_element()
-            } else if recording_off {
+            .child(if recording_off {
                 let text = label("history.off");
                 let (before, rest) = text.split_once("<link>").unwrap_or((&text, ""));
                 let (link, after) = rest.split_once("</link>").unwrap_or((rest, ""));
@@ -1930,7 +1680,15 @@ impl Desktop {
                     .child(heading)
                     .when_some(notice, |d, notice| d.child(notice)),
             )
-            .child(table)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(head)
+                    .child(body),
+            )
             .child(foot)
             .into_any_element()
     }
@@ -1958,168 +1716,12 @@ impl Desktop {
         input
     }
 
-    /// Up and Down on the page: the selection moves to the process row above
-    /// or below, passing over headings and a group's own processes (from the
-    /// first when none is selected), stays in view, and the table takes the
-    /// keyboard focus so that assistive technology follows the selection.
-    /// False while no process rows are listed.
-    pub(super) fn history_table_step(
-        &mut self,
-        direction: isize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if !matches!(self.perf.history.source, super::state::Source::System) {
-            return false;
-        }
-        let Some(table) = self
-            .perf
-            .history
-            .table_cache
-            .as_ref()
-            .map(|c| c.data.clone())
-        else {
-            return false;
-        };
-        let groups: Vec<(usize, &str)> = table
-            .rows
-            .iter()
-            .enumerate()
-            .filter_map(|(index, row)| match row {
-                PreparedRow::Group { name, .. } => Some((index, name.as_str())),
-                _ => None,
-            })
-            .collect();
-        let Some(last) = groups.len().checked_sub(1) else {
-            return false;
-        };
-        let at = self
-            .perf
-            .history
-            .selected
-            .as_deref()
-            .and_then(|selected| groups.iter().position(|(_, name)| *name == selected));
-        let next = at.map_or(0, |at| at.saturating_add_signed(direction).min(last));
-        let (index, name) = groups[next];
-        self.perf.history.selected = Some(name.to_owned());
-        self.perf
-            .history
-            .table_scroll
-            .scroll_to_item(index, ScrollStrategy::Nearest);
-        if let Some(focus) = &self.perf.history.table_focus {
-            window.focus(focus, cx);
-        }
-        self.history_table_redraw(window, cx);
-        true
-    }
-
-    /// Enter on the page: what a double-click on the selected process row
-    /// does (`history_open_group`). False without a selected row in the table.
-    pub(super) fn history_table_enter(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(name) = self.perf.history.selected.clone() else {
-            return false;
-        };
-        if !matches!(self.perf.history.source, super::state::Source::System)
-            || !self.history_open_group(&name, window, cx)
-        {
-            return false;
-        }
-        self.history_table_redraw(window, cx);
-        true
-    }
-
-    /// A double-click or Enter on a process row: a group opens or closes, a
-    /// single process still running is shown on the Processes page, and one
-    /// that has exited says so. False when the table does not list `name`.
-    pub(super) fn history_open_group(
-        &mut self,
-        name: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(table) = self
-            .perf
-            .history
-            .table_cache
-            .as_ref()
-            .map(|c| c.data.clone())
-        else {
-            return false;
-        };
-        let Some((expandable, target, single_pid)) = table.rows.iter().find_map(|row| match row {
-            PreparedRow::Group {
-                name: listed,
-                expandable,
-                target,
-                single_pid,
-                ..
-            } if listed == name => Some((*expandable, target.clone(), single_pid.clone())),
-            _ => None,
-        }) else {
-            return false;
-        };
-        if expandable {
-            if !self.perf.history.expanded.remove(name) {
-                self.perf.history.expanded.insert(name.to_owned());
-            }
-        } else if let Some(target) = target {
-            self.act(FrontendAction::RevealProcess(target), window, cx);
-        } else {
-            let exited = tr!(
-                "history.instanceUnavailable",
-                name = name.to_owned(),
-                pid = single_pid
-            );
-            self.notify_toast(widgets::ToastKind::Info, exited);
-        }
-        true
-    }
-
     /// Whether the table's search box has the keyboard (the page's keys leave it alone).
-    pub(in crate::frontend) fn history_searching(&self, window: &Window, cx: &App) -> bool {
+    pub(super) fn history_searching(&self, window: &Window, cx: &App) -> bool {
         self.overlay
             .inputs
             .get("historySearch")
             .is_some_and(|input| input.read(cx).focus_handle(cx).is_focused(window))
-    }
-
-    /// Current text of the history process table's search box.
-    pub(in crate::frontend) fn history_search_query(&self, cx: &App) -> String {
-        self.overlay
-            .inputs
-            .get("historySearch")
-            .map(|input| input.read(cx).value().to_string())
-            .unwrap_or_default()
-    }
-
-    /// Clears the history process table's search box and redraws the table.
-    pub(in crate::frontend) fn clear_history_search(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(input) = self.overlay.inputs.get("historySearch").cloned()
-            && !input.read(cx).value().is_empty()
-        {
-            input.update(cx, |state, cx| state.set_value("", window, cx));
-        }
-        self.history_table_redraw(window, cx);
-    }
-
-    /// Focuses the process table's search box (Ctrl+F and `/` on system
-    /// history) and selects its existing text.
-    pub(in crate::frontend) fn focus_history_search(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let input = self.history_search_input(window, cx);
-        Self::focus_search_input(&input, window, cx);
-        self.history_table_redraw(window, cx);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2142,12 +1744,7 @@ impl Desktop {
         } else {
             " ↑"
         };
-        let column = tables::SortColumn::of(Page::History, key);
-        let next = match column {
-            Some(_) if active => !descending,
-            Some(column) => column.descending_first(),
-            None => descending,
-        };
+        let next = if active { !descending } else { key != "name" };
         div()
             .id(SharedString::from(format!("history-head-{key}")))
             .px(px(8.))
@@ -2156,22 +1753,15 @@ impl Desktop {
             .gap(px(4.))
             .cursor_pointer()
             .when_some(width, |d, w| d.w(px(w)).flex_shrink_0().justify_end())
-            .when(width.is_none(), |d| {
-                d.flex_1().min_w(px(NAME_MIN)).pl(px(32.))
-            })
+            .when(width.is_none(), |d| d.flex_1().min_w(px(200.)).pl(px(32.)))
             .when(active, |d| d.text_color(p.ink))
             .when(service, |d| {
                 d.child(icon("ShieldAlertIcon", p.io).size(px(12.)))
             })
             .child(div().truncate().child(format!("{name}{arrow}")))
             .on_click(cx.listener(move |this, _, window, cx| {
-                if let Some(key) = column {
-                    let order = tables::Sort {
-                        key,
-                        descending: next,
-                    };
-                    let (preference, value) = order.preference();
-                    this.prefs.set(&preference, value);
+                if let Some((key, value)) = tables::sort_preference("history", key, next) {
+                    this.prefs.set(&key, value);
                 }
                 this.history_table_redraw(window, cx);
             }))
@@ -2214,100 +1804,4 @@ fn sparkline(trend: Option<Rc<Vec<Option<f64>>>>, color: Hsla) -> AnyElement {
         .size_full(),
     )
     .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    // Named imports keep the glob-imported GPUI `test` macro out of scope.
-    use super::{
-        FrameProcess, MOMENT, Page, RANGE, TableProcess, columns_min_width, local_span,
-        process_value, px, tables,
-    };
-    use time::{Date, Month, PrimitiveDateTime, Time, UtcOffset};
-
-    #[test]
-    fn tooltip_values_never_substitute_cpu_for_a_missing_metric() {
-        let frame = FrameProcess {
-            cpu: 12.,
-            mem: 4096,
-            ..Default::default()
-        };
-        assert_eq!(process_value(&frame, "memCompressed", None), None);
-        assert_eq!(process_value(&frame, "mem", None), Some(4096.));
-        let row = TableProcess {
-            cpu: 24.,
-            disk: Some(6000),
-            ..Default::default()
-        };
-        assert_eq!(process_value(&row, "cpuTemp", Some(60.)), None);
-        assert_eq!(process_value(&row, "disk", Some(60.)), Some(100.));
-    }
-
-    #[test]
-    fn scrolling_to_the_end_reveals_the_last_column_with_or_without_a_trend() {
-        let viewport = px(560.);
-        // The measured widths include a heading wider than its default.
-        let widths = [64., 84., 84., 84., 60., 134.];
-        for (trend, before_last) in [(false, 582.), (true, 678.)] {
-            let scroll = columns_min_width(&widths, trend) - viewport;
-            assert_eq!(px(before_last + 134.) - scroll, viewport - px(6.));
-        }
-        assert!(columns_min_width(&[64., 84.], true) < viewport);
-    }
-
-    #[test]
-    fn a_range_across_the_fall_back_hour_tells_its_ends_apart() {
-        crate::catalog::register();
-        // The night daylight saving time ends at UTC-07:00: 01:30 comes
-        // twice, an hour apart, the second time at UTC-08:00.
-        let daylight = UtcOffset::from_hms(-7, 0, 0).unwrap();
-        let standard = UtcOffset::from_hms(-8, 0, 0).unwrap();
-        let day = Date::from_calendar_date(2026, Month::November, 1).unwrap();
-        let utc = |hour, minute| {
-            PrimitiveDateTime::new(day, Time::from_hms(hour, minute, 0).unwrap()).assume_utc()
-        };
-        let labels = [daylight, standard].map(crate::regional::offset_label);
-        let (from, to) = (
-            utc(8, 30).to_offset(daylight),
-            utc(9, 30).to_offset(standard),
-        );
-        // By the clock alone, the two ends read the same.
-        assert_eq!((from.hour(), from.minute()), (to.hour(), to.minute()));
-        let (range, split) = local_span(from, to, false);
-        assert!(split, "{range}");
-        // Each end carries its own offset.
-        for offset in &labels {
-            assert_eq!(
-                range.matches(offset.as_str()).count(),
-                1,
-                "{offset} in {range}"
-            );
-        }
-        // Within one offset, on one day or across two, the clock tells the
-        // ends apart and no offset is added.
-        for (start, end) in [
-            (utc(8, 10), utc(8, 40)),
-            (utc(8, 10), utc(8, 40) + time::Duration::DAY),
-        ] {
-            let (range, split) =
-                local_span(start.to_offset(daylight), end.to_offset(daylight), false);
-            assert!(!split, "{range}");
-            assert!(
-                labels.iter().all(|offset| !range.contains(offset.as_str())),
-                "{range}"
-            );
-        }
-    }
-
-    #[test]
-    fn every_column_header_sorts() {
-        for key in std::iter::once("name").chain(MOMENT.iter().chain(&RANGE).map(|c| c.key)) {
-            let Some(column) = tables::SortColumn::of(Page::History, key) else {
-                panic!("history column {key} does not sort");
-            };
-            assert_eq!(column.field(), key);
-            // Figures open with the highest first, the name from A.
-            assert_eq!(column.descending_first(), key != "name");
-        }
-    }
 }

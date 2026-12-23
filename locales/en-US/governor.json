@@ -1,0 +1,473 @@
+{
+  "common": {
+    "unavailable": "Unavailable",
+    "loading": "Loading…",
+    "enabled": "On",
+    "disabled": "Off"
+  },
+  "page": {
+    "loading": "Loading process scheduling…"
+  },
+  "profile": {
+    "slot": "Profile {index}",
+    "renamePlaceholder": "Custom profile name; leave blank for default",
+    "saveName": "Save name",
+    "import": "Import",
+    "export": "Export",
+    "importConfirmTitle": "Overwrite current profile?",
+    "importConfirmBody": "The active profile already has rules or mask presets. Importing a file will replace everything in this profile.",
+    "importConfirm": "Import and overwrite",
+    "imported": "Scheduling profile imported.",
+    "exported": "Scheduling profile exported.",
+    "jsonFilter": "Profile files"
+  },
+  "gamemode": {
+    "on": "Scenario mode: on",
+    "off": "Scenario mode: off",
+    "statusOn": "Scenario mode active",
+    "statusOff": "Ordinary rules active",
+    "hotkey": "Scenario mode shortcut",
+    "hotkeyDesc": "Enter a combination and click Save (e.g. Ctrl+Alt+G); use the switch to enable or disable",
+    "saveHotkey": "Save",
+    "title": "Scenario mode",
+    "desc": "Switches to scenario mode rules and runs enable programs; turning off restores ordinary rules and original process state",
+    "enabled": "Scenario mode on: scenario mode rules active",
+    "enabledWithPrograms": "Scenario mode on: scenario mode rules active, {count} program(s) launched",
+    "disabled": "Scenario mode off: ordinary rules restored",
+    "disabledWithPrograms": "Scenario mode off: ordinary rules restored, {count} program(s) launched",
+    "launchFailed": "Launch action failed: {error}",
+    "launches": "Launch actions",
+    "launchesSummary": "{on_enable} program(s) on enable, {on_disable} on disable",
+    "launchesTitle": "Edit scenario mode launch actions",
+    "onEnable": "Run when enabling scenario mode",
+    "onDisable": "Run when disabling scenario mode",
+    "addAction": "Add program"
+  },
+  "rules": {
+    "ordinary": "Ordinary rules",
+    "ordinaryDesc": "Process and thread scheduling rules applied under normal operation",
+    "game": "Scenario mode rules",
+    "gameDesc": "Dedicated scheduling rules active only while scenario mode is on",
+    "add": "New rule",
+    "empty": "No rules yet",
+    "emptyDesc": "Create a rule to apply scheduling settings automatically when matching processes appear",
+    "unnamed": "Unnamed rule",
+    "serviceMatch": "Service: {service}",
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleteTitle": "Delete rule?",
+    "deleteBody": "Delete rule \"{name}\"? Processes governed by this rule will return to their original state.",
+    "enabled": "Enabled",
+    "noActions": "No scheduling actions",
+    "affinitySet": "Affinity {mask}",
+    "cpuSetsSet": "CPU Sets set",
+    "ioPrioritySet": "I/O: {priority}",
+    "memoryPrioritySet": "Memory: {priority}",
+    "boostOn": "Boost: on",
+    "boostOff": "Boost: off",
+    "idealSet": "Ideal core set",
+    "threadsCount": "{count} thread rule(s)",
+    "launchSet": "Launch action",
+    "efficiencyOn": "Efficiency: on",
+    "efficiencyOff": "Efficiency: off",
+    "statsApplied": "Applied {count}",
+    "statsLaunched": "Launched {count}",
+    "statsDenied": "Denied {count}",
+    "configurePrivilege": "Configure privilege",
+    "namePlaceholder": "Executable name, e.g. chrome.exe or msedge*",
+    "servicePlaceholder": "Service name (optional), e.g. Audiosrv",
+    "affinityPlaceholder": "Hex mask, e.g. 0xFF",
+    "cpuSetsPlaceholder": "Processor IDs, comma-separated",
+    "idealCustomPlaceholder": "Core ID",
+    "launchProgram": "Program path",
+    "launchArgs": "Command-line arguments",
+    "launchCommand": "Command line",
+    "nameHint": "Matches executable name (* and ? wildcards supported); a service name overrides executable matching",
+    "serviceHint": "For shared hosts like svchost.exe; matches hosted service name (* and ? wildcards supported)",
+    "affinityHint": "Group 0 hex bitmask; pick a preset or tick cores below — unchecking every core resets to Unset",
+    "cpuSetsHint": "Comma-separated CPU Sets IDs; all checked or empty allows every core",
+    "launchProgramHint": "Program launched when a matching process starts, e.g. C:\\Tools\\helper.exe",
+    "launchArgsHint": "Optional arguments passed to the launched program",
+    "launchCommandHint": "Command run when program path is left empty",
+    "priorityLabel": "Process priority",
+    "efficiency": "Efficiency mode",
+    "ioPriority": "I/O priority",
+    "memoryPriority": "Memory priority",
+    "unset": "Unset",
+    "boostEnabled": "Enabled",
+    "boostDisabled": "Disabled",
+    "editTitle": "Edit scheduling rule",
+    "name": "Process name",
+    "service": "Hosted service",
+    "launch": "Companion launch action",
+    "threadRules": "Thread sub-rules",
+    "threadRulesHint": "Match threads by description or start module (* and ? wildcards) to set priority, boost, or ideal core",
+    "addThreadRule": "Add thread rule",
+    "threadDescPlaceholder": "Thread description wildcard; empty matches all",
+    "threadModulePlaceholder": "Module wildcard, e.g. *render.dll",
+    "priority": {
+      "realtime": "Realtime",
+      "high": "High",
+      "aboveNormal": "Above normal",
+      "normal": "Normal",
+      "belowNormal": "Below normal",
+      "idle": "Idle"
+    },
+    "ideal": {
+      "pCore": "P-cores (P)",
+      "eCore": "E-cores (E)",
+      "lpECore": "LP E-cores (LP E)",
+      "custom": "Specific core"
+    },
+    "cpuCapSet": "CPU cap {value}%",
+    "memoryCapSet": "Memory cap {value} MB",
+    "whenCpuSummary": "CPU > {value}%",
+    "whenMemSummary": "Memory > {value} MB",
+    "whenForSecsSummary": "When: {cond} for {secs}s",
+    "whenInstantSummary": "When: {cond}",
+    "when": {
+      "label": "Conditional trigger (leave blank to apply immediately)",
+      "cpuAbove": "CPU above (%)",
+      "memoryAbove": "Working set above (MB)",
+      "forSecs": "Sustained for (s)",
+      "invalid": "Invalid trigger: CPU must be 0.1–100, memory 1–1048576 MB, and duration up to 86400 s."
+    },
+    "jobQuota": {
+      "label": "Job hard resource quota (leave blank for unlimited)"
+    },
+    "coreRule": "Core rule",
+    "coreRuleHint": "Foreground: while this process runs, other ordinary processes are gathered into the isolation zone; Background: only this process is placed in the isolation zone. Pick isolation cores under Core isolation below first; explicit affinity or CPU Sets take precedence.",
+    "timeSliceSet": "Time slice: {value}",
+    "coreRuleSet": "Core rule: {rule}"
+  },
+  "coreRule": {
+    "foreground": "Foreground",
+    "background": "Background"
+  },
+  "coreIsolation": {
+    "title": "Core isolation",
+    "off": "No isolation cores selected: core rules do nothing. Edit and tick isolation cores so foreground-rule processes use the foreground zone while other ordinary processes are gathered into the isolation zone.",
+    "summary": "Isolation cores: CPU {cpus} (mask {mask}); the remaining cores form the foreground zone. Applies only to rules with a Foreground or Background core rule.",
+    "summaryNoCpus": "Isolation mask {mask} (CPU topology not loaded yet, so cores cannot be listed)",
+    "editTitle": "Select isolation cores",
+    "hint": "Tick the logical processors used as the isolation zone; the remaining group 0 cores form the foreground zone. Both zones must be non-empty.",
+    "clear": "Turn off"
+  },
+  "masks": {
+    "add": "New mask",
+    "title": "Mask presets",
+    "desc": "Save reusable core combinations for rule editors and live process scheduling",
+    "empty": "No mask presets",
+    "emptyDesc": "Create a mask preset to reuse across rules and live scheduling",
+    "custom": "Custom mask {index}",
+    "summary": "Mask {mask} · CPU Sets: {sets}",
+    "deleteTitle": "Delete mask preset?",
+    "deleteBody": "Delete mask preset \"{name}\"?",
+    "editTitle": "Edit mask preset",
+    "selectHint": "Select the logical processors included in this preset",
+    "cpus": "Processor cores",
+    "current": "Current mask: {mask}",
+    "name": "Preset name"
+  },
+  "dialog": {
+    "close": "Close",
+    "apply": "Apply",
+    "process": "{name} (PID {pid})"
+  },
+  "topology": {
+    "all": "All",
+    "pCores": "P-cores (P)",
+    "eCores": "E-cores (E)",
+    "lpECores": "LP E-cores (LP E)",
+    "withoutSmt": "Without SMT",
+    "cluster": "Cache cluster {index}",
+    "noPresets": "No presets",
+    "unavailable": "CPU topology unavailable"
+  },
+  "scheduling": {
+    "priorities": "I/O and memory priority",
+    "affinity": {
+      "label": "Processor affinity",
+      "placeholder": "Enter hex mask, e.g. 0xFF",
+      "invalid": "Invalid mask; enter a non-zero 64-bit hex value"
+    },
+    "cpuSets": {
+      "label": "CPU Sets",
+      "all": "All cores",
+      "placeholder": "Enter CPU Sets IDs, comma-separated",
+      "invalid": "Invalid CPU Sets format",
+      "unknown": "Unknown processor ID: {id}"
+    },
+    "ideal": {
+      "label": "Ideal processor",
+      "any": "Any",
+      "placeholder": "Enter processor ID",
+      "cpuSet": "Core {id}",
+      "invalid": "Invalid ideal processor ID",
+      "unknown": "Unknown processor ID: {id}"
+    },
+    "ioPriority": {
+      "label": "I/O priority",
+      "veryLow": "Very low",
+      "low": "Low",
+      "normal": "Normal",
+      "high": "High",
+      "critical": "Critical (kernel)"
+    },
+    "memoryPriority": {
+      "label": "Memory priority",
+      "veryLow": "Very low",
+      "low": "Low",
+      "medium": "Medium",
+      "belowNormal": "Below normal",
+      "normal": "Normal"
+    },
+    "priorityBoost": {
+      "label": "Dynamic priority boost"
+    },
+    "xlstBoundTitle": "Managed by XLST-ACE",
+    "xlstBoundBody": "Matched rule: {summary}. Automatic rules have yielded; manual edits may be overwritten on the next XLST-ACE cycle.",
+    "jobQuota": {
+      "label": "Job hard resource quota",
+      "none": "No hard quota",
+      "cpuReadout": "CPU cap {value}%",
+      "memReadout": "Commit cap {value} MB",
+      "cpuCap": "Hard CPU cap (%)",
+      "cpuPlaceholder": "0.5–100, blank for none",
+      "memoryCap": "Commit limit (MB)",
+      "memoryPlaceholder": "Min 16 MB, blank for none",
+      "clear": "Clear quota",
+      "hint": "Enforces hard processor rate and private commit limits via a kernel Job Object while allowing child processes to break away.",
+      "invalidCpu": "Invalid hard CPU cap; enter a number between 0.5 and 100",
+      "invalidMemory": "Invalid commit limit; enter an integer between 16 and 1048576 MB"
+    },
+    "timeSlice": {
+      "label": "Time slice (Job scheduling class)",
+      "hint": "Sets the thread quantum of the scheduled process through the Job Object SchedulingClass (classes 0–9, standard is 5). It changes how long a thread may run per scheduling turn, not its priority. Classes above Standard need administrator rights.",
+      "longest": "Longest",
+      "veryLong": "Very long",
+      "mediumLong": "Medium long",
+      "slightlyLong": "Slightly long",
+      "standard": "Standard",
+      "slightlyShort": "Slightly short",
+      "mediumShort": "Medium short",
+      "shorter": "Shorter",
+      "veryShort": "Very short",
+      "shortest": "Shortest"
+    }
+  },
+  "threads": {
+    "searchPlaceholder": "Filter by TID, module, or description",
+    "refresh": "Refresh",
+    "empty": "No threads",
+    "noMatch": "No matching threads",
+    "noDescription": "No description",
+    "select": "Click any thread above to inspect and adjust its priority, ideal core, and CPU Sets",
+    "gone": "The selected thread has exited",
+    "columns": {
+      "tid": "TID",
+      "module": "Module / Start address",
+      "description": "Description",
+      "state": "State",
+      "priority": "Priority",
+      "switches": "Context switches"
+    },
+    "priority": "Thread priority",
+    "priorityLevels": {
+      "idle": "Idle (-15)",
+      "lowest": "Lowest (-2)",
+      "belowNormal": "Below normal (-1)",
+      "normal": "Normal (0)",
+      "aboveNormal": "Above normal (+1)",
+      "highest": "Highest (+2)",
+      "timeCritical": "Time critical (+15)"
+    },
+    "boost": "Dynamic priority boost",
+    "controls": "Thread scheduling controls",
+    "resume": "Resume",
+    "suspend": "Suspend",
+    "selected": "Selected thread {tid} (dynamic {dynamic} · base {base})",
+    "state": {
+      "suspended": "Suspended",
+      "initialized": "Initialized",
+      "ready": "Ready",
+      "running": "Running",
+      "standby": "Standby",
+      "waiting": "Waiting",
+      "terminated": "Terminated",
+      "transition": "Transition",
+      "deferredReady": "Deferred ready",
+      "unknown": "Unknown"
+    },
+    "terminate": {
+      "action": "Terminate",
+      "title": "Terminate thread?",
+      "confirm": "Terminate thread",
+      "body": "Terminate thread {tid} of {name} (PID {pid})? Forcibly ending a single thread can deadlock or crash the process."
+    }
+  },
+  "dryRun": {
+    "toggle": "Dry-run mode",
+    "bannerTitle": "Dry-run mode is active",
+    "bannerDesc": "Scheduling rules, Memory Guard, and IFEO program blocking are simulated and logged below without modifying processes or the registry."
+  },
+  "xlst": {
+    "title": "XLST-ACE Synergy & Anti-Conflict",
+    "desc": "When XLST-ACE is running or its rules match, ArgusX automatically yields precedence to XLST-ACE to prevent duplicate core binding, Game Mode contention, and double memory trimming",
+    "stateNotInstalled": "Not detected",
+    "notInstalledDesc": "XLST-ACE was not detected on this system. Anti-conflict yielding and one-click linkage engage automatically once XLST-ACE is installed or running.",
+    "stateRunningDeluxe": "Running · Deluxe",
+    "stateRunningStd": "Running · Standard",
+    "stateInstalledIdle": "Installed · Idle",
+    "yieldedPill": "Auto-yielding",
+    "rulesCount": "{count} affinity rules",
+    "rulesBound": "{count} affinity rules · Active: {targets}",
+    "coreIsolationMask": "Core isolation: On (mask {mask})",
+    "coreIsolationOn": "Core isolation: On",
+    "coreIsolationOff": "Core isolation: Off",
+    "gamemodeActive": "Game Mode: Managing {target}",
+    "gamemodeWatch": "Game Mode: Watching",
+    "gamemodeIdle": "Game Mode: Standby",
+    "autoCleanOn": "Auto memory clean: On ({threshold}%)",
+    "autoCleanOff": "Auto memory clean: Off",
+    "openMain": "Open XLST-ACE",
+    "openGamemode": "Game Mode panel",
+    "cleanMemory": "Trigger deep memory clean",
+    "cleanTriggered": "Requested deep memory cleanup via XLST-ACE."
+  },
+  "block": {
+    "title": "IFEO Zero-Overhead Program Blocking",
+    "desc": "Blocks listed executables at launch with zero background polling overhead; manages only ArgusX-owned entries and never overwrites third-party debuggers",
+    "placeholder": "Executable name, e.g. updater.exe",
+    "add": "Block program",
+    "empty": "No blocked programs",
+    "count": "{count} blocked",
+    "errorInvalid": "Enter a valid .exe file name without paths or wildcards.",
+    "errorProtected": "{name} is a critical system binary, task manager, or partner tool and cannot be blocked."
+  },
+  "events": {
+    "title": "Governance Event Log",
+    "desc": "Live ring buffer of the latest 500 rule matches, memory trims, and XLST-ACE yield events",
+    "count": "{count} events",
+    "searchPlaceholder": "Filter by process, PID, action, or detail…",
+    "clear": "Clear log",
+    "dryRunTag": "Dry-run",
+    "empty": "No governance events recorded yet",
+    "noMatch": "No matching governance events",
+    "kind": {
+      "ruleApplied": "Rule applied",
+      "ruleRestored": "Rule restored",
+      "ruleLaunch": "Companion launch",
+      "memoryGuardTrim": "Memory trim",
+      "yieldedToXlst": "Yielded to XLST"
+    }
+  },
+  "inspector": {
+    "title": "Deep Process Inspector",
+    "tab": {
+      "threads": "Threads",
+      "modules": "Modules",
+      "memoryMap": "Memory map",
+      "waitChain": "Wait chain",
+      "handles": "Handles",
+      "files": "Files"
+    },
+    "modules": {
+      "searchPlaceholder": "Search module name, base, version, publisher, or path…",
+      "revealHint": "Click any row to reveal the file in File Explorer",
+      "count": "Showing {shown} of {total} loaded modules",
+      "empty": "Unable to read modules or process has no user-mode modules",
+      "noMatch": "No matching modules",
+      "col": {
+        "name": "Module",
+        "base": "Base",
+        "size": "Size",
+        "version": "Version",
+        "publisher": "Publisher",
+        "path": "Path"
+      }
+    },
+    "memoryMap": {
+      "searchPlaceholder": "Search base address, kind, protection, or mapped file…",
+      "privateCommitted": "Private committed",
+      "imageCommitted": "Image committed",
+      "mappedCommitted": "Mapped committed",
+      "shareableCommitted": "Shareable committed",
+      "totalReserved": "Total reserved",
+      "executable": "Executable",
+      "incomplete": "Address space is large; scan stopped at the safety cap and shows partial regions.",
+      "truncated": "Showing first {shown} of {total} matching regions; narrow with search.",
+      "empty": "No readable virtual memory regions",
+      "noMatch": "No matching memory regions",
+      "kind": {
+        "image": "Image",
+        "mapped": "Mapped",
+        "shareable": "Shareable",
+        "private": "Private"
+      },
+      "col": {
+        "base": "Base",
+        "kind": "Type",
+        "committed": "Committed",
+        "reserved": "Reserved",
+        "protection": "Protection",
+        "mappedFile": "Mapped file / detail"
+      }
+    },
+    "waitChain": {
+      "searchPlaceholder": "Search thread number, wait object, name, or blocking owner…",
+      "selfRefused": "Wait chain traversal on ArgusX itself is skipped to avoid self-deadlock.",
+      "summary": "{total} threads · {analyzed} analyzed · {skipped} skipped",
+      "deadlockDetected": "Deadlock cycle detected",
+      "deadlockBadge": "Deadlock",
+      "busyBadge": "Probe busy",
+      "normalBadge": "No blocking issues",
+      "untitledWindow": "Untitled window",
+      "hungBannerTitle": "Unresponsive top-level window detected",
+      "hungWindowItem": "Thread {tid}: {title}",
+      "threadHead": "Thread {tid}",
+      "busyNotice": "Wait chain worker is busy; click Refresh in a moment.",
+      "healthy": "All inspected threads are running normally with no lock wait chains or cross-process blocks.",
+      "noMatch": "No matching wait chains",
+      "object": {
+        "criticalSection": "Critical section",
+        "sendMessage": "Window message",
+        "mutex": "Mutex",
+        "alpc": "Local procedure call",
+        "com": "Component call",
+        "threadWait": "Thread wait",
+        "processWait": "Process wait",
+        "comActivation": "Component activation",
+        "socketIo": "Network socket",
+        "smbIo": "Network file",
+        "unknown": "Sync object"
+      }
+    },
+    "handles": {
+      "searchPlaceholder": "Search handle value, type, name, or access…",
+      "count": "Showing {shown} of {total} handles",
+      "incomplete": "Handle table is large; scan stopped at the safety cap and shows partial entries.",
+      "empty": "No readable handles",
+      "noMatch": "No matching handles",
+      "col": {
+        "handle": "Handle",
+        "type": "Type",
+        "name": "Name / path",
+        "access": "Access"
+      }
+    },
+    "files": {
+      "searchPlaceholder": "Search handle value, access, or file path…",
+      "revealHint": "Click any row to reveal the file in File Explorer",
+      "count": "Showing {shown} of {total} open files",
+      "incomplete": "File handle scan stopped at the safety cap and shows partial entries.",
+      "empty": "No open disk files",
+      "noMatch": "No matching files",
+      "col": {
+        "handle": "Handle",
+        "path": "Path",
+        "access": "Access"
+      }
+    }
+  }
+}

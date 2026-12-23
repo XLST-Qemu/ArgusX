@@ -9,7 +9,10 @@
     "userTask": "Tâche planifiée (utilisateur actuel)",
     "commonTask": "Tâche planifiée (tous les utilisateurs)",
     "systemTask": "Tâche planifiée (SYSTEM)",
-    "otherTask": "Tâche planifiée (autre utilisateur)"
+    "otherTask": "Tâche planifiée (autre utilisateur)",
+    "hkcuRun32": "Registre (utilisateur actuel, 32 bits)",
+    "service": "Service",
+    "task": "Tâche planifiée"
   },
   "menu": {
     "copyCommand": "Copier la commande"
@@ -22,11 +25,9 @@
     "task": "La tâche planifiée « {entry} » sera supprimée du Planificateur de tâches. Cette action est irréversible ; le programme lui-même est conservé.",
     "done": "L’application de démarrage {name} a été supprimée.",
     "error": {
-      "accessDenied": "Accès refusé : impossible de supprimer l’application de démarrage {name}. Les éléments destinés à tous les utilisateurs nécessitent d’exécuter Argus en tant qu’administrateur ; les autres peuvent être protégés par des autorisations de fichier ou de registre.",
-      "taskAccessDenied": "Accès refusé : impossible de supprimer la tâche planifiée {name}. Exécutez Argus en tant qu’administrateur et réessayez.",
-      "taskAccessDeniedElevated": "Accès refusé : impossible de supprimer la tâche planifiée {name}, même avec Argus exécuté en tant qu’administrateur.",
+      "accessDenied": "Accès refusé : impossible de supprimer l’application de démarrage {name}. Les éléments destinés à tous les utilisateurs nécessitent d’exécuter ArgusX en tant qu’administrateur ; les autres peuvent être protégés par des autorisations de fichier ou de registre.",
       "notFound": "L’élément de démarrage {name} est introuvable.",
-      "refused": "L’application de démarrage {name} ne peut pas être supprimée. Les tâches de démarrage des packages d’application peuvent seulement être désactivées.",
+      "refused": "Impossible de supprimer l’élément de démarrage {name}. Les tâches de packages d’application et les services peuvent uniquement être désactivés.",
       "generic": "Impossible de supprimer l’application de démarrage {name} : {error}"
     },
     "disableOnly": "Désactivation uniquement"
@@ -34,11 +35,11 @@
   "copied": {
     "command": "commande"
   },
-  "search": "Rechercher un nom, un éditeur ou une commande",
+  "search": "Rechercher par nom, éditeur, commande ou chemin",
   "column": {
     "publisher": "Éditeur",
     "location": "Emplacement",
-    "trigger": "Déclencheur"
+    "triggers": "Déclencheurs"
   },
   "missing": {
     "label": "Fichier manquant",
@@ -48,31 +49,40 @@
     "enable": "Activer {name}",
     "disable": "Désactiver {name}",
     "error": {
-      "accessDenied": "Accès refusé : impossible de modifier l’élément de démarrage {name}. Les éléments et tâches planifiées pour tous les utilisateurs, d’autres comptes ou SYSTEM nécessitent d’exécuter Argus en tant qu’administrateur.",
-      "taskAccessDenied": "Accès refusé : impossible de modifier la tâche planifiée {name}. Exécutez Argus en tant qu’administrateur et réessayez.",
-      "taskAccessDeniedElevated": "Accès refusé : impossible de modifier la tâche planifiée {name}, même avec Argus exécuté en tant qu’administrateur.",
+      "accessDenied": "Accès refusé : impossible de modifier l’élément de démarrage {name}. Les éléments et tâches planifiées pour tous les utilisateurs, d’autres comptes ou SYSTEM nécessitent d’exécuter ArgusX en tant qu’administrateur.",
       "notFound": "L’élément de démarrage {name} est introuvable.",
       "refused": "L’élément de démarrage {name} ne peut pas être modifié."
     }
   },
   "blocked": {
+    "managed": "Cette application n’autorise pas les modifications manuelles de cette tâche de démarrage.",
     "unavailable": "L’état de cette tâche de démarrage n’a pas pu être lu. Aucune modification n’a été apportée."
   },
   "stateUnavailable": "Indisponible",
   "loading": "Lecture des applications de démarrage…",
   "noMatch": "Aucune application correspondante",
   "summary": "Activés : {enabled} sur {total}",
-  "note": "Les éléments désactivés peuvent être réactivés. Modifier un élément de démarrage pour tous les utilisateurs nécessite des droits d’administrateur.",
+  "note": "Les services et tâches planifiées n’affichent par défaut que les éléments tiers ; choisissez « Tous » pour inclure ceux intégrés à Windows. Les éléments désactivés peuvent être réactivés (en restaurant le type de démarrage initial du service). Modifier les éléments pour tous les utilisateurs nécessite les droits d’administrateur ou le service privilégié.",
   "locationFilter": {
     "all": "Tous",
     "registry": "Registre",
     "folder": "Dossier de démarrage",
     "package": "Package d’application",
+    "service": "Service",
     "task": "Tâche planifiée"
+  },
+  "filter": {
+    "thirdParty": "Tiers",
+    "all": "Tous"
+  },
+  "section": {
+    "login": "Éléments de connexion",
+    "service": "Services",
+    "task": "Tâches planifiées"
   },
   "trigger": {
     "boot": "Démarrage",
-    "logon": "Connexion",
+    "logon": "Ouverture de session",
     "time": "Planifié",
     "daily": "Quotidien",
     "weekly": "Hebdomadaire",

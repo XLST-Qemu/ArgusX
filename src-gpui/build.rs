@@ -10,13 +10,7 @@ fn main() {
     let version = build_version::detect();
     println!("cargo:rustc-env=ARGUS_VERSION={}", version.full);
     println!("cargo:rustc-env=ARGUS_BUILD_NUMBER={}", version.build);
-    app_resource::configure(&app_resource::Program {
-        bin: "argus",
-        description: None,
-        icon: true,
-        version: &version.full,
-        build: version.build,
-    });
+    app_resource::configure(&version.full, version.build);
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     println!("cargo:rerun-if-env-changed=ARGUS_BUILD_ASSETS");
     let assets = std::env::var_os("ARGUS_BUILD_ASSETS")
@@ -35,8 +29,8 @@ fn main() {
             })
         });
     let code = if let Some(path) = assets {
-        let launcher = path.join("argus-taskmgr-launcher.exe");
-        let recover = path.join("argus-taskmgr-recover.exe");
+        let launcher = path.join("argusx-taskmgr-launcher.exe");
+        let recover = path.join("argusx-taskmgr-recover.exe");
         assert!(
             launcher.is_file() && recover.is_file(),
             "task manager helpers must be built first"

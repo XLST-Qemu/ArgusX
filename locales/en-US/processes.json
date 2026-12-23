@@ -1,16 +1,4 @@
 {
-  "treemap": {
-    "unattributed": "Unattributed (kernel / cache / shared)",
-    "idle": "Idle",
-    "mode": {
-      "cpu": "CPU",
-      "memory": "Memory",
-      "sideBySide": "Side by side",
-      "stacked": "Stacked"
-    },
-    "other": "Other",
-    "filtered": "Not matched"
-  },
   "visibility": {
     "toggle": "Hide system processes",
     "show": "Show system processes",
@@ -27,6 +15,11 @@
     "reset": "Restore default rules",
     "empty": "No items match the current filters.",
     "clear": "Show all and clear filters"
+  },
+  "windowOnly": {
+    "toggle": "Only processes with windows",
+    "show": "Show all processes",
+    "hint": "Keep only processes that own a visible desktop window (including taskbar apps); background services and processes with only hidden windows are hidden. Only changes the displayed list."
   },
   "identityPending": "Confirming the process identity. Try again shortly.",
   "countersPending": "Collecting resource counters for this process.",
@@ -165,15 +158,15 @@
     },
     "power": {
       "label": "Power usage",
-      "title": "Current power use estimated from CPU, GPU and disk activity."
+      "title": "Current power use estimated from CPU, GPU and disk activity; groups show the member total."
     },
     "powerTrend": {
       "label": "Power usage trend",
-      "title": "Estimated average power use over about the last two minutes."
+      "title": "Average power use over about the last two minutes, estimated from CPU, GPU and disk activity; groups show the member total."
     },
     "cpuTime": {
       "label": "CPU time",
-      "title": "Accumulated user and kernel CPU time."
+      "title": "Accumulated user and kernel CPU time; groups show the member total."
     },
     "cpuUserTime": {
       "label": "User CPU time",
@@ -189,11 +182,11 @@
     },
     "workingSet": {
       "label": "Working set",
-      "title": "Resident physical memory, including shared pages."
+      "title": "Resident physical memory, including shared pages. Groups sum member working sets."
     },
     "peakWorkingSet": {
       "label": "Peak working set",
-      "title": "Peak working set of the process since startup."
+      "title": "Peak working set of one process since startup. Expand an app group to view its processes."
     },
     "commit": {
       "label": "Commit size",
@@ -253,71 +246,71 @@
     },
     "gpuDedicated": {
       "label": "Dedicated GPU memory",
-      "title": "Current resident dedicated GPU memory of the process."
+      "title": "Current resident dedicated GPU memory attributed to the process. Groups sum member counters."
     },
     "gpuShared": {
       "label": "Shared GPU memory",
-      "title": "Current resident shared GPU memory of the process."
+      "title": "Current resident shared GPU memory attributed to the process. Groups sum member counters."
     },
     "peakThreads": {
       "label": "Peak threads",
-      "title": "Most simultaneous threads the process has had since startup."
+      "title": "Most threads one process has had at once since startup. Expand an app group to view its processes."
     },
     "children": {
       "label": "Child processes",
-      "title": "Running processes started by this process."
+      "title": "Running processes started by this process. Expand an app group to view its processes."
     },
     "runtime": {
       "label": "Running time",
-      "title": "Time elapsed since the process started."
+      "title": "Time since one process started. Expand an app group to view its processes."
     },
     "cpuKernel": {
       "label": "Kernel CPU",
-      "title": "Kernel-mode portion of CPU usage."
+      "title": "The kernel-mode part of CPU usage, split by the ratio of kernel to user CPU time in the latest refresh interval; groups show the member total."
     },
     "cpuUser": {
       "label": "User CPU",
-      "title": "User-mode portion of CPU usage."
+      "title": "The user-mode part of CPU usage, split by the ratio of kernel to user CPU time in the latest refresh interval; groups show the member total."
     },
     "contextSwitchRate": {
       "label": "Context switches/s",
-      "title": "Context switches of the process’s threads per second."
+      "title": "Context switches of the process’s threads per second; groups show the member total."
     },
     "contextSwitches": {
       "label": "Context switches",
-      "title": "Accumulated context switches of the process’s current threads."
+      "title": "Accumulated context switches of the process’s current threads, excluding threads that have exited; groups show the member total."
     },
     "sharedWs": {
       "label": "Shared working set",
-      "title": "Portion of the working set shareable with other processes."
+      "title": "The part of the working set other processes can share: the working set minus the private working set. Groups sum their members."
     },
     "peakCommit": {
       "label": "Peak commit size",
-      "title": "Peak private committed memory of the process since startup."
+      "title": "Peak private committed memory of one process since startup. Expand an app group to view its processes."
     },
     "peakVirtualSize": {
       "label": "Peak virtual address space",
-      "title": "Peak reserved and committed address space since startup."
+      "title": "Peak reserved and committed address ranges of one process since startup. Expand an app group to view its processes."
     },
     "pagedPool": {
       "label": "Paged pool",
-      "title": "Kernel paged pool memory charged to the process."
+      "title": "Kernel paged pool memory charged to the process; groups show the member total."
     },
     "nonPagedPool": {
       "label": "Non-paged pool",
-      "title": "Kernel non-paged pool memory charged to the process (always resident in physical memory)."
+      "title": "Kernel non-paged pool memory charged to the process, always resident in physical memory; groups show the member total."
     },
     "pageFaultRate": {
       "label": "Page faults/s",
-      "title": "Page faults per second (soft and hard)."
+      "title": "Page faults per second, including soft and hard faults; groups show the member total."
     },
     "hardFaults": {
       "label": "Hard faults",
-      "title": "Accumulated hard page faults resolved from disk."
+      "title": "Accumulated hard faults: page faults resolved by reading from disk. Groups show the member total."
     },
     "hardFaultRate": {
       "label": "Hard faults/s",
-      "title": "Hard page faults per second; persistently high values usually indicate low physical memory."
+      "title": "Page faults resolved from disk per second. Persistently high values usually mean physical memory is short. Groups show the member total."
     },
     "diskReadOps": {
       "label": "Disk read ops/s",
@@ -366,14 +359,6 @@
     "ioOtherOpsTotal": {
       "label": "Total other I/O ops",
       "title": "Total other I/O operations over the process lifetime."
-    },
-    "type": {
-      "label": "Type",
-      "title": "Task Manager's classification: app, background process or Windows process."
-    },
-    "signature": {
-      "label": "Digital signature",
-      "title": "Who signed the program file, or that it is unsigned or its signature failed verification."
     }
   },
   "noMatch": "No processes match “{query}”",
@@ -397,10 +382,10 @@
       "action": "Sign out",
       "title": "Sign out {name}?",
       "body": "All programs this user is running will be closed. Unsaved data may be lost.",
-      "bodyCurrent": "All programs running in the current account will be closed, including Argus. Unsaved data may be lost.",
+      "bodyCurrent": "All programs running in the current account will be closed, including ArgusX. Unsaved data may be lost.",
       "needsAdmin": "Administrator rights required",
       "done": "Signed out {name}",
-      "denied": "Couldn't sign out {name}: access denied. Run Argus as administrator and try again.",
+      "denied": "Couldn't sign out {name}: access denied. Run ArgusX as administrator and try again.",
       "gone": "{name} is no longer signed in.",
       "failed": "Couldn't sign out {name}: {error}"
     }
@@ -430,12 +415,6 @@
     "belowNormal": "Below normal",
     "normal": "Normal"
   },
-  "cpuSets": {
-    "all": "All cores",
-    "performance": "P-cores only",
-    "efficient": "E-cores only",
-    "custom": "Custom"
-  },
   "power": {
     "veryLow": "Very low",
     "low": "Low",
@@ -449,13 +428,10 @@
       "other": "End all {count} processes"
     },
     "setPriority": "Set priority",
-    "priorityAndCores": "Priority and cores",
     "ioPriority": "I/O priority",
     "memoryPriority": "Memory priority",
-    "cpuSets": "CPU cores",
     "suspend": "Suspend process",
     "resume": "Resume process",
-    "advanced": "Advanced",
     "addRule": "Add rule",
     "debug": "Debug",
     "createDump": "Create memory dump file",
@@ -464,7 +440,16 @@
     "copyPidWhat": "PID",
     "copyColumn": "Copy “{column}”",
     "columnWhat": "“{column}”",
-    "details": "Details"
+    "details": "Details",
+    "scheduling": "Scheduling…",
+    "threads": "Threads…",
+    "suspendTree": "Suspend process tree",
+    "resumeTree": "Resume process tree",
+    "addRuleOrdinary": "Ordinary rule…",
+    "addRuleGamemode": "Scenario mode rule…",
+    "trimMemory": "Trim working set",
+    "modulesMemory": "Modules & memory…",
+    "waitChain": "Analyze wait chain…"
   },
   "tree": {
     "expandAll": "Expand all",
@@ -497,7 +482,6 @@
     "hide": "Hide {name} column",
     "description": "Drag items in the right-hand list or drag column headers to reorder columns.",
     "networkUnavailable": "Selected network columns appear when traffic data is available.",
-    "networkSlotsFull": "Windows has no event tracing sessions left, so per-process network traffic cannot be measured for now. Argus retries automatically; sessions left behind by other programs also take up slots, and restarting the computer frees them.",
     "gpuUnavailable": "No GPU detected. Selected GPU columns are hidden.",
     "category": {
       "general": "General",
@@ -583,39 +567,31 @@
     "restore": "Restore",
     "minimize": "Minimize",
     "maximize": "Maximize",
-    "close": "Close window",
-    "copyTitle": "Copy title"
+    "topmost": "Always on top",
+    "untopmost": "Cancel always on top",
+    "center": "Center on screen"
   },
-  "type": {
-    "apps": "App",
-    "background": "Background process",
-    "windows": "Windows process"
-  },
-  "appMark": {
-    "windows": {
-      "one": "App: {count} taskbar window",
-      "other": "App: {count} taskbar windows"
-    },
-    "suspended": "App: suspended by Windows"
+  "marks": {
+    "invalid": "Invalid signature",
+    "unsigned": "Unsigned",
+    "invalidHint": "The digital signature of this program is invalid or damaged.",
+    "unsignedHint": "This program is not digitally signed."
   },
   "featured": {
-    "title": "Featured processes",
-    "description": "Add the programs to keep in view one at a time. A process is featured when its file name contains an entry, regardless of case: argus covers argus.exe and argus-helper.exe.",
-    "entryHint": "File name or part of it; separate several with |, such as argus|code.exe",
-    "addEntry": "Add",
-    "removeEntry": "Remove “{name}”",
-    "emptyList": "No featured processes yet",
-    "notRunning": "Not running",
-    "duplicate": "This entry is already in the list.",
-    "full": "Up to 100 entries can be featured.",
-    "done": "Done",
-    "showOnly": "Show only featured processes",
-    "showAll": "Show all processes",
-    "manage": "Featured Processes…",
-    "manageHint": "Manage featured processes from the More actions menu.",
-    "addProcess": "Add to featured",
-    "removeProcess": "Remove from featured",
-    "none": "None of the featured processes is running."
+    "add": "Add to featured processes",
+    "remove": "Remove from featured processes",
+    "toggle": "Show only featured processes",
+    "emptyHint": "Right-click a process and choose Add to featured processes first.",
+    "full": "Up to {limit} featured processes can be kept."
+  },
+  "treemap": {
+    "cpu": "CPU",
+    "memory": "Memory",
+    "filtered": "Hidden by filter",
+    "unattributed": "Other used",
+    "idle": "Idle",
+    "other": "Other processes ({count})",
+    "empty": "No processes to show"
   },
   "subprocess": {
     "more": "{title} (+{count})",
@@ -623,39 +599,6 @@
       "extension": "Extension process",
       "media": "Media service",
       "plugin": "Plugin process"
-    }
-  },
-  "marks": {
-    "hung": "Not responding",
-    "hungFor": "Window not responding for about {span}",
-    "hungMember": "A window of {name} not responding for about {span}",
-    "hungCount": {
-      "one": "{count} process with a window not responding, the longest for about {span}",
-      "other": "{count} processes with a window not responding, the longest for about {span}"
-    },
-    "x86": "32-bit",
-    "x86Hint": "32-bit program",
-    "x86Count": {
-      "one": "{count} 32-bit process",
-      "other": "{count} 32-bit processes"
-    },
-    "elevated": "Running as administrator",
-    "elevatedCount": {
-      "one": "{count} process running as administrator",
-      "other": "{count} processes running as administrator"
-    },
-    "invalid": "Invalid signature",
-    "invalidHint": "The digital signature failed verification",
-    "invalidReason": "The digital signature failed verification: {reason}",
-    "invalidCount": {
-      "one": "{count} process whose digital signature failed verification",
-      "other": "{count} processes whose digital signature failed verification"
-    },
-    "unsigned": "Unsigned",
-    "unsignedHint": "The program file has no digital signature, so its publisher can’t be confirmed",
-    "unsignedCount": {
-      "one": "{count} process whose program file has no digital signature",
-      "other": "{count} processes whose program files have no digital signature"
     }
   }
 }

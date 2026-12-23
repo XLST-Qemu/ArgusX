@@ -3,9 +3,6 @@ use gpui_kit::component::{ActiveTheme, Icon, Theme, ThemeMode};
 use gpui_kit::*;
 
 use super::units::{ByteUnit, ByteUnitExt};
-use argus_view_logic::fonts::FontRole;
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 
 /// Emphasis for names, headings and navigation. Segoe UI Variable supplies
 /// this weight. Requesting 600 selects YaHei UI Bold for Chinese text.
@@ -55,25 +52,47 @@ pub struct Palette {
     pub hover_strong: Hsla,
     /// Fluent roles used by controls, dialogs and notices.
     pub flyout: Hsla,
-    /// The Fluent control face (`control` token), unmixed by the component theme.
+    /// The Fluent control face (`--control`), unmixed by the component theme.
     pub face: Hsla,
     /// The raised layer over a card, opaque: what passes under it stays hidden.
     pub raised: Hsla,
-    /// Fluent control translucent faces (`control`, `control-hover`,
-    /// `control-checked` tokens) over whatever is behind, a 1 px stroke, and a
-    /// stronger bottom edge (`control_edge`).
+    /// Fluent controls: translucent faces
+    /// (`--control`, `--control-hover`, `--control-checked`) over whatever
+    /// is behind, a 1 px stroke, and a stronger bottom edge (`control_edge`).
     pub control_face: Hsla,
     pub control_hover: Hsla,
     pub control_checked: Hsla,
-    /// Laid over the 1 px stroke along a control's bottom so the combined
-    /// alpha matches `stroke_strong` (GPUI borders have one colour).
+    /// Laid over the 1 px stroke along a control's bottom, the two make the
+    /// interface's `--stroke-strong` bottom border (GPUI borders have one colour).
     pub control_edge: Hsla,
     pub press: Hsla,
     pub on_accent: Hsla,
     pub on_danger: Hsla,
     pub dark: bool,
 }
-/// `name` over `layer` over `window-bg`, as one opaque colour.
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static BLACK: AtomicBool = AtomicBool::new(false);
+
+pub fn set_black(black: bool) {
+    BLACK.store(black, Ordering::Relaxed);
+}
+
+pub fn is_black() -> bool {
+    BLACK.load(Ordering::Relaxed)
+}
+
+fn section(dark: bool) -> &'static str {
+    if dark && is_black() {
+        "black"
+    } else if dark {
+        "dark"
+    } else {
+        "light"
+    }
+}
+
+/// `name` over a card (`--layer`) over the window, as one opaque colour.
 fn on_card(name: &str, dark: bool) -> Hsla {
     let color = token("window-bg", dark)
         .blend(token("layer", dark))
@@ -88,12 +107,13 @@ fn remainder(under: Hsla, over: Hsla) -> Hsla {
         ..over
     }
 }
-/// A colour token of the active mode, falling back to the light value.
+/// A colour token of the active mode, falling back to the dark/light value.
 pub fn token(name: &str, dark: bool) -> Hsla {
     let design = design();
     parse_color(
-        design[if dark { "dark" } else { "light" }][name]
+        design[section(dark)][name]
             .as_str()
+            .or_else(|| dark.then(|| design["dark"][name].as_str()).flatten())
             .or_else(|| design["light"][name].as_str())
             .expect("theme token"),
     )
@@ -102,8 +122,8 @@ pub fn token(name: &str, dark: bool) -> Hsla {
 pub fn role(cx: &App, key: &str) -> Hsla {
     token(key, cx.theme().mode == ThemeMode::Dark)
 }
-/// What a cached palette depends on: the mode, the accent and the base colours.
-type PaletteKey = (ThemeMode, Hsla, Hsla, Hsla);
+/// What a cached palette depends on: the mode, pure-black flag, accent and base colours.
+type PaletteKey = (ThemeMode, bool, Hsla, Hsla, Hsla);
 impl Palette {
     /// The palette of the active theme. Built once per theme and accent: table
     /// cells ask for it on every frame, and building it parses theme tokens.
@@ -115,6 +135,7 @@ impl Palette {
         let theme = cx.theme();
         let key = (
             theme.mode,
+            is_black(),
             theme.colors.primary,
             theme.colors.foreground,
             theme.colors.background,
@@ -151,23 +172,15 @@ impl Palette {
             dark,
             ink: colors.foreground,
             muted: colors.muted_foreground,
-            faint: parse_color(
-                design()[if theme.mode == ThemeMode::Dark {
-                    "dark"
-                } else {
-                    "light"
-                }]["ink-3"]
-                    .as_str()
-                    .unwrap(),
-            ),
-            background: if crate::platform::supports_backdrop() {
+            faint: token("ink-3", dark),
+            background: if !is_black() && crate::platform::supports_backdrop() {
                 colors.background.opacity(0.)
             } else {
                 colors.background
             },
             layer: colors.group_box,
             chart_surface: colors.background.blend(colors.group_box),
-            // Raised marks and pills (the menus' surface is `popover`).
+            // `--layer-strong`: raised marks and pills (the menus' surface is `popover`).
             layer_strong: token("layer-strong", dark),
             stroke: colors.border,
             tip: token("tip", dark),
@@ -195,11 +208,7 @@ impl Palette {
             ],
             heat: parse_color(&format!(
                 "rgb({})",
-                design()[if theme.mode == ThemeMode::Dark {
-                    "dark"
-                } else {
-                    "light"
-                }]["heat-rgb"]
+                design()[section(dark)]["heat-rgb"]
                     .as_str()
                     .expect("heat color")
             )),
@@ -209,21 +218,18 @@ impl Palette {
 pub fn apply(mode: ThemeMode, window: &mut Window, cx: &mut App) {
     Theme::change(mode, Some(window), cx);
     let design = design();
-    let colors = &design[if mode == ThemeMode::Dark {
-        "dark"
-    } else {
-        "light"
-    }];
+    let dark = mode == ThemeMode::Dark;
+    let colors = &design[section(dark)];
     let color = |key: &str| {
         parse_color(
             colors[key]
                 .as_str()
+                .or_else(|| dark.then(|| design["dark"][key].as_str()).flatten())
                 .or_else(|| design["light"][key].as_str())
                 .expect("theme color"),
         )
     };
-    resolve_families(cx);
-    let sans = family(Kind::Sans);
+    let sans = installed_font("sans", cx);
     let theme = Theme::global_mut(cx);
     let mut tokens = theme.semantic_tokens();
     tokens.colors.background = color("window-bg");
@@ -266,9 +272,8 @@ pub fn apply(mode: ThemeMode, window: &mut Window, cx: &mut App) {
     theme.colors.table_head_foreground = color("ink-2");
     theme.colors.table_hover = color("hover");
     theme.colors.table_row_border = color("stroke").opacity(0.);
-    // Selected rows: the accent at 15%, with the mark drawn by the row itself
-    // (`widgets::selection_mark`).
-    theme.colors.table_active = theme.colors.primary.opacity(super::widgets::SELECTED_TINT);
+    // Selected rows: the accent at 15%, with the bar drawn by the row itself.
+    theme.colors.table_active = theme.colors.primary.opacity(0.15);
     theme.colors.table_active_border = theme.colors.primary.opacity(0.);
     theme.list.active_highlight = true;
     // The library's danger role colours the caption close button: Windows red, white glyph.
@@ -299,21 +304,6 @@ pub fn apply(mode: ThemeMode, window: &mut Window, cx: &mut App) {
     theme.radius_lg = px(8.);
     theme.tokens = theme.colors.into();
     Theme::sync_base(cx);
-    if backdrop_subpixel_text() {
-        window.set_subpixel_backdrop(Some(color("window-bg").into()));
-    }
-}
-/// Whether text on the Mica window is blended by colour channel, as on an
-/// opaque window. The backdrop is taken to have the theme's window
-/// background, the colour Mica has behind an inactive window and is tinted
-/// from behind an active one. `ARGUS_GPUI_DISABLE_MICA_CLEARTYPE` keeps the
-/// text in grayscale, to compare the two.
-fn backdrop_subpixel_text() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| {
-        crate::platform::supports_backdrop()
-            && std::env::var_os("ARGUS_GPUI_DISABLE_MICA_CLEARTYPE").is_none()
-    })
 }
 pub fn install_surface(cx: &mut App) {
     gpui_kit::base::Root::register_plugin(cx, |_, _| ProductSurface);
@@ -328,16 +318,22 @@ impl gpui_kit::base::RootPlugin for ProductSurface {
     fn prepare(&mut self, window: &mut Window, _: &mut Context<Self>) {
         window.set_rem_size(dimension("unit"));
     }
-    fn style(&self, surface: &mut Stateful<Div>, _: &mut Window, _: &mut App) {
-        // Characters the interface family lacks (Chinese above all) fall back
-        // through the theme's font list. Left to DirectWrite, an English system
-        // locale renders Chinese in the Japanese Yu Gothic UI.
-        surface.text_style().font_fallbacks = Some(font_fallbacks());
+    fn style(&self, surface: &mut Stateful<Div>, _: &mut Window, cx: &mut App) {
+        // Characters the interface family lacks (Chinese above all) take the
+        // rest of the theme's list, as the interface's CSS font stack did. Left
+        // to DirectWrite, an English system locale renders Chinese in the
+        // Japanese Yu Gothic UI.
+        surface.text_style().font_fallbacks = Some(font_fallbacks(cx));
         // Keep changing readings stable across pages, dialogs and notices.
         surface.text_style().font_features = Some(tabular());
         // The page, dialogs and notices inherit the shared body line height.
         surface.text_style().line_height = Some(line_height());
-        if crate::platform::supports_backdrop() {
+        if is_black() {
+            use gpui_kit::gpui::Refineable;
+            surface
+                .style()
+                .refine(&StyleRefinement::default().bg(token("window-bg", true)));
+        } else if crate::platform::supports_backdrop() {
             use gpui_kit::gpui::Refineable;
             surface
                 .style()
@@ -351,253 +347,98 @@ pub fn design() -> &'static serde_json::Value {
         serde_json::from_str(include_str!("../../../resources/theme.json")).expect("product theme")
     })
 }
-/// Large figures and titles use the display optical size where the system
-/// has it, or the interface family the user chose.
-pub fn display_font() -> SharedString {
-    family(Kind::Display)
+/// Large figures and titles use the display optical size where the system has it.
+pub fn display_font(cx: &App) -> SharedString {
+    installed_font("display", cx)
 }
 /// Addresses, ports, commands and code use the monospaced family.
-pub fn mono_font() -> SharedString {
-    family(Kind::Mono)
+pub fn mono_font(cx: &App) -> SharedString {
+    installed_font("mono", cx)
 }
 /// Hover hints: the family of the system's tooltips, which the interface's
-/// native `title` tooltips used (or the interface family the user chose),
-/// and the families for characters it lacks.
-pub fn tooltip_font() -> (SharedString, FontFallbacks) {
-    (family(Kind::Tooltip), fallbacks(Kind::Tooltip))
+/// native `title` tooltips used, and the families for characters it lacks.
+pub fn tooltip_font(cx: &App) -> (SharedString, FontFallbacks) {
+    (installed_font("tooltip", cx), fallbacks("tooltip", cx))
 }
 /// The interface families after the one in use, for characters it lacks.
-fn font_fallbacks() -> FontFallbacks {
-    fallbacks(Kind::Sans)
+fn font_fallbacks(cx: &App) -> FontFallbacks {
+    fallbacks("sans", cx)
 }
-
-/// A family's part in the interface: a list in `resources/theme.json`'s
-/// `fonts`, and the role whose chosen family takes its place.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Sans,
-    Display,
-    Mono,
-    Tooltip,
+/// The families of a theme font list after the one in use.
+fn fallbacks(kind: &str, cx: &App) -> FontFallbacks {
+    const LOCALES: usize = argus_core::i18n::Locale::ALL.len();
+    static SANS: [std::sync::OnceLock<FontFallbacks>; LOCALES] =
+        [const { std::sync::OnceLock::new() }; LOCALES];
+    static TOOLTIP: [std::sync::OnceLock<FontFallbacks>; LOCALES] =
+        [const { std::sync::OnceLock::new() }; LOCALES];
+    let locale = argus_core::i18n::locale();
+    let cell = &(if kind == "tooltip" { &TOOLTIP } else { &SANS })[locale as usize];
+    cell.get_or_init(|| {
+        let family = installed_font(kind, cx);
+        let cjk = match locale {
+            argus_core::i18n::Locale::JaJp => "japanese",
+            argus_core::i18n::Locale::KoKr => "korean",
+            argus_core::i18n::Locale::ZhTw => "traditionalChinese",
+            _ => "fallback",
+        };
+        FontFallbacks::from_fonts(
+            design()["fonts"][kind]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(serde_json::Value::as_str)
+                .skip_while(|name| *name != family.as_ref())
+                .skip(1)
+                .filter(|name| *name != "Microsoft YaHei UI")
+                .chain(
+                    design()["fonts"][cjk]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(serde_json::Value::as_str),
+                )
+                .map(str::to_owned)
+                .collect(),
+        )
+    })
+    .clone()
 }
-
-impl Kind {
-    const ALL: [Kind; 4] = [Kind::Sans, Kind::Display, Kind::Mono, Kind::Tooltip];
-
-    fn key(self) -> &'static str {
-        match self {
-            Kind::Sans => "sans",
-            Kind::Display => "display",
-            Kind::Mono => "mono",
-            Kind::Tooltip => "tooltip",
-        }
-    }
-
-    fn role(self) -> FontRole {
-        match self {
-            Kind::Mono => FontRole::Mono,
-            Kind::Sans | Kind::Display | Kind::Tooltip => FontRole::Interface,
-        }
-    }
-}
-
-/// What became of the family the user chose for a role, as last applied.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Chosen {
-    /// None: the theme's families.
-    Default,
-    /// The family chosen is in use.
-    Applied(SharedString),
-    /// The system has no family by the name saved (uninstalled since, or the
-    /// preferences came from another computer); the theme's are in use until
-    /// it is installed again.
-    Missing(SharedString),
-    /// A symbol or icon font, or one without Latin letters, which cannot show
-    /// the interface; the theme's are in use.
-    Unsuitable(SharedString),
-}
-
-/// The families in use: the theme's first installed ones, with those the
-/// user chose in their place.
-struct Families {
-    choice: [Option<SharedString>; 2],
-    chosen: [Chosen; 2],
-    kinds: [SharedString; 4],
-}
-
-thread_local! {
-    /// The families the user chose, by `FontRole::index`; `apply` takes them up.
-    static CHOICE: RefCell<[Option<SharedString>; 2]> = RefCell::default();
-    /// The theme's own families, found once: what a choice falls back to.
-    static THEME_FAMILIES: RefCell<Option<[SharedString; 4]>> = const { RefCell::new(None) };
-    static FAMILIES: RefCell<Option<Families>> = const { RefCell::new(None) };
-    /// The fallback lists by kind and interface language.
-    static FALLBACKS: RefCell<HashMap<(u8, u8), FontFallbacks>> = RefCell::default();
-    /// Changes with the families in use (`font_epoch`).
-    static FONT_EPOCH: Cell<u32> = const { Cell::new(0) };
-}
-
-/// Sets the family the user chose for `role`, or none for the theme's; the
-/// caller applies the theme again (`apply`), which takes it up, and redraws.
-pub fn choose_font(role: FontRole, family: Option<String>) {
-    CHOICE.with(|choice| choice.borrow_mut()[role.index()] = family.map(SharedString::from));
-}
-
-/// What became of the family chosen for `role` when the theme was last applied.
-pub fn chosen_font(role: FontRole) -> Chosen {
-    FAMILIES.with(|families| {
-        families
-            .borrow()
-            .as_ref()
-            .map_or(Chosen::Default, |families| {
-                families.chosen[role.index()].clone()
+/// The first family of a theme font list that the system has; a missing
+/// family would otherwise fall back to a proportional default.
+fn installed_font(kind: &str, cx: &App) -> SharedString {
+    static SANS: std::sync::OnceLock<SharedString> = std::sync::OnceLock::new();
+    static DISPLAY: std::sync::OnceLock<SharedString> = std::sync::OnceLock::new();
+    static MONO: std::sync::OnceLock<SharedString> = std::sync::OnceLock::new();
+    static TOOLTIP: std::sync::OnceLock<SharedString> = std::sync::OnceLock::new();
+    let cell = match kind {
+        "sans" => &SANS,
+        "mono" => &MONO,
+        "tooltip" => &TOOLTIP,
+        _ => &DISPLAY,
+    };
+    cell.get_or_init(|| {
+        let system = cx.text_system();
+        design()["fonts"][kind]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .find(|name| {
+                let id = system.resolve_font(&gpui_kit::font(name.to_string()));
+                system
+                    .get_font_for_id(id)
+                    .is_some_and(|resolved| resolved.family.as_ref() == *name)
+            })
+            .map(|name| SharedString::from(name.to_owned()))
+            .unwrap_or_else(|| {
+                if kind == "mono" {
+                    cx.theme().mono_font_family.clone()
+                } else {
+                    cx.theme().font_family.clone()
+                }
             })
     })
-}
-
-/// The theme's own family for `role`: what is in use without a choice.
-pub fn theme_font(role: FontRole) -> SharedString {
-    let kind = match role {
-        FontRole::Interface => Kind::Sans,
-        FontRole::Mono => Kind::Mono,
-    };
-    THEME_FAMILIES
-        .with(|families| families.borrow().as_ref().map(|f| f[kind as usize].clone()))
-        .unwrap_or_else(|| listed(kind))
-}
-
-/// A number that changes whenever the families in use do: measurements
-/// kept across frames (column widths, toolbar levels) compare it, as they
-/// compare the font size.
-pub fn font_epoch() -> u32 {
-    FONT_EPOCH.get()
-}
-
-/// The family in use for `kind`; before the theme is applied (in tests), the
-/// first of its theme list.
-fn family(kind: Kind) -> SharedString {
-    FAMILIES
-        .with(|families| {
-            families
-                .borrow()
-                .as_ref()
-                .map(|families| families.kinds[kind as usize].clone())
-        })
-        .unwrap_or_else(|| listed(kind))
-}
-
-fn listed(kind: Kind) -> SharedString {
-    SharedString::new_static(theme_list(kind.key()).first().copied().unwrap_or_default())
-}
-
-/// The names of a `fonts` list of the theme.
-fn theme_list(key: &str) -> Vec<&'static str> {
-    design()["fonts"][key]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(serde_json::Value::as_str)
-        .collect()
-}
-
-/// The families of a kind's theme list after the one in use, then the
-/// interface language's CJK families, for the characters it lacks.
-fn fallbacks(kind: Kind) -> FontFallbacks {
-    let locale = argus_core::i18n::locale();
-    let key = (kind as u8, locale as u8);
-    if let Some(cached) = FALLBACKS.with(|cache| cache.borrow().get(&key).cloned()) {
-        return cached;
-    }
-    let script = match locale {
-        argus_core::i18n::Locale::JaJp => "japanese",
-        argus_core::i18n::Locale::KoKr => "korean",
-        argus_core::i18n::Locale::ZhTw => "traditionalChinese",
-        // Segoe UI Variable has no Hebrew; Segoe UI does.
-        argus_core::i18n::Locale::HeIl => "hebrew",
-        argus_core::i18n::Locale::ArSa => "arabic",
-        _ => "fallback",
-    };
-    let fallbacks = FontFallbacks::from_fonts(argus_view_logic::fonts::fallbacks(
-        &family(kind),
-        &theme_list(kind.key()),
-        &theme_list(script),
-    ));
-    FALLBACKS.with(|cache| cache.borrow_mut().insert(key, fallbacks.clone()));
-    fallbacks
-}
-
-/// Finds the families in use when the choices changed since: the first of
-/// each theme list that the system has (a missing family would otherwise
-/// fall back to a proportional default), or the family chosen where it is
-/// installed and can show the interface.
-///
-/// A family found missing stays so until Argus restarts: the text system
-/// keeps the fallback it resolved to. One installed since, never asked for
-/// before, is found (the text system reads the fonts again for it).
-fn resolve_families(cx: &App) {
-    let choice = CHOICE.with(|choice| choice.borrow().clone());
-    if FAMILIES.with(|families| {
-        families
-            .borrow()
-            .as_ref()
-            .is_some_and(|families| families.choice == choice)
-    }) {
-        return;
-    }
-    let system = cx.text_system();
-    // Resolved to itself and not to a fallback: the family is installed.
-    let installed = |name: &str| {
-        let id = system.resolve_font(&gpui_kit::font(name.to_string()));
-        system
-            .get_font_for_id(id)
-            .is_some_and(|resolved| resolved.family.as_ref() == name)
-    };
-    let theme = THEME_FAMILIES.with(|families| {
-        families
-            .borrow_mut()
-            .get_or_insert_with(|| {
-                Kind::ALL.map(|kind| {
-                    theme_list(kind.key())
-                        .into_iter()
-                        .find(|name| installed(name))
-                        .map(SharedString::new_static)
-                        .unwrap_or_else(|| {
-                            if kind == Kind::Mono {
-                                cx.theme().mono_font_family.clone()
-                            } else {
-                                cx.theme().font_family.clone()
-                            }
-                        })
-                })
-            })
-            .clone()
-    });
-    let chosen = choice.clone().map(|name| match name {
-        None => Chosen::Default,
-        Some(name) if !installed(&name) => Chosen::Missing(name),
-        Some(name) if crate::system_fonts::family_usable(&name) == Some(false) => {
-            Chosen::Unsuitable(name)
-        }
-        Some(name) => Chosen::Applied(name),
-    });
-    let kinds = Kind::ALL.map(|kind| match &chosen[kind.role().index()] {
-        Chosen::Applied(name) => name.clone(),
-        _ => theme[kind as usize].clone(),
-    });
-    let changed = FAMILIES.with(|families| {
-        let mut families = families.borrow_mut();
-        let changed = families.as_ref().is_none_or(|old| old.kinds != kinds);
-        *families = Some(Families {
-            choice,
-            chosen,
-            kinds,
-        });
-        changed
-    });
-    if changed {
-        FALLBACKS.with(|cache| cache.borrow_mut().clear());
-        FONT_EPOCH.set(FONT_EPOCH.get().wrapping_add(1));
-    }
+    .clone()
 }
 pub fn dimension(key: &str) -> Pixels {
     px(design()["layout"][key].as_f64().expect("layout token") as f32)
@@ -614,7 +455,7 @@ pub fn base_font_size() -> f32 {
 /// GPUI's default (about 1.618) made wrapped text,
 /// and the boxes it sizes, taller than the interface's.
 pub fn line_height() -> DefiniteLength {
-    // Read once and share across text layouts.
+    // Read once: every table cell asks for it on every frame.
     static LINE_HEIGHT: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
     relative(
         *LINE_HEIGHT
@@ -634,7 +475,7 @@ pub fn font_dimension(key: &str) -> Pixels {
 /// Use the same family and fallbacks as the text drawn by the product surface.
 pub fn text_run(text: &str, weight: FontWeight, cx: &App) -> TextRun {
     let mut font = gpui_kit::font(cx.theme().font_family.clone());
-    font.fallbacks = Some(font_fallbacks());
+    font.fallbacks = Some(font_fallbacks(cx));
     font.features = tabular();
     font.weight = weight;
     TextRun {
@@ -771,6 +612,10 @@ pub fn ease_move(t: f32) -> f32 {
 pub fn fluent(ms: u64, curve: fn(f32) -> f32) -> gpui_kit::base::motion::Transition {
     gpui_kit::base::motion::Transition::new(std::time::Duration::from_millis(ms)).ease(curve)
 }
+/// The display face for dialog titles and the About name.
+pub const DISPLAY_FONT: &str = "Segoe UI Variable Display";
+/// Monospaced text: commands, paths, licences.
+pub const MONO_FONT: &str = "Cascadia Mono";
 pub fn motion_duration() -> std::time::Duration {
     let milliseconds = design()["light"]["t-med"]
         .as_str()
@@ -806,20 +651,7 @@ pub fn icon(name: &str, color: Hsla) -> Icon {
     glyph(name).text_color(color)
 }
 /// An icon in the text colour around it (`currentColor`), following hover.
-/// In a right-to-left interface a chevron points the other way: what it
-/// leads to (a submenu, a collapsed row's children, the next page) lies to
-/// its left.
 pub fn glyph(name: &str) -> Icon {
-    let name = match name {
-        "GoToIcon" | "ArrowRightIcon" if gpui_kit::gpui::is_right_to_left_interface() => {
-            "ArrowLeftIcon"
-        }
-        "PanelIcon" if gpui_kit::gpui::is_right_to_left_interface() => "NavSideIcon",
-        "PanelAutoIcon" if gpui_kit::gpui::is_right_to_left_interface() => "PanelAutoLeftIcon",
-        "ChevronRight" if gpui_kit::gpui::is_right_to_left_interface() => "ChevronLeft",
-        "ChevronLeft" if gpui_kit::gpui::is_right_to_left_interface() => "ChevronRight",
-        name => name,
-    };
     Icon::empty().path(super::assets::icon_path(name)).size_4()
 }
 pub fn label(key: &str) -> String {

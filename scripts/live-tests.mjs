@@ -67,10 +67,10 @@ const facts = {
 };
 const runnable = chosen.filter((group) => !unmet(group, { ...facts, values: { ...facts.values, argus: "later" } }));
 if (placeholders(runnable).has("argus")) {
-  // The development build, as `cargo build -p argus` makes it.
-  const built = spawnSync("cargo", ["build", "--locked", "-p", "argus", "--bin", "argus"], { stdio: "inherit", windowsHide: true });
-  assert.equal(built.status, 0, "cargo build -p argus failed");
-  facts.values.argus = resolve("target/debug/argus.exe");
+  // The development build, as `cargo build -p argusx` makes it.
+  const built = spawnSync("cargo", ["build", "--locked", "-p", "argusx", "--bin", "argusx"], { stdio: "inherit", windowsHide: true });
+  assert.equal(built.status, 0, "cargo build -p argusx failed");
+  facts.values.argus = resolve("target/debug/argusx.exe");
 }
 console.log(`elevated: ${facts.elevated}; split token: ${facts.splitToken}; second volume: ${facts.values.secondVolume ?? "none"}`);
 

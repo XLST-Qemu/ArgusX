@@ -1,5 +1,4 @@
-//! On-demand, read-only disk information. Keep device queries off the sampler:
-//! only `HealthLog` is read periodically, on a disk's own worker thread.
+//! On-demand, read-only disk information. Keep device queries off the sampler.
 
 mod ata;
 mod ata_health;
@@ -16,9 +15,6 @@ mod usb_bridge;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize, Serializer};
-
-#[cfg(windows)]
-pub(super) use io::HealthLog;
 
 pub use ata::{AtaAttribute, AtaIdentity};
 pub use ata_health::{AtaHealth, AtaMetric, AtaMetricSource};
@@ -127,21 +123,6 @@ pub enum DiskQueryState {
     InvalidData,
     ServiceOutdated,
     ServiceUnavailable,
-}
-
-impl DiskQueryState {
-    /// The state's name, as it is serialized.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Ready => "ready",
-            Self::Unsupported => "unsupported",
-            Self::AccessDenied => "accessDenied",
-            Self::Unavailable => "unavailable",
-            Self::InvalidData => "invalidData",
-            Self::ServiceOutdated => "serviceOutdated",
-            Self::ServiceUnavailable => "serviceUnavailable",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,22 +1,15 @@
 //! Rules: the priority and efficiency mode given to processes by name, and
 //! how often each rule was applied, denied or failed.
-use argus_core::actions::Priority;
-use argus_core::rules::{ProcessRule, RuleStats};
-
-use super::super::section_rail::SectionCard;
 use super::*;
-use crate::frontend::backend::settings_edit;
-use crate::frontend::widgets::{ButtonExt, Tone};
+use crate::frontend::widgets::{ButtonExt, Field, Tone};
 
-/// The priorities a rule can give, highest first, each with the text that
-/// names it.
-const RULE_PRIORITIES: [(Priority, &str); 6] = [
-    (Priority::Realtime, "processes.priority.realtime"),
-    (Priority::High, "processes.priority.high"),
-    (Priority::AboveNormal, "processes.priority.aboveNormal"),
-    (Priority::Normal, "processes.priority.normal"),
-    (Priority::BelowNormal, "processes.priority.belowNormal"),
-    (Priority::Idle, "processes.priority.idle"),
+const RULE_PRIORITIES: [&str; 6] = [
+    "realtime",
+    "high",
+    "aboveNormal",
+    "normal",
+    "belowNormal",
+    "idle",
 ];
 
 impl Desktop {
@@ -30,11 +23,14 @@ impl Desktop {
         if name.is_empty() {
             return;
         }
-        let in_flight = self.awaits(&Answer::Settings);
-        if settings_edit::rule_shown_now(&self.held.settings.rules, &name, in_flight).is_some() {
+        let mut rules = values(&self.data["settings"]["rules"]).to_vec();
+        if rules
+            .iter()
+            .any(|r| model::same_executable_name(text(r, "name"), &name))
+        {
             self.overlay.errors.insert(
                 "ruleDraft".into(),
-                tr!("settings.rules.exists", name = name).into(),
+                tr!("settings.rules.exists", name = name),
             );
             cx.notify();
             return;
@@ -46,41 +42,46 @@ impl Desktop {
                 .unwrap_or_default()
                 .as_nanos()
         );
-        let rule = ProcessRule {
-            id: id.clone(),
-            name,
-            enabled: true,
-            priority: None,
-            efficiency: Some(true),
-        };
-        // Shown once saved; a rule the program has already is shown instead.
-        self.nav.focus_rule = Some((id, Instant::now()));
-        self.edit_settings(settings_edit::add_rule(rule), window, cx);
+        rules.push(json!({"id":id,"name":name,"enabled":true,"priority":null,"efficiency":true}));
+        if let Ok(rules) = serde_json::from_value(Value::Array(rules)) {
+            self.request(
+                crate::app_command::AppCommand::SetRules { rules },
+                Some("settings"),
+                crate::app_command::RequestMeta::default(),
+                window,
+                cx,
+            );
+        }
         input.update(cx, |state, cx| state.set_value("", window, cx));
         self.overlay.errors.remove("ruleDraft");
+        self.nav.focus_rule = Some((id, Instant::now()));
         cx.notify();
     }
 
-    /// Saves the rules with `change` made to the rule `id`.
-    fn update_rule(
-        &mut self,
-        id: &str,
-        change: impl Fn(&mut ProcessRule) + 'static,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let id = id.to_owned();
-        let edit = settings_edit::rules(move |rules| {
-            for rule in rules.iter_mut().filter(|rule| rule.id == id) {
-                change(rule);
+    fn update_rule(&mut self, id: &str, patch: Value, window: &mut Window, cx: &mut Context<Self>) {
+        let mut rules = values(&self.data["settings"]["rules"]).to_vec();
+        for rule in &mut rules {
+            if rule["id"] == id {
+                for (key, value) in patch.as_object().into_iter().flatten() {
+                    rule[key] = value.clone();
+                }
             }
-        });
-        self.edit_settings(edit, window, cx);
+        }
+        if let Ok(rules) = serde_json::from_value(Value::Array(rules)) {
+            self.request(
+                crate::app_command::AppCommand::SetRules { rules },
+                Some("settings"),
+                crate::app_command::RequestMeta::default(),
+                window,
+                cx,
+            );
+        }
     }
 
     pub(super) fn rule_cards(
         &mut self,
-        cards: &mut Vec<SectionCard>,
+        settings: &Value,
+        cards: &mut Vec<AnyElement>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -100,6 +101,7 @@ impl Desktop {
             .child(div().w(px(220.)).child(self.text_field(
                 &input,
                 widgets::input(&input),
+                Field::Boxed,
                 label("settings.rules.placeholder").into(),
                 true,
                 window,
@@ -111,48 +113,39 @@ impl Desktop {
                     .on_click(cx.listener(|this, _, window, cx| this.add_rule(window, cx))),
             )
             .into_any_element();
-        cards.push(SectionCard::new(
-            self.setting(
-                "rules",
-                self.glyph("BoltIcon"),
-                label("settings.rules.title"),
-                Some(label("settings.rules.desc").into_any_element()),
-                self.overlay
-                    .errors
-                    .get("ruleDraft")
-                    .map(|error| error.text.clone().into_any_element()),
-                vec![add],
-            ),
-            [
-                label("settings.rules.title"),
-                label("settings.rules.desc"),
-                label("settings.rules.placeholder"),
-            ],
+        cards.push(self.setting(
+            "rules",
+            self.glyph("BoltIcon"),
+            label("settings.rules.title"),
+            Some(label("settings.rules.desc").into_any_element()),
+            self.overlay.errors.get("ruleDraft").cloned(),
+            vec![add],
         ));
-        let stats = self.held.rule_stats.get();
-        for rule in &self.held.settings.rules {
-            let id = rule.id.clone();
-            let name = rule.name.as_str();
-            let enabled = rule.enabled;
+        let stats = self.data.get("ruleStats").cloned().unwrap_or(Value::Null);
+        for rule in values(&settings["rules"]).to_vec() {
+            let id = text(&rule, "id").to_owned();
+            let name = text(&rule, "name").to_owned();
+            let enabled = boolean(&rule, "enabled");
             let process = self.snapshot.as_ref().and_then(|s| {
                 s.processes
                     .iter()
-                    .find(|q| model::same_executable_name(&q.name, name))
+                    .find(|q| model::same_executable_name(&q.name, &name))
             });
-            let summary = if rule.priority.is_none() && rule.efficiency.is_none() {
+            let stat = stats.get(&id).cloned().or_else(|| {
+                values(&stats)
+                    .iter()
+                    .find(|s| text(s, "id") == id || text(s, "name") == name)
+                    .cloned()
+            });
+            let summary = if rule["priority"].is_null() && rule["efficiency"].is_null() {
                 label("settings.rules.summary.noAction")
             } else if !enabled {
                 label("settings.rules.summary.disabled")
             } else {
-                let RuleStats {
-                    applied,
-                    denied,
-                    failed,
-                } = stats
-                    .and_then(|stats| stats.get(&rule.id))
-                    .copied()
-                    .unwrap_or_default();
-                if applied == 0 && denied == 0 && failed == 0 {
+                let count = |key: &str| stat.as_ref().and_then(|s| s[key].as_u64()).unwrap_or(0);
+                let (applied, denied, failed) =
+                    (count("applied"), count("denied"), count("failed"));
+                if applied + denied + failed == 0 {
                     label("settings.rules.summary.notSeen")
                 } else {
                     let mut parts = vec![];
@@ -171,37 +164,46 @@ impl Desktop {
                     )
                 }
             };
-            // Keeping the priority comes first, then the priorities.
+            let priority_values = std::iter::once("")
+                .chain(RULE_PRIORITIES)
+                .collect::<Vec<_>>();
+            let current_priority = rule["priority"].as_str().unwrap_or("");
             let priority = {
                 let id = id.clone();
-                let options = std::iter::once(label("settings.rules.priority.keep"))
-                    .chain(RULE_PRIORITIES.iter().map(|(_, key)| {
-                        tr!("settings.rules.priority.option", priority = label(key))
-                    }))
+                let options = priority_values
+                    .iter()
+                    .map(|value| {
+                        if value.is_empty() {
+                            label("settings.rules.priority.keep")
+                        } else {
+                            tr!(
+                                "settings.rules.priority.option",
+                                priority = label(&format!("processes.priority.{value}"))
+                            )
+                        }
+                    })
                     .collect();
-                let current = match rule.priority {
-                    None => Some(0),
-                    Some(priority) => RULE_PRIORITIES
-                        .iter()
-                        .position(|(known, _)| *known == priority)
-                        .map(|index| index + 1),
-                };
                 self.select(
                     format!("rule-priority-{id}"),
                     tr!("settings.rules.priority.label", name = name),
                     options,
-                    current,
+                    priority_values.iter().position(|v| *v == current_priority),
                     false,
                     move |this, index, window, cx| {
-                        let priority = index.checked_sub(1).map(|index| RULE_PRIORITIES[index].0);
-                        this.update_rule(&id, move |rule| rule.priority = priority, window, cx);
+                        let value = priority_values[index];
+                        let value = if value.is_empty() {
+                            Value::Null
+                        } else {
+                            json!(value)
+                        };
+                        this.update_rule(&id, json!({"priority":value}), window, cx);
                     },
                     cx,
                 )
             };
             let efficiency = {
                 let id = id.clone();
-                let current = match rule.efficiency {
+                let current = match rule["efficiency"].as_bool() {
                     None => 0,
                     Some(true) => 1,
                     Some(false) => 2,
@@ -217,12 +219,12 @@ impl Desktop {
                     Some(current),
                     false,
                     move |this, index, window, cx| {
-                        let efficiency = match index {
-                            1 => Some(true),
-                            2 => Some(false),
-                            _ => None,
+                        let value = match index {
+                            1 => json!(true),
+                            2 => json!(false),
+                            _ => Value::Null,
                         };
-                        this.update_rule(&id, move |rule| rule.efficiency = efficiency, window, cx);
+                        this.update_rule(&id, json!({"efficiency":value}), window, cx);
                     },
                     cx,
                 )
@@ -235,7 +237,7 @@ impl Desktop {
                     enabled,
                     false,
                     move |this, on, window, cx| {
-                        this.update_rule(&id, move |rule| rule.enabled = on, window, cx)
+                        this.update_rule(&id, json!({"enabled":on}), window, cx)
                     },
                     window,
                     cx,
@@ -252,10 +254,17 @@ impl Desktop {
                 .accessibility_label(tr!("settings.rules.deleteLabel", name = name))
                 .tooltip(|window, cx| widgets::tooltip(label("settings.rules.delete"), window, cx))
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    let id = id.clone();
-                    let edit =
-                        settings_edit::rules(move |rules| rules.retain(|rule| rule.id != id));
-                    this.edit_settings(edit, window, cx);
+                    let mut rules = values(&this.data["settings"]["rules"]).to_vec();
+                    rules.retain(|r| r["id"] != id.as_str());
+                    if let Ok(rules) = serde_json::from_value(Value::Array(rules)) {
+                        this.request(
+                            crate::app_command::AppCommand::SetRules { rules },
+                            Some("settings"),
+                            crate::app_command::RequestMeta::default(),
+                            window,
+                            cx,
+                        );
+                    }
                 }))
                 .into_any_element()
             };
@@ -267,14 +276,12 @@ impl Desktop {
             let card = self.setting(
                 &format!("rule-{id}"),
                 self.process_icon(process, 20., cx),
-                div()
-                    .font_weight(theme::LABEL_WEIGHT)
-                    .child(name.to_owned()),
-                Some(summary.clone().into_any_element()),
+                div().font_weight(theme::LABEL_WEIGHT).child(name.clone()),
+                Some(summary.into_any_element()),
                 None,
                 vec![priority, efficiency, toggle, delete],
             );
-            let element = if focused {
+            cards.push(if focused {
                 div()
                     .rounded(px(6.))
                     .border_1()
@@ -283,8 +290,7 @@ impl Desktop {
                     .into_any_element()
             } else {
                 card
-            };
-            cards.push(SectionCard::new(element, [name.to_owned(), summary]));
+            });
         }
     }
 }

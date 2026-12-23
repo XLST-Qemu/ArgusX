@@ -1,0 +1,194 @@
+{
+  "tab": {
+    "live": "实时",
+    "drivers": "驱动程序",
+    "history": "历史",
+    "tweaks": "延迟优化"
+  },
+  "eventsCount": "{count} 个事件",
+  "controls": {
+    "start": "开始采集",
+    "pause": "暂停采集",
+    "paused": "已暂停",
+    "background": "后台持续采集",
+    "backgroundHint": "最小化或隐藏到系统托盘时继续采集；关闭时窗口可见期间自动就绪，隐藏时暂停采集"
+  },
+  "warmup": "正在初始化内核跟踪会话…",
+  "stopped": {
+    "hint": "实时采集已暂停，点击“开始采集”继续。"
+  },
+  "search": {
+    "drivers": "筛选驱动程序或模块…"
+  },
+  "privilege": {
+    "title": "需要特权服务或管理员权限",
+    "desc": "DPC 与中断延迟通过 ETW 内核跟踪采集，需要启用特权服务或以管理员身份运行。",
+    "outdatedTitle": "特权服务需要更新",
+    "outdatedDesc": "当前运行的特权服务版本与本程序不匹配，请在权限设置中更新或重启特权服务。",
+    "openSettings": "前往权限设置"
+  },
+  "failed": {
+    "title": "无法启动 DPC 跟踪",
+    "desc": "内核跟踪会话未能启动，可能被其他跟踪工具占用。可重试一次。",
+    "retry": "重试"
+  },
+  "warning": "警告",
+  "critical": "严重",
+  "unit": "μs",
+  "series": {
+    "interrupts": "中断",
+    "dpc": "DPC",
+    "timer": "定时器 DPC",
+    "threaded": "线程化 DPC",
+    "wake": "唤醒延迟"
+  },
+  "group": {
+    "dpc": "DPC",
+    "timer": "定时器 DPC",
+    "interrupt": "中断",
+    "wake": "唤醒延迟"
+  },
+  "live": {
+    "title": "实时延迟",
+    "max": "最大"
+  },
+  "stats": {
+    "title": "事件统计",
+    "hint": "按驱动程序与例程汇总本次监控"
+  },
+  "col": {
+    "driver": "驱动程序",
+    "type": "事件类型",
+    "offset": "偏移",
+    "current": "当前 (μs)",
+    "average": "平均 (μs)",
+    "max": "最大 (μs)",
+    "routine": "例程",
+    "base": "基址",
+    "version": "版本",
+    "warnings": "警告数",
+    "criticals": "严重数",
+    "total": "事件总数",
+    "time": "时间",
+    "duration": "持续时间 (μs)",
+    "cpu": "CPU",
+    "module": "模块名称",
+    "size": "大小",
+    "imageLoad": "会话期间加载"
+  },
+  "empty": "暂无数据",
+  "log": {
+    "title": "延迟阈值日志",
+    "count": "{count} 条",
+    "clear": "清除",
+    "empty": "暂无超过阈值的延迟事件"
+  },
+  "modules": {
+    "title": "驱动模块",
+    "count": "{count} 个模块",
+    "empty": "暂无模块信息"
+  },
+  "yes": "是",
+  "no": "否",
+  "history": {
+    "title": "延迟历史",
+    "range": "范围",
+    "peak": "峰值",
+    "chart": "延迟曲线",
+    "thresholds": "阈值",
+    "now": "现在",
+    "1min": "1 分钟",
+    "5min": "5 分钟",
+    "15min": "15 分钟",
+    "ago": {
+      "1": "-1 分钟",
+      "5": "-5 分钟",
+      "15": "-15 分钟"
+    }
+  },
+  "threadedDisabled": "系统已禁用",
+  "threadedHint": "仅当驱动程序显式调用 KeInitializeThreadedDpc 且内核启用线程化 DPC 时才会产生读数；绝大多数常规驱动使用标准 DPC 与定时器 DPC，因此此处为 0 属正常现象。",
+  "wake": {
+    "title": "调度唤醒延迟",
+    "current": "当前",
+    "average": "平均",
+    "min": "最小",
+    "max": "最大",
+    "samples": "采样数",
+    "recent": "最近 60 秒峰值",
+    "unavailable": "等待首次采样…",
+    "hint": "用 1 ms 高精度定时器测量“定时器到期 → 线程被唤醒”的调度等待：包含 ISR/DPC 阻塞与高优先级任务抢占的时间，因此即使单个 DPC 例程很短，也能反映系统卡顿与高优先级阻塞。",
+    "status": {
+      "normal": "正常",
+      "warning": "偏高",
+      "critical": "阻塞",
+      "unavailable": "未启用"
+    }
+  },
+  "tweaks": {
+    "title": "DPC 延迟优化",
+    "desc": "针对 DPC 与中断延迟的常用系统调整，应用和恢复都需要管理员权限",
+    "loading": "正在读取当前系统状态…",
+    "status": {
+      "active": "已应用 {count}/{total} 项"
+    },
+    "preset": {
+      "gentle": "温和",
+      "balanced": "均衡",
+      "deep": "深度",
+      "custom": "自定义"
+    },
+    "risk": {
+      "low": "低风险",
+      "medium": "中等风险",
+      "high": "高风险"
+    },
+    "state": {
+      "applied": "已应用",
+      "default": "默认",
+      "unavailable": "不可用"
+    },
+    "rebootBadge": "需重启",
+    "hint": "点击项目可自定义勾选，修改后预设会变为自定义。恢复默认只会撤销由本程序应用的项目；定时器、网卡等启动配置调整在重启 Windows 后生效。",
+    "actions": {
+      "apply": "应用所选",
+      "applying": "正在应用…",
+      "revert": "恢复默认",
+      "selected": "已选 {count} 项",
+      "adminHint": "需要管理员权限"
+    },
+    "mmcss": {
+      "name": "MMCSS 多媒体调度",
+      "desc": "将 MMCSS 系统响应性设为 0 并禁用网络节流，优先处理多媒体与低延迟任务"
+    },
+    "timerCore": {
+      "name": "系统定时器修复",
+      "desc": "禁用动态时钟节拍（disabledynamictick），移除平台时钟与平台节拍强制设置（useplatformclock / useplatformtick）（需重启）"
+    },
+    "timerTsc": {
+      "name": "TSC 同步策略",
+      "desc": "将 tscsyncpolicy 设为 Enhanced，让多核时间戳计数器保持同步（需重启）"
+    },
+    "timerPci": {
+      "name": "忽略固件 PCI 设置",
+      "desc": "将 usefirmwarepcisettings 设为 false，不再按固件 PCI 设置限制设备（需重启）"
+    },
+    "network": {
+      "name": "关闭网卡中断合并",
+      "desc": "关闭网络适配器中断合并，让网络中断更快得到处理（需重启）"
+    },
+    "mitigations": {
+      "name": "关闭 CPU 安全缓解",
+      "desc": "关闭 NX/DEP 与 Spectre、Meltdown 等 CPU 漏洞缓解（nx AlwaysOff、spectremitigation disabled、mitigations off），可能降低系统安全性，请谨慎启用（需重启）"
+    },
+    "toast": {
+      "applied": "已应用 {count} 项延迟优化",
+      "appliedReboot": "已应用 {count} 项延迟优化，重启后生效",
+      "appliedNone": "所选优化均已是目标状态",
+      "applyFailed": "有 {failed} 项优化应用失败",
+      "reverted": "已恢复 {count} 项优化",
+      "revertedNone": "没有需要恢复的项目",
+      "revertFailed": "有 {failed} 项恢复失败"
+    }
+  }
+}

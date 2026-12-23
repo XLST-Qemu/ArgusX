@@ -1,0 +1,206 @@
+{
+  "tab": {
+    "live": "En vivo",
+    "drivers": "Controladores",
+    "history": "Historial",
+    "tweaks": "Ajustes"
+  },
+  "eventsCount": {
+    "one": "{count} evento",
+    "many": "{count} eventos",
+    "other": "{count} eventos"
+  },
+  "controls": {
+    "start": "Iniciar",
+    "pause": "Pausar",
+    "paused": "En pausa",
+    "background": "Recopilar en segundo plano",
+    "backgroundHint": "Seguir recopilando al minimizar u ocultar en la bandeja del sistema; si se desactiva, se pausa al ocultar la ventana"
+  },
+  "warmup": "Inicializando seguimiento del kernel…",
+  "stopped": {
+    "hint": "La recopilación en vivo está en pausa. Haga clic en Iniciar para continuar."
+  },
+  "search": {
+    "drivers": "Filtrar controladores o módulos…"
+  },
+  "privilege": {
+    "title": "Se requieren privilegios",
+    "desc": "La latencia de DPC e interrupciones se recopila mediante un seguimiento ETW del kernel, lo que requiere el servicio privilegiado o permisos de administrador.",
+    "outdatedTitle": "Actualización del servicio privilegiado necesaria",
+    "outdatedDesc": "La versión del servicio privilegiado en ejecución no coincide con esta aplicación. Actualícelo o reinícielo en la configuración de privilegios.",
+    "openSettings": "Ir a configuración de privilegios"
+  },
+  "failed": {
+    "title": "No se pudo iniciar el seguimiento DPC",
+    "desc": "La sesión de seguimiento del kernel no se inició, posiblemente porque otra herramienta la está usando. Inténtelo de nuevo.",
+    "retry": "Reintentar"
+  },
+  "warning": "Advertencia",
+  "critical": "Crítico",
+  "unit": "μs",
+  "series": {
+    "interrupts": "Interrupciones",
+    "dpc": "DPC",
+    "timer": "DPC de temporizador",
+    "threaded": "DPC en subproceso",
+    "wake": "Latencia de activación"
+  },
+  "group": {
+    "dpc": "DPC",
+    "timer": "DPC temp.",
+    "interrupt": "ISR",
+    "wake": "Activación"
+  },
+  "live": {
+    "title": "Latencia en vivo",
+    "max": "máx."
+  },
+  "stats": {
+    "title": "Estadísticas de eventos",
+    "hint": "Agrupadas por controlador y rutina en esta sesión"
+  },
+  "col": {
+    "driver": "Controlador",
+    "type": "Evento",
+    "offset": "Desplaz.",
+    "current": "Actual (μs)",
+    "average": "Media (μs)",
+    "max": "Máx. (μs)",
+    "routine": "Rutina",
+    "base": "Base",
+    "version": "Versión",
+    "warnings": "Advertencias",
+    "criticals": "Críticos",
+    "total": "Eventos",
+    "time": "Hora",
+    "duration": "Duración (μs)",
+    "cpu": "CPU",
+    "module": "Módulo",
+    "size": "Tamaño",
+    "imageLoad": "Cargado en la sesión"
+  },
+  "empty": "Aún no hay datos",
+  "log": {
+    "title": "Registro de umbrales",
+    "count": {
+      "one": "{count} entrada",
+      "many": "{count} entradas",
+      "other": "{count} entradas"
+    },
+    "clear": "Borrar",
+    "empty": "Aún no hay latencias por encima de los umbrales"
+  },
+  "modules": {
+    "title": "Módulos de controlador",
+    "count": {
+      "one": "{count} módulo",
+      "many": "{count} módulos",
+      "other": "{count} módulos"
+    },
+    "empty": "Aún no hay información de módulos"
+  },
+  "yes": "Sí",
+  "no": "No",
+  "history": {
+    "title": "Historial de latencia",
+    "range": "Rango",
+    "peak": "Pico",
+    "chart": "Latencia a lo largo del tiempo",
+    "thresholds": "Umbrales",
+    "now": "ahora",
+    "1min": "1 min",
+    "5min": "5 min",
+    "15min": "15 min",
+    "ago": {
+      "1": "-1 min",
+      "5": "-5 min",
+      "15": "-15 min"
+    }
+  },
+  "threadedDisabled": "Desactivado en el sistema",
+  "threadedHint": "Solo se registran lecturas cuando un controlador llama explícitamente a KeInitializeThreadedDpc y el kernel tiene activado el DPC en subprocesos; casi todos los controladores usan DPC estándar y DPC de temporizador, por lo que 0 aquí es totalmente normal.",
+  "wake": {
+    "title": "Latencia de activación del planificador",
+    "current": "Actual",
+    "average": "Media",
+    "min": "Mín.",
+    "max": "Máx.",
+    "samples": "Muestras",
+    "recent": "Pico de los últimos 60 segundos",
+    "unavailable": "Esperando la primera muestra…",
+    "hint": "Mide con un temporizador de alta resolución de 1 ms la demora de planificación desde que vence el temporizador hasta que se despierta el hilo. Incluye bloqueos de ISR/DPC y la preferencia de tareas de alta prioridad, por lo que refleja tirones y bloqueos aunque cada rutina DPC sea corta.",
+    "status": {
+      "normal": "Normal",
+      "warning": "Elevado",
+      "critical": "Bloqueado",
+      "unavailable": "No disponible"
+    }
+  },
+  "tweaks": {
+    "title": "Optimización de latencia DPC",
+    "desc": "Ajustes comunes del sistema para latencia de DPC e interrupciones; aplicar y revertir requieren permisos de administrador",
+    "loading": "Leyendo el estado actual del sistema…",
+    "status": {
+      "active": "{count}/{total} aplicados"
+    },
+    "preset": {
+      "gentle": "Suave",
+      "balanced": "Equilibrado",
+      "deep": "Profundo",
+      "custom": "Personalizado"
+    },
+    "risk": {
+      "low": "Riesgo bajo",
+      "medium": "Riesgo medio",
+      "high": "Riesgo alto"
+    },
+    "state": {
+      "applied": "Aplicado",
+      "default": "Predeterminado",
+      "unavailable": "No disponible"
+    },
+    "rebootBadge": "Reinicio",
+    "hint": "Haz clic en un ajuste para seleccionarlo; al editarlo el preajuste pasa a Personalizado. Revertir solo deshace los ajustes aplicados por esta aplicación; los ajustes de temporizador, red y arranque surten efecto tras reiniciar Windows.",
+    "actions": {
+      "apply": "Aplicar selección",
+      "applying": "Aplicando…",
+      "revert": "Revertir",
+      "selected": "{count} seleccionados",
+      "adminHint": "Requiere permisos de administrador"
+    },
+    "mmcss": {
+      "name": "Programación multimedia MMCSS",
+      "desc": "Pone SystemResponsiveness de MMCSS en 0 y desactiva la limitación de red para priorizar tareas multimedia y de baja latencia"
+    },
+    "timerCore": {
+      "name": "Corrección del temporizador del sistema",
+      "desc": "Desactiva los ticks dinámicos (disabledynamictick) y elimina los ajustes forzados de reloj/tic de plataforma (useplatformclock / useplatformtick) (requiere reinicio)"
+    },
+    "timerTsc": {
+      "name": "Política de sincronización TSC",
+      "desc": "Establece tscsyncpolicy en Enhanced para sincronizar los contadores de marca de tiempo entre núcleos (requiere reinicio)"
+    },
+    "timerPci": {
+      "name": "Ignorar configuración PCI del firmware",
+      "desc": "Establece usefirmwarepcisettings en false para que la configuración PCI del firmware no limite los dispositivos (requiere reinicio)"
+    },
+    "network": {
+      "name": "Desactivar moderación de interrupciones de NIC",
+      "desc": "Desactiva la moderación de interrupciones del adaptador de red para atender antes las interrupciones de red (requiere reinicio)"
+    },
+    "mitigations": {
+      "name": "Desactivar mitigaciones de seguridad de CPU",
+      "desc": "Desactiva NX/DEP y las mitigaciones de vulnerabilidades de CPU como Spectre y Meltdown (nx AlwaysOff, spectremitigation disabled, mitigations off); puede reducir la seguridad del sistema, actívalo con precaución (requiere reinicio)"
+    },
+    "toast": {
+      "applied": "Se aplicaron {count} optimizaciones de latencia",
+      "appliedReboot": "Se aplicaron {count} optimizaciones de latencia; surtirán efecto tras reiniciar",
+      "appliedNone": "Todos los ajustes seleccionados ya están aplicados",
+      "applyFailed": "No se pudieron aplicar {failed} ajustes",
+      "reverted": "Se revirtieron {count} optimizaciones",
+      "revertedNone": "Nada que revertir",
+      "revertFailed": "No se pudieron revertir {failed} ajustes"
+    }
+  }
+}

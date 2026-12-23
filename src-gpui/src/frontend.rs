@@ -1,23 +1,16 @@
 //! Native views share the existing sampling and application services.
-mod answers;
 mod appearance;
 mod assets;
 mod backend;
-mod bounce;
 mod caption;
 mod charts;
 mod collation;
 mod columns;
 mod command_backend;
-mod crop;
 mod diagnostic_summary;
 mod dialogs;
-mod featured;
-mod file_picker;
-mod fixture;
 mod flip;
 mod gpu_usage;
-mod held;
 mod hundred;
 mod icon_motion;
 mod inline;
@@ -26,33 +19,26 @@ mod leaks;
 mod list_copy;
 mod lists;
 mod menus;
-mod mirror;
 mod model;
-mod monitors;
 mod motion;
 mod pages;
 mod picks;
 mod plain;
-mod portable;
 mod prefs;
 mod process_icons;
 mod recorder;
 mod regions;
 mod release_notes;
 mod reorder;
-mod row_click;
+mod scheduling_dialogs;
 mod scrollbar;
-mod sensor_hint;
-use mirror::{PlacedAt, left_to_right, physical};
 mod shift;
-mod star;
 mod state;
 mod tables;
 mod test_control;
+mod treemap;
 mod theme;
 mod tips;
-mod tray;
-mod treemap;
 mod type_search;
 mod units;
 mod users;
@@ -60,12 +46,7 @@ mod visibility;
 mod welcome;
 mod widgets;
 use crate::{Options, native_runtime::Host};
-use answers::Answer;
 use argus_core::tr;
-pub(in crate::frontend) use argus_view_logic::page::Page;
-pub(in crate::frontend) use argus_view_logic::views::{
-    ConnectionView, CpuMode, DevicePage, ProcessView, TreemapMode,
-};
 use gpui_kit::base::Button;
 use gpui_kit::component::{
     ThemeMode, TitleBar,
@@ -76,7 +57,6 @@ use gpui_kit::*;
 use model::{Row, boolean, number, text, values};
 use prefs::PrefsFileExt as _;
 use serde_json::{Value, json};
-use state::CardError;
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
@@ -91,26 +71,65 @@ const DISK_RAW_HEX: &str = "diskRawHex";
 /// Minutes hidden before the window gives its memory back; 0 for never.
 const RELEASE_HIDDEN_MINUTES: [u64; 4] = [0, 1, 10, 30];
 const DEFAULT_RELEASE_HIDDEN_MINUTES: u64 = 10;
-/// The pages in the navigation's order (`Page::ALL`), each with its icon.
-const PAGES: [(Page, &str); 9] = [
-    (Page::Processes, "ProcessesIcon"),
-    (Page::Performance, "PulseIcon"),
-    (Page::Services, "ServicesIcon"),
-    (Page::Startup, "PowerIcon"),
-    (Page::Network, "GlobeIcon"),
-    (Page::History, "HistoryIcon"),
-    (Page::Components, "ComponentsIcon"),
-    (Page::Settings, "SettingsIcon"),
-    (Page::About, "InfoIcon"),
+const PAGES: [(&str, &str); 13] = [
+    ("processes", "ProcessesIcon"),
+    ("performance", "PulseIcon"),
+    ("memory", "MemoryIcon"),
+    ("services", "ServicesIcon"),
+    ("startup", "PowerIcon"),
+    ("network", "GlobeIcon"),
+    ("vram", "GpuIcon"),
+    ("history", "HistoryIcon"),
+    ("dpc", "GaugeIcon"),
+    ("governor", "BoltIcon"),
+    ("memoryTiming", "ChipIcon"),
+    ("settings", "SettingsIcon"),
+    ("about", "InfoIcon"),
 ];
-/// The pages a start can open on (the `startPage` preference).
-fn start_pages() -> impl Iterator<Item = &'static (Page, &'static str)> {
-    PAGES.iter().filter(|(page, _)| page.opens_at_start())
+/// The Ctrl+<digit> key for a 0-based page index (`1..=9`, then `0` for the 10th; `None` beyond).
+pub(in crate::frontend) const fn page_shortcut_digit(index: usize) -> Option<usize> {
+    if index < 10 {
+        Some((index + 1) % 10)
+    } else {
+        None
+    }
+}
+/// Resolves a single-digit `Ctrl+<key>` shortcut (`"1"`..`"9"` and `"0"`) to its page.
+pub(in crate::frontend) fn page_for_shortcut_key(key: &str) -> Option<&'static str> {
+    if key == "0" {
+        return PAGES.get(9).map(|(page, _)| *page);
+    }
+    let digit = key.parse::<usize>().ok()?;
+    if (1..=9).contains(&digit) {
+        PAGES.get(digit - 1).map(|(page, _)| *page)
+    } else {
+        None
+    }
+}
+/// The pages a start can open on (the `startPage` preference): all but
+/// Settings and About.
+fn start_pages() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    PAGES
+        .iter()
+        .filter(|(page, _)| !matches!(*page, "settings" | "about"))
+}
+/// The page after `page` in the navigation's order (Ctrl+Tab), or before it
+/// with `back` (Ctrl+Shift+Tab), going round at either end.
+fn cycle_page(page: &str, back: bool) -> &'static str {
+    let at = PAGES
+        .iter()
+        .position(|(name, _)| *name == page)
+        .unwrap_or(0);
+    let step = if back { PAGES.len() - 1 } else { 1 };
+    PAGES[(at + step) % PAGES.len()].0
 }
 /// The page a start opens on: the saved `startPage` when it names one of
 /// `start_pages`, the process page otherwise.
-fn start_page(saved: &Value) -> Page {
-    Page::at_start(saved.as_str())
+fn start_page(saved: &Value) -> &'static str {
+    saved
+        .as_str()
+        .and_then(|saved| start_pages().find(|(page, _)| *page == saved))
+        .map_or(PAGES[0].0, |(page, _)| page)
 }
 /// Only a subsequent return from the tray can override the current page.
 /// The first show keeps startup's choice, including an update's saved page.
@@ -118,34 +137,41 @@ fn tray_page(
     mode: &str,
     saved: &Value,
     restored: &crate::native_runtime::RestoredInfo,
-) -> Option<Page> {
+) -> Option<&'static str> {
     (mode == "default" && restored.from == "tray" && restored.first_show == Some(false))
         .then(|| start_page(saved))
 }
 #[derive(Clone)]
 pub(in crate::frontend) enum FrontendAction {
-    /// Orders the list shown by this column of its table, or turns the order
-    /// round when it is ordered by it already.
-    Sort(tables::SortColumn),
-    Page(Page),
-    View(ProcessView),
-    /// What the distribution view measures, or that it shows both.
-    TreemapMode(TreemapMode),
-    ConnectionView(ConnectionView),
+    Sort(String),
+    Page(String),
+    View(String),
+    /// How the connection list shows ("list" or "apps").
+    ConnectionView(String),
+    /// Adds or removes a featured entry (`Some(name)`), or shows only them (`None`).
+    Featured(Option<String>),
+    /// Sets what the distribution view measures ("cpu" or "memory").
+    TreemapMetric(String),
+    /// Trims working sets of high-VRAM, non-critical processes.
+    VramRelease,
     Select(String),
     /// Process rows picked with Ctrl or Shift, or all of them (`picks`).
     Pick(picks::Pick),
     Fold(String),
     TreeExpand(String, bool),
     TreeExpandAll(bool),
+    StartupExpandAll(bool),
+    TableSort {
+        key: String,
+        desc: bool,
+    },
+    RestoreListColumn(String),
     /// The details pane's next mode, or the one given.
     Details(Option<DetailsMode>),
     Pause,
     Interval(u64),
     Device(String),
-    /// What the CPU graphs draw; choosing it returns to the CPU's overview.
-    CpuMode(CpuMode),
-    CpuPage(DevicePage),
+    CpuMode(String),
     Invoke(crate::app_command::UiCommand),
     Dialog(String, Value),
     Popup(Vec<MenuItem>),
@@ -155,15 +181,13 @@ pub(in crate::frontend) enum FrontendAction {
     FitProcessColumn(String),
     /// Resets process columns to defaults.
     ProcessColumnsReset,
-    /// Orders the process list by a column, in the direction given.
+    /// Explicitly sorts the process list (`key`, `desc`).
     ProcessSort {
-        column: columns::ProcessColumn,
+        key: String,
         desc: bool,
     },
     /// Toggles visibility of a process column.
     ToggleProcessColumn(String),
-    /// Hides a process column; one already hidden stays so.
-    HideProcessColumn(String),
     /// Switches category inside the process-columns dialog.
     ColumnsCategory(String),
     /// Completes and closes onboarding.
@@ -172,18 +196,12 @@ pub(in crate::frontend) enum FrontendAction {
     ConfigurePrivilege,
     /// Refreshes SMART/NVMe details for the given disk index.
     RefreshDiskDetails(u64),
-    InspectTab(argus_core::inspector::Kind),
     /// Dispatches a process-watch operation.
     WatchProcess(Value),
     /// Navigates to the Services page and selects a service.
     GoToService(String),
     /// Clears the active list search box.
     ClearSearch,
-    /// Adds these executable names to the featured processes, or with false
-    /// removes them (`featured`).
-    Feature(Vec<String>, bool),
-    /// Shows only the featured processes on the process page, or all again.
-    FeaturedOnly(bool),
     /// Reveals a target process payload (`pid`, optional `createTime`/`historyFrame`).
     RevealProcess(Value),
     /// Toggles a saved process rule by id.
@@ -200,9 +218,7 @@ pub(in crate::frontend) enum FrontendAction {
     SettingsSection(String),
     /// Hides or unhides a performance device in the rail.
     SetDeviceHidden(Value),
-    /// Shows or leaves out a performance device's name in the rail.
-    SetDeviceNameHidden(Value),
-    /// Restores all hidden performance devices and device names.
+    /// Restores all hidden performance devices.
     RestoreDevices,
     /// Changes the disk ordering in the performance rail.
     SetDiskOrder(pages::performance::rail::DiskOrder),
@@ -214,7 +230,9 @@ pub(in crate::frontend) enum FrontendAction {
         choice: String,
     },
     /// Switches between system and watch history subpages.
-    HistoryPage(pages::history::Source),
+    HistoryPage(String),
+    /// Switches DPC sub-tabs (`"live"`, `"drivers"`, `"history"`) or history range (`"range:..."`).
+    DpcTab(String),
     /// Text to copy and the locale key naming it in the confirmation.
     Copy(String, &'static str),
     /// Text to copy and its name in the confirmation.
@@ -249,8 +267,6 @@ impl DetailsMode {
         match value {
             Value::String(mode) if mode == "auto" => Self::Auto,
             Value::String(mode) if mode == "closed" => Self::Closed,
-            // Versions 0.5 through 0.7 preserved an older boolean when saving other preferences.
-            Value::Bool(false) => Self::Closed,
             _ => Self::Open,
         }
     }
@@ -281,12 +297,9 @@ pub(in crate::frontend) struct MenuItem {
     hint: Option<&'static str>,
     /// A quiet figure at the end of the row, such as "4/13".
     detail: Option<String>,
-    scrollable: bool,
     /// A check that toggles in place: the menu stays open for the next one.
     stay: bool,
     separator: bool,
-    /// Children are tab headers, each with its own list of choices.
-    tabbed: bool,
     children: Vec<MenuItem>,
 }
 impl MenuItem {
@@ -300,10 +313,8 @@ impl MenuItem {
             danger: false,
             hint: None,
             detail: None,
-            scrollable: false,
             stay: false,
             separator: false,
-            tabbed: false,
             children: Vec::new(),
         }
     }
@@ -318,8 +329,7 @@ impl MenuItem {
 }
 struct Pending {
     command: crate::app_command::PendingCommand,
-    /// The answer the reply is held under, if it is held.
-    cache: Option<Answer>,
+    cache: Option<String>,
     meta: crate::app_command::RequestMeta,
 }
 /// A disk's details page as it was opened: each opening reads once.
@@ -363,19 +373,8 @@ struct Desktop {
     /// A fixture fed made-up samples (`sample` test control): its chart clock
     /// runs as in a live session instead of standing still.
     fixture_samples: bool,
-    /// The host's answers the interface holds, each as its type.
-    held: held::Held,
-    trace: state::FixtureTrace,
+    data: HashMap<String, Value>,
     pending: HashMap<u64, Pending>,
-    /// Settings commands waiting for the one in flight to answer, in the
-    /// order they were made (`backend::admission`).
-    settings_queue: backend::settings_edit::SettingsQueue,
-    /// When the host asked to quit, if the settings changes made before
-    /// were still being saved (`quit_when_settled`).
-    quit_asked: Option<Instant>,
-    /// The graphics adapters listed again in the background as Settings and
-    /// its rendering GPU list open (`read_graphics_adapters`).
-    adapter_listing: pages::AdapterListing,
     next_request: u64,
     interval: u64,
     paused: bool,
@@ -386,11 +385,13 @@ struct Desktop {
     snapshot_pending: bool,
     last_poll: Instant,
     last_privilege: Instant,
+    last_dpc_prewarm: Instant,
+    /// Last main-window active state synchronized with `DpcSession`.
+    dpc_window_active: bool,
     /// Since when the window has been hidden or minimized, and whether its
     /// memory was given back since (`memory.releaseHidden`).
     hidden_since: Option<(Instant, bool)>,
     first_frame: bool,
-    task_manager: backend::TaskManagerActivation,
     /// When the first snapshot was drawn; the other lists are read soon after.
     first_frame_at: Option<Instant>,
     prefetched: bool,
@@ -398,10 +399,6 @@ struct Desktop {
     work: WorkCounters,
     frame_trace: Option<gpui_kit::gpui::profiler::FrameTimingCollector>,
     view_trace: Option<gpui_kit::gpui::profiler::journal::ForegroundJournalCollector>,
-    /// The tray's open flyouts (`tray`).
-    tray: tray::Flyouts,
-    /// The desktop monitor's window (`monitors`).
-    monitors: monitors::Monitors,
 
     // ---- Seven inline UI sub-structs (zero extra Entity<T> allocations) ----
     process: state::ProcessPageState,
@@ -413,44 +410,6 @@ struct Desktop {
     overlay: state::OverlayModalState,
 }
 impl Desktop {
-    fn publish_memory(&self, cx: &App) {
-        use argus_core::diagnostics::memory::Estimate;
-        let (count, bytes) = self.charts.timeline.sample_memory();
-        let [cells, shapes] = self.retained_cells(cx);
-        let [sparks, rasters] = charts::retained(cx);
-        let [mut history, mut tables] = self.perf.history.retained();
-        let [parked, rows] = self.perf.history_parked.retained();
-        history += parked;
-        tables += rows;
-        let connections = self.net_lists.connections.as_ref().map(|items| {
-            let mut size = Estimate::vector(items);
-            let strings: usize = items
-                .iter()
-                .take(32)
-                .map(|c| {
-                    c.local_address.capacity()
-                        + c.remote_address.as_ref().map_or(0, String::capacity)
-                })
-                .sum();
-            size.bytes += items.len()
-                * (size_of::<argus_core::connections::Connection>()
-                    + strings / items.len().clamp(1, 32));
-            size
-        });
-        crate::memory_report::publish_ui([
-            ("connections", connections),
-            ("rows", Some(Estimate::vector(&self.process.rows))),
-            ("icons", Some(self.process.icons.borrow().retained())),
-            ("cells", Some(cells)),
-            ("shapes", Some(shapes)),
-            ("timeline", Some(Estimate::new(count, bytes))),
-            ("history", Some(history)),
-            ("tables", Some(tables)),
-            ("sparks", Some(sparks)),
-            ("rasters", Some(rasters)),
-        ]);
-    }
-
     fn process_image(&self, id: u32) -> Option<Arc<Image>> {
         self.process.icons.borrow_mut().get(id)
     }
@@ -470,10 +429,9 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx));
-        let held = held::Held::new(
-            crate::commands::get_settings(&host),
-            crate::commands::app_info(&host),
-        );
+        let settings =
+            serde_json::to_value(crate::commands::get_settings(&host)).unwrap_or(Value::Null);
+        let info = serde_json::to_value(crate::commands::app_info(&host)).unwrap_or(Value::Null);
         let backend: Box<dyn command_backend::CommandBackend> = if options.fixture.is_some() {
             Box::new(command_backend::FixtureCommandBackend {
                 live: command_backend::LiveCommandBackend { host: host.clone() },
@@ -482,20 +440,16 @@ impl Desktop {
             Box::new(command_backend::LiveCommandBackend { host: host.clone() })
         };
         let palette = Palette::current(cx);
-        // Every list opens in its saved order, before its first rows are built.
-        let sorts = tables::Sorts::saved(&prefs);
+        let saved_sort: Value = prefs.get("sort", json!({"key":"cpu","desc":true}));
         let tips = tips::Tips::default();
         let tip_layer = cx.new(|cx| tips::TipLayer::new(tips.clone(), cx));
-        // A name that is no page's, on the command line or saved by another
-        // version, opens the process page.
         let page = if !options.page.is_empty() {
-            Page::named(&options.page).unwrap_or_default()
-        } else if held.info.updated {
-            Page::named(&prefs.get::<String>("page", String::new())).unwrap_or_default()
+            options.page.clone()
+        } else if boolean(&info, "updated") {
+            prefs.get("page", PAGES[0].0.into())
         } else {
-            start_page(&prefs.get("startPage", Value::Null))
+            start_page(&prefs.get("startPage", Value::Null)).into()
         };
-        crate::memory_report::page(page);
         let ui_scale = appearance::SCALE.load(&prefs);
         let font_size = appearance::FONT_SIZE.load(&prefs);
         let filters = tables::saved_filters(&prefs);
@@ -515,12 +469,8 @@ impl Desktop {
             .get::<Vec<String>>(model::USER_FOLDS, vec![])
             .into_iter()
             .collect();
-        // A name that is no choice, saved by another version, reads as the
-        // default of each.
-        let saved = |key: &str| prefs.get::<String>(key, String::new());
-        let view = ProcessView::saved(&saved("view"));
-        let treemap_mode = TreemapMode::saved(&saved("treemapMode"));
-        let connection_view = ConnectionView::saved(&saved("connectionView"));
+        let view = prefs.get("view", "apps".into());
+        let connection_view = prefs.get("connectionView", "list".into());
         let connection_folds: HashSet<String> = prefs
             .get::<Vec<String>>("openedConnectionApps", vec![])
             .into_iter()
@@ -530,11 +480,26 @@ impl Desktop {
             f32::from(theme::dimension("deviceRailWidth")),
         );
         let device = prefs.get("perfDevice", "cpu".into());
-        let cpu_mode = CpuMode::saved(&saved("cpuMode"));
-        let cpu_page = DevicePage::saved(&saved("cpuPage"));
-        let disk_page = DevicePage::saved(&saved("diskPage"));
+        let cpu_mode = prefs.get("cpuMode", "overall".into());
+        let cpu_page = prefs.get("cpuPage", "overview".into());
+        let disk_page = prefs.get("diskPage", "overview".into());
         let disk_raw_hex = prefs.get(DISK_RAW_HEX, false);
+        let featured = argus_view_logic::featured::Featured::new(
+            prefs.get(
+                argus_view_logic::featured::PREFERENCE,
+                Vec::<String>::new(),
+            ),
+        );
+        let featured_only = prefs.get(argus_view_logic::featured::ONLY, false);
+        let treemap_metric = prefs.get("treemapMetric", "cpu".into());
+        let vram_show_trend = prefs.get("vramProcessTrend", false);
+        let vram_trend_minutes = prefs.get("vramTrendMinutes", 5);
+        let vram_alert_percent = prefs.get(
+            "vramAlertPercent",
+            argus_view_logic::vram::DEFAULT_ALERT_PERCENT,
+        );
         let interval = prefs.get("interval", 1000);
+        let start_visible = !options.hidden;
         let mut this = Self {
             host: host.clone(),
             options: options.clone(),
@@ -545,12 +510,8 @@ impl Desktop {
             fixture_icons: Vec::new(),
             fixture_raw: None,
             fixture_samples: false,
-            held,
-            trace: Default::default(),
+            data: HashMap::from([("settings".into(), settings), ("info".into(), info)]),
             pending: HashMap::new(),
-            settings_queue: Default::default(),
-            quit_asked: None,
-            adapter_listing: Default::default(),
             next_request: 0,
             interval,
             paused: false,
@@ -559,23 +520,21 @@ impl Desktop {
             snapshot_pending: false,
             last_poll: Instant::now() - Duration::from_secs(10),
             last_privilege: Instant::now() - Duration::from_secs(60),
+            last_dpc_prewarm: Instant::now() - Duration::from_secs(10),
+            dpc_window_active: start_visible,
             hidden_since: None,
             first_frame: false,
-            task_manager: backend::TaskManagerActivation::default(),
             first_frame_at: None,
             prefetched: false,
             subscriptions: Vec::new(),
             work: WorkCounters::default(),
             frame_trace: None,
             view_trace: None,
-            tray: tray::Flyouts::default(),
-            monitors: monitors::Monitors::default(),
             process: state::ProcessPageState {
                 view,
-                treemap_mode,
-                treemap_area: Rc::default(),
-                treemap_hovered: Rc::default(),
-                sorts,
+                sort: saved_sort["key"].as_str().unwrap_or("cpu").into(),
+                descending: saved_sort["desc"].as_bool().unwrap_or(true),
+                sorts: HashMap::new(),
                 query: String::new(),
                 queries: HashMap::new(),
                 search: search.clone(),
@@ -584,19 +543,19 @@ impl Desktop {
                 tree_expanded: HashSet::new(),
                 sections,
                 user_folds,
+                featured,
+                featured_only,
+                treemap_metric,
                 rows: Arc::new(vec![]),
                 rows_epoch: 0,
-                rows_deferred: false,
                 width_rows: None,
                 width_pending: false,
                 page_height: Rc::new(Cell::new(None)),
-                regular_chrome: Rc::new(Cell::new(None)),
                 selected: HashMap::new(),
                 picks: Default::default(),
-                details_hold: None,
-                closing_details: None,
+                last_select: None,
+                deselect_due: None,
                 details_mode,
-                details_peek: None,
                 details_width,
                 overview_seen: Cell::new(None),
                 first_seen: HashMap::new(),
@@ -609,7 +568,6 @@ impl Desktop {
                 services: None,
                 startup: None,
                 connections: None,
-                connection_counts: (0, 0, 0),
                 connections_read: 0,
                 owners: Arc::default(),
                 owners_read: 0,
@@ -621,6 +579,7 @@ impl Desktop {
                 connection_building: None,
             },
             perf: state::PerformanceState {
+                memory: Default::default(),
                 device,
                 cpu_mode,
                 cpu_page,
@@ -634,16 +593,22 @@ impl Desktop {
                 core_grid_size: Rc::new(Cell::new((size(px(0.), px(0.)), px(0.)))),
                 core_columns: Cell::new(0),
                 core_caption: Cell::new(model::CoreCaption::Full),
-                readings_order: Default::default(),
+                history_page: "system".into(),
                 history: Default::default(),
                 history_parked: pages::history::HistoryState::watch(),
                 history_glide_queued: false,
                 history_pixel_timer: None,
-                history_move_to: None,
-                history_move_records: true,
-                watch_error: None,
-                watch_generation: None,
-                watch_query_at: None,
+                vram: pages::vram::VramPage {
+                    show_process_trend: vram_show_trend,
+                    trend_minutes: vram_trend_minutes,
+                    alert_threshold: vram_alert_percent,
+                    ..Default::default()
+                },
+                dpc: Default::default(),
+                memory_timing: Default::default(),
+                governor_scroll: ScrollHandle::new(),
+                governor_events_scroll: ScrollHandle::new(),
+                xlst_expanded: false,
                 hundred_place: Rc::default(),
             },
             charts: state::ChartRuntime {
@@ -651,7 +616,6 @@ impl Desktop {
                 sensor_layout: model::SensorFieldMask::default(),
                 clock: Rc::new(RefCell::new(motion::Clock::new(motion::Mode::Off))),
                 entries: RefCell::new(HashMap::new()),
-                preview_count: Cell::new(0),
                 layer: None,
                 active: Rc::new(RefCell::new(HashSet::new())),
                 placements: Rc::new(RefCell::new(HashMap::new())),
@@ -672,7 +636,6 @@ impl Desktop {
                 filters,
                 pointer_in_table: false,
                 held_order: false,
-                reveal: None,
                 horizontal: 0.,
                 header_bounds: Rc::new(RefCell::new(HashMap::new())),
                 touch: Default::default(),
@@ -703,7 +666,6 @@ impl Desktop {
                 toolbar_fit: Default::default(),
                 search_fit: Default::default(),
                 settings_rail: Default::default(),
-                components_rail: Default::default(),
                 about_scroll: ScrollHandle::new(),
                 focus: cx.focus_handle(),
                 widget_focus: Default::default(),
@@ -716,14 +678,17 @@ impl Desktop {
                 system_motion: None,
                 ticks: 0,
                 located: None,
-                name_marks_open: false,
                 focus_rule: None,
                 about_epoch: None,
-                update_check: Default::default(),
                 settings_epoch: None,
             },
             overlay: state::OverlayModalState::default(),
         };
+        // A list page opens in its saved order, before the first rows are built.
+        if this.nav.page != "processes" {
+            (this.process.sort, this.process.descending) =
+                tables::saved_sort(&this.nav.page, &this.prefs);
+        }
         this.subscriptions.push(
             cx.subscribe_in(&search, window, |this, _, event, window, cx| match event {
                 InputEvent::Change => {
@@ -742,15 +707,7 @@ impl Desktop {
             .push(cx.observe_in(&search, window, |this, _, window, cx| {
                 this.composition_settled(window, cx)
             }));
-        this.publish_monitor_state();
         this.watch_menu_window(window, cx);
-        let owner = cx.weak_entity();
-        this.subscriptions
-            .push(window.observe_window_visibility(move |visibility, _, cx| {
-                if visibility.is_visible() {
-                    let _ = owner.update(cx, |this, cx| this.resume_process_rows(cx));
-                }
-            }));
         if let Some(path) = &options.fixture {
             match std::fs::read(path)
                 .ok()
@@ -762,17 +719,14 @@ impl Desktop {
                         .iter()
                         .map(|value| Some(STANDARD.decode(value.as_str()?).ok()?.into()))
                         .collect();
-                    for (key, value) in fixture.as_object().into_iter().flatten() {
-                        if matches!(key.as_str(), "snapshot" | "snapshots" | "icons") {
-                            continue;
-                        }
-                        match this.inject(key, value) {
-                            // An entry that is no answer's is for the
-                            // scripts that read the same file.
-                            Ok(()) | Err(fixture::Refused::Name) => {}
-                            Err(refused) => println!("{}", refused.event("fixture", key)),
+                    if let Some(data) = fixture.as_object() {
+                        for (key, value) in data {
+                            if !matches!(key.as_str(), "snapshot" | "snapshots" | "icons") {
+                                this.data.insert(key.clone(), value.clone());
+                            }
                         }
                     }
+                    this.take_list_data();
                     for raw in values(&fixture["snapshots"]) {
                         if let Ok(snap) =
                             serde_json::from_value::<argus_core::Snapshot>(raw.clone())
@@ -802,7 +756,7 @@ impl Desktop {
         // Whether an administrator start fell back to standard permissions.
         this.request(
             crate::app_command::AppCommand::AdministratorStatus,
-            Some(Answer::Administrator),
+            Some("administrator"),
             crate::app_command::RequestMeta::default(),
             window,
             cx,
@@ -835,13 +789,12 @@ impl Desktop {
         })
         .detach();
         cx.spawn_in(window, async move |this, cx| {
-            let mut last_memory = None;
             loop {
                 smol::Timer::after(Duration::from_millis(250)).await;
                 if this
                     .update_in(cx, |this, window, cx| {
                         if this.host.exit_code().is_some() {
-                            this.quit_when_settled(cx);
+                            cx.quit();
                             return;
                         }
                         this.tick_ui(window, cx);
@@ -849,34 +802,45 @@ impl Desktop {
                             w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false)
                         }) {
                             this.hidden_since = None;
+                            if !this.dpc_window_active {
+                                this.sync_dpc_window_active(true, window, cx);
+                            }
                             if this.last_poll.elapsed() >= this.poll_interval() {
                                 this.last_poll = Instant::now();
                                 this.poll_page(window, cx);
+                            }
+                            if this.nav.page != "dpc"
+                                && !this.perf.dpc.paused
+                                && !this.options.test
+                                && this.options.fixture.is_none()
+                                && this.privileged()
+                                && this.last_dpc_prewarm.elapsed() >= Duration::from_secs(2)
+                            {
+                                this.last_dpc_prewarm = Instant::now();
+                                this.poll_dpc(window, cx);
                             }
                             this.prefetch(window, cx);
                             // The privilege badge follows the service: it may start after Argus.
                             // An administrator needs no service, but reads its state once:
                             // a damaged registration is reported whoever runs Argus.
                             if this.last_privilege.elapsed() >= Duration::from_secs(30)
-                                && (!this.held.info.elevated || !this.held.privilege.came())
+                                && (!boolean(&this.data["info"], "elevated")
+                                    || !this.data.contains_key("privilege"))
                             {
                                 this.last_privilege = Instant::now();
                                 this.request(
                                     crate::app_command::AppCommand::PrivilegedServiceStatus,
-                                    Some(Answer::Privilege),
+                                    Some("privilege"),
                                     crate::app_command::RequestMeta::default(),
                                     window,
                                     cx,
                                 );
                             }
                         } else {
+                            if this.dpc_window_active {
+                                this.sync_dpc_window_active(false, window, cx);
+                            }
                             this.release_hidden_memory(window, cx);
-                        }
-                        if last_memory
-                            .is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(15))
-                        {
-                            last_memory = Some(Instant::now());
-                            this.publish_memory(cx);
                         }
                     })
                     .is_err()
@@ -908,9 +872,6 @@ impl Desktop {
     }
 }
 pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
-    let open_error: Arc<std::sync::Mutex<Option<anyhow::Error>>> =
-        Arc::new(std::sync::Mutex::new(None));
-    let run_open_error = open_error.clone();
     gpui_kit::application()
         .with_assets(assets::Assets)
         .run(move |cx| {
@@ -937,7 +898,6 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
             });
             let opts = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(
-                    None,
                     size(px(options.width), px(options.height)),
                     cx,
                 )),
@@ -946,7 +906,9 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
                 app_id: Some(options.identifier.clone()),
                 window_min_size: Some(minimum),
                 inactive_frame_interval: None,
-                window_background: if crate::platform::supports_backdrop() {
+                window_background: if !host.settings().get().theme.is_black()
+                    && crate::platform::supports_backdrop()
+                {
                     WindowBackgroundAppearance::MicaBackdrop
                 } else {
                     WindowBackgroundAppearance::Opaque
@@ -954,33 +916,7 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
                 ..TitleBar::window_options()
             };
             let owner = host.clone();
-            // GPUI makes the window in a task: the quit handler is in place
-            // before it, so that a quit meanwhile (the end of the Windows
-            // session) still saves. A window that could not be made leaves the
-            // exit code at 1, as no handler ran then.
-            let failed = Rc::new(Cell::new(false));
-            cx.on_app_quit({
-                let owner = owner.clone();
-                let failed = failed.clone();
-                move |_| {
-                    if !failed.get() {
-                        crate::memory_report::finish();
-                        owner.exit(0);
-                        // A quit and the end of the Windows session both come here.
-                        crate::disk_reads::finish();
-                        if !crate::portable_cleanup::data_deleted() {
-                            crate::window_state::flush();
-                            // Preferences are written in the background: finish before exit.
-                            prefs::flush(Duration::from_secs(2));
-                            // So are the settings changed on the interface thread.
-                            crate::flush_settings(&owner);
-                        }
-                    }
-                    async {}
-                }
-            })
-            .detach();
-            let opened = gpui_kit::open_window(opts, cx, move |window, cx| {
+            gpui_kit::open_window(opts, cx, move |window, cx| {
                 window.set_window_title(&argus_app::config::app_title());
                 let mut prefs = prefs::Prefs::load(
                     host.path()
@@ -992,10 +928,10 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
                 // Before the theme and the first layout: text sizes and the
                 // viewport depend on them.
                 appearance::apply_font_size(appearance::FONT_SIZE.load(&prefs));
-                appearance::apply_font_families(&prefs);
                 appearance::apply_scale(appearance::SCALE.load(&prefs), window, cx);
                 units::ByteUnit::load(&prefs).apply();
                 let saved = host.settings().get();
+                theme::set_black(saved.theme.is_black());
                 theme::apply(
                     if crate::platform::is_dark(saved.theme) {
                         ThemeMode::Dark
@@ -1044,24 +980,25 @@ pub fn run(host: Host, options: Options) -> anyhow::Result<()> {
                     hundred,
                     scrim,
                 })
-            });
-            cx.spawn(async move |cx| {
-                if let Err(error) = opened.await {
-                    argus_core::diagnostics::warn(
-                        "native window creation",
-                        argus_core::diagnostics::error_chain(error.as_ref()),
-                    );
-                    *run_open_error.lock().unwrap_or_else(|e| e.into_inner()) = Some(error);
-                    failed.set(true);
-                    owner.exit(1);
-                    cx.update(|cx| cx.quit());
-                }
+            })
+            .inspect_err(|error| {
+                argus_core::diagnostics::warn(
+                    "native window creation",
+                    argus_core::diagnostics::error_chain(error.as_ref()),
+                );
+            })
+            .expect("create native window");
+            cx.on_app_quit(move |_| {
+                owner.exit(0);
+                // A quit and the end of the Windows session both come here.
+                crate::disk_reads::finish();
+                crate::window_state::flush();
+                // Preferences are written in the background: finish before exit.
+                prefs::flush(Duration::from_secs(2));
+                async {}
             })
             .detach();
         });
-    if let Some(error) = open_error.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        return Err(error.context("create native window"));
-    }
     Ok(())
 }
 /// Writes the interface preferences still queued (they are saved in the
@@ -1108,21 +1045,37 @@ impl Render for DesktopRoot {
 
 #[cfg(test)]
 mod tests {
-    use super::{DetailsMode, PAGES, Page, start_page, start_pages, tray_page};
+    use super::{
+        DetailsMode, PAGES, cycle_page, page_for_shortcut_key, page_shortcut_digit, start_page,
+        start_pages, tray_page,
+    };
     use serde_json::{Value, json};
 
     #[test]
-    fn the_navigation_lists_every_page_in_its_own_order() {
-        // Ctrl+1–9 and the tabs count along `PAGES`; `Page::index` and
-        // `Page::cycle` along `Page::ALL`.
-        assert_eq!(PAGES.map(|(page, _)| page), Page::ALL);
+    fn ctrl_tab_steps_through_every_page_and_goes_round() {
+        let mut page = PAGES[0].0;
+        let mut forward = Vec::new();
+        for _ in 0..PAGES.len() {
+            page = cycle_page(page, false);
+            forward.push(page);
+        }
+        // Each page once, back where it started.
+        let mut expected = PAGES.iter().map(|(page, _)| *page).collect::<Vec<_>>();
+        expected.rotate_left(1);
+        assert_eq!(forward, expected);
+        // Backward undoes forward, round the first page too.
+        assert_eq!(cycle_page(PAGES[0].0, true), PAGES[PAGES.len() - 1].0);
+        for (page, _) in PAGES {
+            assert_eq!(cycle_page(cycle_page(page, false), true), page);
+        }
+        // An unknown page counts as the first.
+        assert_eq!(cycle_page("unknown", false), PAGES[1].0);
     }
 
     #[test]
     fn the_details_mode_keeps_an_earlier_choice_and_cycles_through_three() {
         assert_eq!(DetailsMode::parse(&Value::Null), DetailsMode::Open);
-        assert_eq!(DetailsMode::parse(&json!(false)), DetailsMode::Closed);
-        assert_eq!(DetailsMode::parse(&json!(true)), DetailsMode::Open);
+        assert_eq!(DetailsMode::parse(&json!(false)), DetailsMode::Open);
         for mode in [DetailsMode::Open, DetailsMode::Auto, DetailsMode::Closed] {
             assert_eq!(DetailsMode::parse(&json!(mode.key())), mode);
         }
@@ -1138,29 +1091,35 @@ mod tests {
         assert_eq!(
             choices,
             [
-                Page::Processes,
-                Page::Performance,
-                Page::Services,
-                Page::Startup,
-                Page::Network,
-                Page::History
+                "processes",
+                "performance",
+                "memory",
+                "services",
+                "startup",
+                "network",
+                "vram",
+                "history",
+                "dpc",
+                "governor",
+                "memoryTiming"
             ]
         );
         for page in &choices {
             assert_eq!(start_page(&json!(page)), *page);
         }
         // Anything else opens the process page.
-        assert_eq!(PAGES[0].0, Page::Processes);
+        assert_eq!(PAGES[0].0, "processes");
         for saved in [
             Value::Null,
             json!("settings"),
+            json!("about"),
             json!("components"),
             json!("Performance"),
             json!(""),
             json!(2),
             json!({"page": "history"}),
         ] {
-            assert_eq!(start_page(&saved), Page::Processes, "{saved}");
+            assert_eq!(start_page(&saved), "processes", "{saved}");
         }
     }
 
@@ -1168,8 +1127,8 @@ mod tests {
     fn tray_page_is_opt_in_and_uses_the_current_default() {
         let restored = crate::native_runtime::RestoredInfo {
             from: "tray".into(),
+            away_ms: 0,
             first_show: Some(false),
-            ..Default::default()
         };
         for mode in ["", "current", "unknown"] {
             assert_eq!(tray_page(mode, &json!("processes"), &restored), None);
@@ -1179,8 +1138,23 @@ mod tests {
         }
         assert_eq!(
             tray_page("default", &json!("invalid-page"), &restored),
-            Some(Page::Processes)
+            Some("processes")
         );
+    }
+
+    #[test]
+    fn ctrl_digits_map_first_ten_pages_to_one_through_nine_and_zero() {
+        assert_eq!(PAGES.len(), 13);
+        for (index, (page, _)) in PAGES.iter().take(10).enumerate() {
+            let key = page_shortcut_digit(index).unwrap().to_string();
+            assert_eq!(page_for_shortcut_key(&key), Some(*page));
+        }
+        assert_eq!(page_shortcut_digit(8), Some(9));
+        assert_eq!(page_shortcut_digit(9), Some(0));
+        assert_eq!(page_shortcut_digit(10), None);
+        assert_eq!(page_for_shortcut_key("9"), Some("dpc"));
+        assert_eq!(page_for_shortcut_key("0"), Some("governor"));
+        assert_eq!(page_for_shortcut_key("10"), None);
     }
 
     #[test]
@@ -1188,27 +1162,28 @@ mod tests {
         for restored in [
             crate::native_runtime::RestoredInfo {
                 from: "tray".into(),
+                away_ms: 0,
                 first_show: Some(true),
-                ..Default::default()
             },
             crate::native_runtime::RestoredInfo {
                 from: "minimized".into(),
+                away_ms: 0,
                 first_show: Some(false),
-                ..Default::default()
             },
             crate::native_runtime::RestoredInfo {
                 from: "minimized".into(),
+                away_ms: 0,
                 first_show: Some(true),
-                ..Default::default()
             },
             crate::native_runtime::RestoredInfo {
                 from: "tray".into(),
-                ..Default::default()
+                away_ms: 0,
+                first_show: None,
             },
             crate::native_runtime::RestoredInfo {
                 from: "unknown".into(),
+                away_ms: 0,
                 first_show: Some(false),
-                ..Default::default()
             },
         ] {
             assert_eq!(tray_page("default", &json!("processes"), &restored), None);

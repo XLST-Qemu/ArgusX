@@ -54,11 +54,5 @@
   "noMatch": "조건에 맞는 연결이 없습니다.",
   "noMatchPort": "포트 {port}에서 연결을 찾을 수 없습니다. 이 포트를 사용하는 프로그램이 없습니다.",
   "clearFilter": "필터 지우기",
-  "note": "연결을 두 번 클릭하면 해당 프로세스로 이동합니다.",
-  "close": {
-    "failed": "{local} → {remote} 연결을 끊지 못했습니다. {error}",
-    "error": {
-      "accessDeniedPrivileged": "관리자 권한으로 실행해도 Windows에서 이 작업을 거부했습니다."
-    }
-  }
+  "note": "연결을 두 번 클릭하면 해당 프로세스로 이동합니다."
 }

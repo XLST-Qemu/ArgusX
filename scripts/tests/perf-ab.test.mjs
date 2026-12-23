@@ -33,47 +33,10 @@ test("figures come from the marks and the phase summary", () => {
   assert.equal(traced.figures.drawP90Ms, 2.5);
 });
 
-test("end-of-phase memory covers the job across adapters and preserves missing readings", () => {
-  const run = result(100, 10, { privateWorkingSetMiB: 32 });
-  const mark = run.events[1];
-  mark.processes[0].pid = 7;
-  mark.processes[1].pid = 12;
-  const memory = () => phaseFigures(run)[0].figures;
-  assert.equal(memory().privateWorkingSetMiB, 32);
-  assert.equal(memory().gpuLocalMiB, null);
-  mark.gpu = {
-    status: 0,
-    gpuDedicated: { pid_7_luid_a: 1048576, pid_7_luid_b: 524288, pid_12_luid_b: 2097152, pid_70_luid_a: 4194304 },
-    gpuShared: { pid_12_luid_a: 0 },
-  };
-  assert.equal(memory().gpuLocalMiB, 3.5);
-  assert.equal(memory().gpuNonLocalMiB, 0);
-  mark.gpu.gpuShared = { error: 1 };
-  assert.equal(memory().gpuNonLocalMiB, null);
-  mark.gpu.gpuShared = {};
-  assert.equal(memory().gpuNonLocalMiB, null);
-  mark.gpu.status = 1;
-  assert.equal(memory().gpuLocalMiB, null);
-});
-
 test("sides take turns and assignments split at the first equals sign", () => {
   assert.deepEqual([sides(0), sides(1), sides(2)], [["base", "new"], ["new", "base"], ["base", "new"]]);
   assert.deepEqual(assignments(["ARGUS_TABLE_ROWS=component", "A=b=c", "EMPTY="]), { ARGUS_TABLE_ROWS: "component", A: "b=c", EMPTY: "" });
   assert.throws(() => assignments(["NOVALUE"]), /NAME=VALUE/);
-});
-
-test("a zero baseline still contributes to direction, but has no percentage change", () => {
-  const pair = (a, b) => ({
-    base: phaseFigures(result(1e9, 100, { gpuBusiestEnginePercent: a })),
-    new: phaseFigures(result(1e9, 100, { gpuBusiestEnginePercent: b })),
-  });
-  const report = compare([pair(0, 2)]);
-  const gpu = (phases) => phases[0].rows.find((row) => row.key === "gpuBusiestEnginePercent");
-  assert.equal(gpu(report).higher, 1);
-  assert.equal(gpu(report).change, null);
-  assert.match(format(report).join("\n"), /GPU busiest engine %.*higher/m);
-  const mixed = gpu(compare([pair(0, 2), pair(2, 1), pair(0, 0)]));
-  assert.deepEqual([mixed.higher, mixed.lower, mixed.change], [1, 1, -0.5]);
 });
 
 test("pairs are compared by the median of their changes", () => {

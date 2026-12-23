@@ -456,15 +456,6 @@ impl Desktop {
         };
         let info = &gpu.info;
         let prefix = format!("hardware.gpus.{}", device.index);
-        let page = self.hardware_page("gpuPage");
-        let head = self.perf_head(
-            format!("{} {}", label("common.resource.gpu"), device.index),
-            Some(info.name.clone()),
-            Some(self.hardware_tabs("gpuPage", page, cx)),
-        );
-        if page == DevicePage::Details {
-            return vec![head, self.gpu_details(gpu, &prefix, window, cx)];
-        }
         let engines = info.engines.clone();
         let model_name = info.name.clone();
         let choices = self.engine_choices();
@@ -506,7 +497,12 @@ impl Desktop {
             map[&model_name] = next.to_json();
             FrontendAction::Preference("gpuEngines".into(), map)
         };
-        let mut out = vec![head];
+        let mut out = vec![self.perf_head(
+            format!("{} {}", label("common.resource.gpu"), device.index),
+            Some(model_name.clone()),
+            None,
+            cx,
+        )];
         if engines.len() > 1 {
             // The drop-down list opens under the button, not at the pointer.
             let smart = is_smart(choice.as_ref());
@@ -746,7 +742,7 @@ impl Desktop {
                             cx,
                         )),
                 )
-                .child(left_to_right(
+                .child(
                     div()
                         .flex_none()
                         .flex()
@@ -762,7 +758,7 @@ impl Desktop {
                                 .text_color(p.muted)
                                 .child("%"),
                         ),
-                ));
+                );
             let tile = div()
                 .absolute()
                 .overflow_hidden()
@@ -891,6 +887,7 @@ impl Desktop {
                     format!("{}", f64::from(gpu.util).round()),
                     Some("%".into()),
                     Some(label(&format!("performance.gpu.utilSource.{source}"))),
+                    cx,
                 ),
             ),
             self.stat(
@@ -898,12 +895,14 @@ impl Desktop {
                 gb_pair(gpu.dedicated_used as f64, info.dedicated_total as f64),
                 Some(gb_symbol()),
                 None,
+                cx,
             ),
             self.stat(
                 label("performance.gpu.sharedMemory"),
                 gb_pair(gpu.shared_used as f64, info.shared_total as f64),
                 Some(gb_symbol()),
                 None,
+                cx,
             ),
         ];
         if let Some(celsius) = gpu.temperature.map(f64::from) {
@@ -912,6 +911,7 @@ impl Desktop {
                 format!("{}", celsius.round()),
                 Some("°C".into()),
                 None,
+                cx,
             ));
         }
         if let Some(rpm) = gpu.fan_rpm.map(f64::from) {
@@ -920,6 +920,7 @@ impl Desktop {
                 theme::count(rpm),
                 Some("RPM".into()),
                 None,
+                cx,
             ));
         }
         // Figures with an optional explanation: (id, title, value, unit, hint).
@@ -1001,23 +1002,24 @@ impl Desktop {
             ));
         }
         for (id, title, value, unit, hint) in figures {
-            let stat = self.stat(label(title), value, Some(unit.into()), None);
+            let stat = self.stat(label(title), value, Some(unit.into()), None, cx);
             stats.push(self.hinted(id, hint.map(label), stat));
         }
-        let budget = gpu.power.filter(|v| *v > 0. && !gpu.low_power);
         if let Some(watts) = gpu.board_power.map(f64::from) {
             stats.push(self.stat(
                 label("performance.gpu.power"),
                 charts::watts(watts),
                 Some("W".into()),
                 None,
+                cx,
             ));
-        } else if let Some(percent) = budget {
+        } else if let Some(percent) = gpu.power.map(f64::from).filter(|v| *v != 0.) {
             stats.push(self.stat(
                 label("performance.gpu.power"),
                 format!("{}", percent.round()),
                 Some("% TDP".into()),
                 None,
+                cx,
             ));
         }
         let plain = |value: String| div().child(value).into_any_element();
@@ -1034,12 +1036,7 @@ impl Desktop {
                 ),
             ));
         }
-        let source = if gpu.board_power.is_some() {
-            gpu.power_source.map(|s| s.as_str())
-        } else {
-            budget.map(|_| "wddm")
-        };
-        if let Some(source) = source {
+        if let Some(source) = gpu.power_source.map(|s| s.as_str()) {
             rows.push((
                 label("performance.gpu.powerSource"),
                 plain(label(&format!("performance.gpu.sources.{source}"))),
@@ -1136,24 +1133,16 @@ impl Desktop {
                     } else {
                         "performance.gpu.noLimit"
                     });
+                    let occurred = if limit.occurred {
+                        format!(" ({})", label("performance.gpu.limitOccurred"))
+                    } else {
+                        String::new()
+                    };
                     let reason = label(&format!(
                         "performance.gpu.limitReasons.{}",
                         limit.reason.as_str()
                     ));
-                    if limit.occurred {
-                        tr!(
-                            "performance.gpu.limitDetailOccurred",
-                            reason = reason,
-                            state = state,
-                            occurred = label("performance.gpu.limitOccurred")
-                        )
-                    } else {
-                        tr!(
-                            "performance.gpu.limitDetail",
-                            reason = reason,
-                            state = state
-                        )
-                    }
+                    format!("{reason}: {state}{occurred}")
                 })
                 .collect::<Vec<_>>()
                 .join("\n");

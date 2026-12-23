@@ -10,10 +10,10 @@
 
 | 域名 | 内容 |
 | --- | --- |
-| `argustask.com` | 十一语言首页、下载、更新日志、政策、中英文稳定版与开发版文档、文档搜索、`/llms.txt` 和 `/.well-known/security.txt` |
+| `argustask.com` | 九语言首页、下载、更新日志、政策、稳定版与开发版文档、文档搜索、`/llms.txt` 和 `/.well-known/security.txt` |
 | `www.argustask.com` | 永久跳转到主域名的相同路径 |
-| `dl.argustask.com` | 按版本提供安装包、免安装版、`SHA256SUMS.txt` 和各语言的更新内容文件 `release-notes.<语言>.json` |
-| `update.argustask.com` | `latest.json`、`beta.json` 及 0.9.0 起的 `latest-v2.json`、`beta-v2.json`，缓存时间为两分钟 |
+| `dl.argustask.com` | 按版本提供安装包、免安装版和 `SHA256SUMS.txt` |
+| `update.argustask.com` | `latest.json` 与 `beta.json`，缓存时间为两分钟 |
 
 主域名的首页含常见问题与交互演示，`/llms.txt` 供语言模型读取。早先的 `/questions/` 地址永久跳转到首页的常见问题。
 
@@ -23,34 +23,24 @@
 
 | 内容 | 来源 |
 | --- | --- |
-| `/docs/`、`/en/docs/` | 稳定版标签（稳定版标签尚无 `docs-en/` 时，`/en/docs/` 回退到开发版提交） |
-| `/docs/dev/`、`/en/docs/dev/`、下载页的系统要求、链接预览图 | 部署时读取的同一 `main` 提交 |
+| `/docs/` | 稳定版标签 |
+| `/docs/dev/`、下载页的系统要求、链接预览图 | 部署时读取的同一 `main` 提交 |
 | 首页数据 | 见[采样说明](../../website/src/data/README.md) |
 | 首页、下载页和更新日志页的版本说明 | 稳定版标签中各语言的 `changelog/<语言标签>.md` |
 | 提交统计 | 开发版提交 |
-| GitHub 星标、复刻与下载次数 | 构建时读取 GitHub API；星标与复刻数在页面加载后由浏览器更新 |
-
-首页顶部的**查看更新内容**链接到当前语言的**更新日志**页，定位到首页显示的版本。首页下方保留近期版本的摘要。
+| GitHub 星标、复刻与下载次数 | 构建时读取 GitHub API |
 
 稳定版标签早于 `changelog/` 目录时，版本说明读取根目录的中英文两份。稳定版标签缺少某种语言时，取 `main` 提交中该语言已发布版本的条目。
 
-本地预览每小时最多读取一次 GitHub API，读取失败时沿用上次结果；没有结果时，首页不显示星标、复刻与下载次数。
-
-页面加载后，浏览器直接向 GitHub API 读取当前的星标与复刻数（不附带 Cookie 与来源页面地址），更新页头与首页的数字并存入本地存储；距上次读取不到一分钟的页面不再重复读取。无法访问 GitHub 或超出匿名请求限额时，页面保留构建时或上次读到的数字中较新的一份。页面的 CSP 为此允许连接 `https://api.github.com`，[隐私政策](../../PRIVACY.md)中有相应说明。
+本地预览每小时最多读取一次 GitHub API，读取失败时沿用上次结果；没有结果时，页面不显示星标、复刻与下载次数。
 
 ### 文档
 
-文档使用 Fumadocs，提供中文与英文两套。搜索索引只包含文档，在 Web Worker 中下载与搜索。中英文的稳定版与开发版分别导出精简索引：`docs-search/` 下的 `stable.json`、`dev.json`、`en-stable.json` 与 `en-dev.json`。
-
-文档页加载完成后，在浏览器空闲时预先下载当前语言与版本的索引，首次搜索无需等待；其他页面在打开搜索框时才下载。索引允许过期后先用旧副本再后台更新（`stale-while-revalidate`），格式不符时绕过缓存重新下载。
-
-搜索按所选版本进行；清除版本筛选时同时搜索两版，两版各占一半结果名额，正在阅读的版本在前。文档侧栏顶部可切换到另一版本的同一篇。官网与文档共用跟随系统、浅色和深色的主题偏好。
-
-文档引用的图片在构建时随页面复制，由 Fumadocs 与页面一同打包，带尺寸并按内容命名。按主题提供的截图（`<picture>`）显示为与站点当前主题相同的一张；页面的 Markdown 副本只保留浅色的一张，链接到 GitHub 上的原文件。
+文档使用 Fumadocs，搜索索引只包含文档，搜索框按版本筛选。文档侧栏顶部可切换到另一版本的同一篇。官网与文档共用跟随系统、浅色和深色的主题偏好。
 
 ### 多语言
 
-官网支持 11 种语言：简体中文、繁体中文、英文、西班牙文、德文、日文、韩文、法文、俄文、土耳其文和乌克兰文。详细文档提供简体中文（`/docs/`）与英文（`/en/docs/`）：简体中文与繁体中文页面的文档入口指向中文文档，其余语言指向英文文档。各语言 README 顶部互相链接。
+官网支持简体中文、繁体中文、英文、西班牙文、德文、日文、韩文、法文和俄文；详细文档保持简体中文。各语言 README 顶部互相链接。
 
 每种语言有独立网址，简体中文不带前缀。官网不按浏览器语言自动跳转：根地址仅对选择过其他语言的访客转到该语言首页；页面语言与访客的语言不同时，在页头下方提示对应版本。
 
@@ -58,7 +48,7 @@
 
 ## 构建与部署
 
-本地开发运行仓库根目录的 `start-website.bat`，默认地址为 `http://localhost:4321`。开发服务器将工作区的 `docs/` 与 `docs-en/` 分别映射到 `/docs/dev/` 与 `/en/docs/dev/`，保存后可在浏览器查看；`/docs/` 与 `/en/docs/` 保留稳定版文档。
+本地开发运行仓库根目录的 `start-website.bat`，默认地址为 `http://localhost:4321`。开发服务器将工作区的 Markdown 映射到 `/docs/dev/`，保存后可在浏览器查看；`/docs/` 保留稳定版文档。
 
 依次运行 `start-website.bat build` 和 `start-website.bat preview`，可预览完整的静态站点。目录分工、本地预览和浏览器检查命令见 [website/README.md](../../website/README.md)。
 
@@ -76,7 +66,7 @@ Next.js 以经校验的发行数据静态导出下载页和版本信息，构建
 
 ### 发行镜像
 
-构建按公开 SHA-256 核对两种 EXE，并用客户端的公钥校验安装包及签名发布说明；清单带有 [ML-DSA 签名](release.md#后量子签名)时一并校验。当前通道的文件优先由镜像提供；超过 25 MiB 的单个文件及历史版本，链接回相同版本的 GitHub 发行文件。Free 额度变化时，同步核对 [Cloudflare 限制](https://developers.cloudflare.com/workers/platform/limits/)。
+构建按公开 SHA-256 核对两种 EXE，并用客户端的公钥校验安装包及签名发布说明。当前通道的文件优先由镜像提供；超过 25 MiB 的单个文件及历史版本，链接回相同版本的 GitHub 发行文件。Free 额度变化时，同步核对 [Cloudflare 限制](https://developers.cloudflare.com/workers/platform/limits/)。
 
 构建产物 `release.json` 保留稳定版与测试版通道的下载元数据。本地静态校验与部署后的 `downloads` 公网校验，均检查两个通道引用的安装包和免安装版，包括大小、SHA-256 与大文件的上游重定向；两个通道指向同一版本时只检查一次。
 
@@ -118,9 +108,9 @@ GitHub Actions 使用 Secret `CLOUDFLARE_API_TOKEN` 和变量 `CLOUDFLARE_ACCOUN
 
 ### 供工具读取的文件
 
-`/llms.txt` 按 [llms.txt](https://llmstxt.org/) 的格式汇总首页的介绍、与任务管理器的差异、常见问题和英文稳定版各文档的 Markdown 地址，并在末尾列出中文文档入口。内容取自首页与文档的数据，随构建更新。`/llms-full.txt` 是英文稳定版文档全文。
+`/llms.txt` 按 [llms.txt](https://llmstxt.org/) 的格式汇总首页的介绍、与任务管理器的差异、常见问题和稳定版各文档的 Markdown 地址。内容取自首页与文档的数据，随构建更新。`/llms-full.txt` 是稳定版文档全文。
 
-中英文各文档的 Markdown 副本（`/llms.mdx/docs/…/content.md` 与 `/llms.mdx/en/docs/…/content.md`）供工具读取，响应头 `X-Robots-Tag: noindex` 使副本不出现在搜索结果中。
+各文档的 Markdown 副本（`/llms.mdx/docs/…/content.md`）供工具读取，响应头 `X-Robots-Tag: noindex` 使副本不出现在搜索结果中。
 
 `robots.txt` 允许抓取全部页面，仅排除 Next.js 的导航数据文件和下文的 `index.md`。它按 [Content Signals](https://contentsignals.org/) 声明 `ai-train=yes, search=yes, ai-input=yes`：内容可用于搜索、AI 回答和 AI 训练，与提供 `/llms.txt` 的用意一致。
 
@@ -166,4 +156,4 @@ Cloudflare 的 Markdown for Agents 仅限 Pro 及以上套餐；Worker 的 `run_
 
 `website/public-settings.json` 中的 `emailRoutingVerified` 控制各语言页脚、安全报告页和 `security.txt` 的邮件入口。`security.txt` 的有效期在构建时刷新。
 
-构建同时复用 `scripts/lib/packages.mjs` 在 `target/official-web/dist/packages/` 生成 WinGet（1.28.0，默认 `en-US` 并附 `zh-CN`）和 Scoop 清单草案。清单使用版本化的上游 URL 与对应文件的 SHA-256。WinGet 清单可用 `node scripts/packages.mjs validate <清单目录>` 核对，自动提交配置见[发布到 WinGet](release.md#发布到-winget)。软件源审核合并并验证安装后，再公布相应安装命令。
+构建同时在 `target/official-web/dist/packages/` 生成 WinGet 和 Scoop 清单草案，使用版本化的上游 URL 和相应文件的 SHA-256。WinGet 清单可用 `winget validate --manifest <清单目录>` 核对。软件源审核合并并验证安装后，再公布相应安装命令。

@@ -1,9 +1,6 @@
 /** @jsxImportSource @/components/replica/i18n */
 "use client";
 import {
-  lazy,
-  Suspense,
-  memo,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -14,7 +11,6 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
-  type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -30,9 +26,8 @@ import {
   visibleColumns,
   type ColumnPrefs,
 } from "./Columns";
-import { advanceClock, freezeClock, sampleClock, setPaneVisible, type Motion } from "./Curve";
+import { advanceClock, freezeClock, sampleClock, type Motion } from "./Curve";
 import { registerDictionary, setLanguage, translate, type Dictionary, type Language } from "./i18n";
-import { watchCover } from "./sight";
 import FileLock, { inspect, type LockResult } from "./FileLock";
 import { hoverIcons, setIconsStill } from "./iconMotion";
 import { CaptionIcon, Icon, Logo, type UiIcon } from "./icons";
@@ -82,51 +77,23 @@ import {
   type SortKey,
   type View,
 } from "./Processes";
-import { setWidgets, store, useShared, type Page } from "./store";
-import type { MapMode } from "./Treemap";
+import { store, useShared, type Page } from "./store";
 import { exportTable, copyEntries, listCopy, rowCopy } from "./tableActions";
-import { Button, revealMenuRow, scaleOf, Segments, Select, slideIn, useIsoLayoutEffect } from "./widgets";
+import { Button, scaleOf, Segments, Select, slideIn, useIsoLayoutEffect } from "./widgets";
 
 // Only the processes page shows at first; the others' code loads off the
 // first paint's path. React.lazy would hold a page that loads late behind a
 // fallback for another 300 ms, so the modules are kept in state instead:
 // loaded when the browser is idle, or at once when their page opens first.
-const IS_PROD = process.env.NODE_ENV === "production";
 const loadPages = () => import("./Pages");
-const Treemap = lazy(() => import("./Treemap"));
-const mapOptions: { value: MapMode; label: string }[] = [
-  { value: "cpu", label: "CPU" }, { value: "mem", label: "内存" },
-  { value: "sideBySide", label: "左右" }, { value: "stacked", label: "上下" },
-];
 const loadHistory = () => import("./History");
 const loadComponents = () => import("./Components");
 const loadPerformance = () => import("./Performance");
-const preloadPage = (id: Page) => {
-  if (id === "performance") void loadPerformance();
-  else if (id === "history") void loadHistory();
-  else if (id === "components") void loadComponents();
-  else if (id !== "processes") void loadPages();
-};
-const EMPTY_READINGS = new Map<number, Reading>();
-const EMPTY_ROWS: Row[] = [];
-// Freeze heavy kept-alive tabs (Processes, Performance) while hidden so ticks
-// on another tab trigger zero reconciliation and hidden tables never clear rows
-// (the processes page is handed empty rows while hidden). A tab that needs to
-// see itself become inactive (`seesHiding`, given real props while hidden)
-// still gets the render that hides it, and only that one.
-const FreezeWhenHidden = memo(
-  function FreezeWhenHidden({ children }: { active: boolean; seesHiding?: boolean; children: ReactNode }) {
-    return <>{children}</>;
-  },
-  (previous, next) => !next.active && !(next.seesHiding && previous.active),
-);
 function useLater<T>(load: () => Promise<T>, needed: boolean, prefetch = true): T | null {
   const [loaded, setLoaded] = useState<T | null>(null);
   useEffect(() => {
     if (loaded) return;
     let live = true;
-    let timerId: ReturnType<typeof setTimeout> | undefined;
-    let idleId: number | undefined;
     const get = () => void load().then((m) => live && setLoaded(() => m));
     if (needed) {
       get();
@@ -135,22 +102,17 @@ function useLater<T>(load: () => Promise<T>, needed: boolean, prefetch = true): 
       };
     }
     if (!prefetch) return;
-    const schedule = () => {
-      if (!live) return;
-      // Wait until page load and hydration have settled before warming secondary chunks.
-      timerId = setTimeout(() => {
-        if (!live) return;
-        if (typeof requestIdleCallback === "function") idleId = requestIdleCallback(get, { timeout: 3000 });
-        else get();
-      }, 1200);
-    };
-    if (document.readyState === "complete") schedule();
-    else window.addEventListener("load", schedule, { once: true });
+    if (typeof requestIdleCallback === "function") {
+      const id = requestIdleCallback(get, { timeout: 4000 });
+      return () => {
+        live = false;
+        cancelIdleCallback(id);
+      };
+    }
+    const id = setTimeout(get, 1500);
     return () => {
       live = false;
-      window.removeEventListener("load", schedule);
-      if (timerId !== undefined) clearTimeout(timerId);
-      if (idleId !== undefined && typeof cancelIdleCallback === "function") cancelIdleCallback(idleId);
+      clearTimeout(id);
     };
   }, [load, needed, loaded, prefetch]);
   return loaded;
@@ -198,7 +160,6 @@ interface MenuState {
   id: number;
 }
 type Dialog =
-  | { kind: "closeQuit"; message: string }
   | { kind: "lock" }
   | { kind: "run" }
   | { kind: "end"; row: Row; tree: boolean }
@@ -249,8 +210,6 @@ export default function Replica({
   const search = useRef<HTMLInputElement>(null);
   const shared = useShared();
   const [page, setPage] = useState<Page>(initialPage);
-  const [visitedProcesses, setVisitedProcesses] = useState(initialPage === "processes");
-  const [visitedPerformance, setVisitedPerformance] = useState(initialPage === "performance");
   const [dir, setDir] = useState(0);
   const [device, setDevice] = useState<Device>("cpu");
   // The page shown within the CPU and the disk (Performance.tsx).
@@ -264,16 +223,7 @@ export default function Replica({
     hidden: [],
     kernel: true,
   });
-  const [compactPerformance, setCompactPerformance] = useState(false);
-  const performanceDeviceMenuRef = useRef<((event: MouseEvent<HTMLButtonElement>) => void) | null>(null);
-  const publishPerformanceDeviceMenu = useCallback(
-    (handler: ((event: MouseEvent<HTMLButtonElement>) => void) | null) => {
-      performanceDeviceMenuRef.current = handler;
-    },
-    [],
-  );
   const [view, setView] = useState<View>("apps");
-  const [mapMode, setMapMode] = useState<MapMode>("cpu");
   // The list opens sorted by name, as the app's does.
   const [sort, setSort] = useState<SortKey>("name");
   const [descending, setDescending] = useState(false);
@@ -308,7 +258,7 @@ export default function Replica({
   const [uiMotion, setUiMotion] = useState(true);
   const [pauseSorting, setPauseSorting] = useState(true);
   const [hovering, setHold] = useState(false);
-  const hold = hovering && pauseSorting && page === "processes" && view !== "treemap";
+  const hold = hovering && pauseSorting && page === "processes";
   const sortSnapshot = useRef<Map<number, Reading> | null>(null);
   const [ended, setEnded] = useState<Set<number>>(() => new Set());
   const [efficiency, setEfficiency] = useState<Set<number>>(() => new Set());
@@ -327,17 +277,12 @@ export default function Replica({
   const [motion, setMotion] = useState<Motion>("smooth");
   const [theme, setTheme] = useState<ThemeChoice>("site");
   const [scale, setScale] = useState(100);
-  const [compactCaption, setCompactCaption] = useState(false);
   const [fontSize, setFontSize] = useState(13);
   const [navLeft, setNavLeft] = useState(false);
   const [settingsSection, setSettingsSection] = useState("");
   const [navOpen, setNavOpen] = useState(false);
   // The expanded rail's width, dragged at its edge (layout.rs `nav_splitter`).
   const [navWidth, setNavWidth] = useState(184);
-  // The window's width in its scaled layout pixels, up to the 576 px (the
-  // widest navigation and a 256 px page) beyond which it no longer moves or
-  // narrows the side navigation: wider windows resize without a render.
-  const [navRoom, setNavRoom] = useState(576);
   const [navDrag, setNavDrag] = useState<{ x: number; width: number } | null>(null);
   const [dialog, setDialogState] = useState<Dialog | null>(null);
   const exitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -370,27 +315,8 @@ export default function Replica({
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [tray, setTray] = useState<null | "tray" | "exited">(null);
-  const quietExit = useRef(false);
-  useIsoLayoutEffect(() => {
-    const exited = tray === "exited";
-    if (store.get().exited !== exited) store.set({ exited });
-  }, [tray]);
-  const closeWindow = () => {
-    const { closeToTray, desktop, taskbar } = shared.widgets;
-    if (closeToTray) return setTray("tray");
-    if (quietExit.current || (!desktop.enabled && !taskbar.enabled)) return setTray("exited");
-    setDialog({
-      kind: "closeQuit",
-      message: desktop.enabled && taskbar.enabled
-        ? "任务栏监控与桌面监控将随 Argus 一并关闭。选择“继续运行”会开启“关闭窗口后继续在后台运行”。"
-        : desktop.enabled
-          ? "桌面监控将随 Argus 一并关闭。选择“继续运行”会开启“关闭窗口后继续在后台运行”。"
-          : "任务栏监控将随 Argus 一并关闭。选择“继续运行”会开启“关闭窗口后继续在后台运行”。",
-    });
-  };
   // The demo shows everything the app can, run as administrator.
   const [pinned, setPinned] = useState(false);
-  const togglePinned = () => setPinned((previous) => !previous);
   const [foreground,setForeground]=useState(true);
   const [hostActive,setHostActive]=useState(true);
   const [maximized, setMaximized] = useState(false);
@@ -410,27 +336,20 @@ export default function Replica({
     loadPages,
     (page !== "processes" && page !== "performance") ||
       ["shortcuts", "welcome", "whatsnew", "visibility"].includes(dialog?.kind ?? ""),
-    IS_PROD,
   );
   const { Services, Startup, Connections, Settings, About, VisibilityDialog, Shortcuts, Welcome, WhatsNew } = later ?? {};
   const History = useLater(loadHistory, page === "history", false)?.default;
   const Components = useLater(loadComponents, page === "components", false)?.default;
-  const Performance = useLater(loadPerformance, page === "performance", IS_PROD)?.default;
+  const Performance = useLater(loadPerformance, page === "performance")?.default;
   const sampled = page === "processes" || page === "performance";
-  // The clock runs on every page, as the app samples on every page: the About
-  // page's logo and the welcome dialog draw from it. Hidden kept-alive pages are
-  // frozen (FreezeWhenHidden), so a tick elsewhere costs them nothing.
   const running = !paused && !(ctrlHeld && sampled) && onScreen && !tray;
 
   useEffect(() => {
     const el = root.current;
     if (!el) return;
-    // A background tab shows nothing; an unfocused window may still be in view,
-    // and the app keeps sampling when it loses focus.
     let seen = true,
-      shown = document.visibilityState === "visible",
-      covered = false;
-    const update = () => setOnScreen(seen && shown && !covered);
+      shown = document.visibilityState === "visible";
+    const update = () => setOnScreen(seen && shown);
     const io = new IntersectionObserver(([entry]) => {
       seen = entry.isIntersecting;
       update();
@@ -441,37 +360,11 @@ export default function Replica({
       update();
     };
     document.addEventListener("visibilitychange", vis);
-    const uncover = watchCover(el, (on) => {
-      covered = on;
-      update();
-    });
     return () => {
       io.disconnect();
-      uncover();
       document.removeEventListener("visibilitychange", vis);
     };
   }, []);
-  useEffect(() => {
-    const appWindow = root.current?.querySelector<HTMLElement>(".a-window");
-    if (!appWindow) return;
-    const updateLayout = () => {
-      const width = Number.parseFloat(getComputedStyle(appWindow).width);
-      setCompactCaption(width < 280);
-      setNavRoom(Math.min(width, 576));
-    };
-    updateLayout();
-    const observer = new ResizeObserver(updateLayout);
-    observer.observe(appWindow);
-    return () => observer.disconnect();
-  }, [scale]);
-  // As the app (layout.rs): the side navigation, expanded or the rail, moves
-  // to the top while the window is narrower than it plus a 160 px page
-  // (`navigation_at_top`); beside the page it narrows, down to the rail,
-  // while the page would be under 256 px (`visible_side_nav_width`), its
-  // saved width unchanged.
-  const navSaved = navOpen ? navWidth : 48;
-  const navMoved = navRoom < navSaved + 160;
-  const navShown = Math.min(navSaved, Math.max(navRoom - 256, 48));
   const sampledBefore = useRef(false);
   useEffect(() => {
     if (!running) return;
@@ -529,8 +422,6 @@ export default function Replica({
       setMenu(null);
       setHold(false);
       setPaneEnters(false);
-      if (next === "processes") setVisitedProcesses(true);
-      else if (next === "performance") setVisitedPerformance(true);
       setPage((current) => {
         if (current !== next) {
           const a = pages.findIndex((p) => p[0] === current);
@@ -541,15 +432,6 @@ export default function Replica({
       });
     },
     [],
-  );
-  // A device opened from the processes page's overview cards, which keep
-  // their render when the callback stays the same.
-  const openDevice = useCallback(
-    (d: Device) => {
-      setDevice(d);
-      go("performance");
-    },
-    [go],
   );
   // Another section of the page can ask the window to show one of its
   // places. What was left open or typed there must not hide it: a dialog or
@@ -578,12 +460,6 @@ export default function Replica({
     if (request.range) {
       setHistoryRange(request.range);
       setHistoryAt(null);
-    }
-    // A group of the settings: cleared first, so asking again scrolls to it again.
-    if (request.section) {
-      const section = request.section;
-      setSettingsSection("");
-      setTimeout(() => setSettingsSection(section));
     }
     setForeground(true); setTray(null);
     root.current?.scrollIntoView({
@@ -632,7 +508,7 @@ export default function Replica({
   useEffect(() => {
     if (focused.current && (document.activeElement === document.body || !document.activeElement))
       root.current?.focus({ preventScroll: true });
-  }, [page, dialog, menu]);
+  });
   // A dialog takes the keyboard as it opens (its own field, if it has one, keeps it).
   const focusDialog = useCallback((el: HTMLElement | null) => {
     const dialog = el?.querySelector<HTMLElement>(".a-dialog");
@@ -649,10 +525,8 @@ export default function Replica({
     [ended, suspension],
   );
   const byPid = useMemo(() => new Map(alive.map((p) => [p.pid, p])), [alive]);
-  const isProcesses = page === "processes";
-  const isPerformance = page === "performance";
-  const now = useMemo(() => (isProcesses ? readings(tick, alive) : EMPTY_READINGS), [isProcesses, tick, alive]);
-  const needsProcessHistory = isProcesses && selected !== null && detailsMode !== "closed";
+  const now = useMemo(() => readings(tick, alive), [tick, alive]);
+  const needsProcessHistory = page === "processes" && selected !== null && detailsMode !== "closed";
   const past = useMemo(() => {
     const out: Map<number, Reading>[] = [];
     if (!needsProcessHistory) return out;
@@ -673,71 +547,39 @@ export default function Replica({
     () => new Set(shared.leakHints && !shared.ignoreLeak && byPid.has(LEAK_PID) ? [LEAK_PID] : []),
     [shared.leakHints, shared.ignoreLeak, byPid],
   );
+  const cellContext = { byPid, tick, efficiency, priority, resource: resourcePriority, leaks };
+  const sheetContext: SheetContext = { ...cellContext, list: alive, now };
+  // Hidden processes leave the lists only: totals and details keep counting them.
   const hides = useCallback((p: Process) => hidesProcess(visibility, p), [visibility]);
   const listed = useMemo(
     () => (hideSystem.processes ? alive.filter((p) => !hides(p)) : alive),
     [alive, hideSystem.processes, hides],
   );
-  const holding = hold || (isProcesses && (!!menu || !!dialog));
-  if (isProcesses && (!holding || !sortSnapshot.current)) sortSnapshot.current = now;
-  const cellContext = useMemo(
-    () => ({ byPid, tick, efficiency, priority, resource: resourcePriority, leaks }),
-    [byPid, tick, efficiency, priority, resourcePriority, leaks],
-  );
-  const sheetContext = useMemo<SheetContext>(() => ({ ...cellContext, list: alive, now }), [cellContext, alive, now]);
-  const { rows, heldOrder } = useMemo(() => {
-    if (!isProcesses) return { rows: EMPTY_ROWS, heldOrder: false };
-    const opts = {
-      view,
-      marks: shared.marks,
-      sort,
-      descending,
-      query,
-      list: listed,
-      now,
-      open,
-      closed: view === "treemap" ? new Set<string>() : closed,
-      treeOpen,
-      sortValue: (row: Row) => columnSortValue(sort, row, cellContext),
-      users: userGroups === "on",
-    };
-    const currentRows = buildRows({ ...opts, sortReadings: holding ? (sortSnapshot.current ?? undefined) : undefined });
-    if (!holding) return { rows: currentRows, heldOrder: false };
-    const freshRows = buildRows(opts);
-    let diff = currentRows.length !== freshRows.length;
-    if (!diff) {
-      for (let i = 0; i < currentRows.length; i++) {
-        if (currentRows[i].key !== freshRows[i].key) {
-          diff = true;
-          break;
-        }
-      }
-    }
-    return { rows: currentRows, heldOrder: diff };
-  }, [isProcesses, view, sort, descending, query, listed, now, open, closed, treeOpen, cellContext, userGroups, holding, shared.marks]);
+  // The order holds while the pointer is on the list, and while a menu or dialog is open (tables.rs `holds_order`).
+  const holding = hold || (page === "processes" && (!!menu || !!dialog));
+  if (!holding || !sortSnapshot.current) sortSnapshot.current = now;
+  const rowOptions = {
+    view,
+    sort,
+    descending,
+    query,
+    list: listed,
+    now,
+    open,
+    closed,
+    treeOpen,
+    sortValue: (row: Row) => columnSortValue(sort, row, cellContext),
+    users: userGroups === "on",
+  };
+  const rows = buildRows({ ...rowOptions, sortReadings: holding ? sortSnapshot.current : undefined });
+  // Held rows out of the order a fresh sort gives: the header and the status bar say so.
+  const heldOrder =
+    holding && rows.map((r) => r.key).join() !== buildRows(rowOptions).map((r) => r.key).join();
   // What the column widths measure: the list with every group open and nothing searched.
-  // Keep cached across tab switches so returning to Processes never rebuilds 184 rows synchronously.
   const measuredRows = useMemo(
-    () =>
-      visitedProcesses
-        ? buildRows({
-            view,
-            marks: shared.marks,
-            sort,
-            descending,
-            query: "",
-            list: listed,
-            now,
-            open,
-            closed,
-            treeOpen,
-            sortValue: (row: Row) => columnSortValue(sort, row, cellContext),
-            users: userGroups === "on",
-            openAll: true,
-          })
-        : EMPTY_ROWS,
+    () => buildRows({ ...rowOptions, query: "", openAll: true }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [visitedProcesses, view, listed, userGroups, efficiency, priority, resourcePriority, leaks, shared.marks],
+    [view, listed, userGroups, efficiency, priority, resourcePriority, leaks],
   );
   const selectedRow = rows.find((r) => r.key === selected) ?? null;
   const detailsOpen = detailsMode === "open" || (detailsMode === "auto" && selectedRow !== null);
@@ -748,86 +590,23 @@ export default function Replica({
     setDetailsMode(mode);
   };
 
-  // The band shows where the page has room for it and the rows under the
-  // header (the app's vitals.rs): ten in Automatic, and down to the first
-  // process even when always shown. It folds over 250 ms.
+  // The band shows where the page has room for it and ten rows under the
+  // header (the app's vitals.rs), or as the setting says; it folds over 250 ms.
   const processPage = useRef<HTMLDivElement>(null);
-  const performancePane = useRef<HTMLDivElement>(null);
-  const rowsThroughFirstProcess = Math.max(1, rows.findIndex((row) => row.kind === "unit") + 1);
   const [bandFits, setBandFits] = useState(true);
-  // The value last set. Set again unchanged right after a sort, the state
-  // still ran this whole component once more: React cannot drop an update
-  // ahead of the render while the previous one is that recent.
-  const bandFitsSet = useRef(true);
-  const lastProcessVars = useRef({ min: "", max: "", bodyH: 0, barH: 0, headerH: 0 });
-  const isProcessesRef = useRef(isProcesses);
-  isProcessesRef.current = isProcesses;
-  const rowsThroughRef = useRef(rowsThroughFirstProcess);
-  if (isProcesses) rowsThroughRef.current = rowsThroughFirstProcess;
-  const stableRowsThrough = rowsThroughRef.current;
-  const vitalsModeRef = useRef(vitalsMode);
-  vitalsModeRef.current = vitalsMode;
-  const measureProcessBand = useRef<() => void>(() => {});
-  useIsoLayoutEffect(() => {
-    setPaneVisible(processPage.current, isProcesses);
-    if (isProcesses) {
-      const body = processPage.current?.closest<HTMLElement>(".a-body");
-      if (body && body.clientHeight !== lastProcessVars.current.bodyH) measureProcessBand.current();
-    }
-  }, [isProcesses]);
-  useIsoLayoutEffect(() => {
-    setPaneVisible(performancePane.current, isPerformance);
-  }, [isPerformance]);
-  useIsoLayoutEffect(() => {
-    if (!visitedProcesses) return;
+  useEffect(() => {
     const el = processPage.current;
-    const area = el?.closest<HTMLElement>(".a-content");
-    const body = area?.closest<HTMLElement>(".a-body");
-    const bar = body?.querySelector<HTMLElement>(".a-page-bar");
-    const status = body?.querySelector<HTMLElement>(".a-status");
-    const header = el?.querySelector<HTMLElement>(".a-thead");
-    if (!el || !area || !body || !bar || !status) return;
+    if (!el) return;
     const measure = () => {
-      if (!isProcessesRef.current || !el.offsetHeight) return;
-      // Read all layout metrics before mutating CSS variables to avoid double forced reflows.
-      const rowHeight = el.querySelector<HTMLElement>(".a-tr[data-row]")?.offsetHeight || 30;
-      const headerHeight = header?.offsetHeight ?? 0;
-      const bodyHeight = body.clientHeight;
-      const statusHeight = status.offsetHeight;
-      const barHeight = bar.offsetHeight;
-      lastProcessVars.current.bodyH = bodyHeight;
-      lastProcessVars.current.barH = barHeight;
-      lastProcessVars.current.headerH = headerHeight;
-      const tableChrome = headerHeight + 10 + 2;
-      const tableMinimum = tableChrome + rowsThroughRef.current * rowHeight;
-      const barMax = Math.max(38, bodyHeight - statusHeight - tableMinimum);
-      const minVar = tableMinimum + "px";
-      const maxVar = barMax + "px";
-      if (lastProcessVars.current.min !== minVar) {
-        lastProcessVars.current.min = minVar;
-        area.style.setProperty("--a-process-table-min", minVar);
-      }
-      if (lastProcessVars.current.max !== maxVar) {
-        lastProcessVars.current.max = maxVar;
-        bar.style.setProperty("--a-process-bar-max", maxVar);
-      }
-      const pageHeight = bodyHeight - Math.min(barHeight, barMax) - statusHeight;
-      const requiredRows = vitalsModeRef.current === "auto" ? Math.max(10, rowsThroughRef.current) : rowsThroughRef.current;
-      const fits = pageHeight >= 138 + tableChrome + requiredRows * rowHeight;
-      if (fits !== bandFitsSet.current) {
-        bandFitsSet.current = fits;
-        setBandFits(fits);
-      }
+      const head = el.querySelector<HTMLElement>(".a-thead")?.offsetHeight ?? 66;
+      setBandFits(el.clientHeight >= 128 + 10 + head + 10 * 30 + 10 + 2);
     };
-    measureProcessBand.current = measure;
     measure();
     const observer = new ResizeObserver(measure);
-    for (const element of [body, bar, status, header]) if (element) observer.observe(element);
-    return () => {
-      observer.disconnect();
-    };
-  }, [visitedProcesses, stableRowsThrough, vitalsMode, view]);
-  const bandShown = vitalsMode !== "hide" && bandFits;
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [page]);
+  const bandShown = vitalsMode === "show" || (vitalsMode === "auto" && bandFits);
   // Clipped only while it folds or opens; the curves keep their usual path at rest.
   const [bandMoving, setBandMoving] = useState(false);
   const bandWas = useRef(bandShown);
@@ -914,10 +693,7 @@ export default function Replica({
     const name = row.label;
     setDialog(null);
     if (procs.some((p) => critical.has(p.pid))) {
-      // As the app says it: what failed, then why (actions.end.failed,
-      // actions.endTree.failed, actions.end.error.critical).
-      const cause = "该进程是系统关键进程，结束它会导致系统崩溃，操作已阻止。";
-      say(tree ? `无法结束 ${name} 的进程树。${cause}` : `无法结束 ${name}。${cause}`, "error");
+      say(`${name} 是系统关键进程，结束该进程会导致系统崩溃，操作已阻止。`, "error");
       return;
     }
     if (pids.includes(16072)) {
@@ -992,8 +768,7 @@ export default function Replica({
       return;
     }
     if (pids.includes(16072)) {
-      const cause = "该进程为系统进程、已由 Windows 冻结，或暂停后屏幕或 Argus 会停止响应。";
-      say(on ? `无法暂停 ${row.label}。${cause}` : `无法恢复 ${row.label}。${cause}`, "error");
+      say(`${row.label} 不能暂停或恢复。`, "error");
       return;
     }
     setSuspension((m) => {
@@ -1352,8 +1127,7 @@ export default function Replica({
       !typing &&
       !getSelection()?.toString()
     ) {
-      const pane = content.current?.querySelector<HTMLElement>(":scope > :not([data-pane-hidden])") ?? content.current;
-      const row = pane?.querySelector<HTMLElement>(".a-tbody > .a-tr.is-selected");
+      const row = content.current?.querySelector<HTMLElement>(".a-tbody > .a-tr.is-selected");
       if (row) {
         event.preventDefault();
         const { name, details } = rowCopy(row);
@@ -1393,13 +1167,8 @@ export default function Replica({
     }
   };
   const s = sampleAt(tick);
-  const { threads, handles } = useMemo(
-    () => ({
-      threads: alive.reduce((a, p) => a + p.threads, 1180),
-      handles: alive.reduce((a, p) => a + p.handles, 52400),
-    }),
-    [alive],
-  );
+  const threads = alive.reduce((a, p) => a + p.threads, 1180);
+  const handles = alive.reduce((a, p) => a + p.handles, 52400);
   const accent = shared.accent
     ? ({ "--a-accent-l": shared.accent.light, "--a-accent-d": shared.accent.dark } as Record<string, string>)
     : undefined;
@@ -1434,21 +1203,17 @@ export default function Replica({
   const controls =
     page === "processes" ? (
       <>
-        {view === "treemap" && (
-          <Select className="a-map-choice" label="分布" value={mapMode} options={mapOptions} onChange={setMapMode} context="treemap" />
-        )}
         <Segments
           key="processes"
           label="视图"
           value={view}
-          onChange={next => { setHold(false); setView(next); }}
+          onChange={setView}
           iconsOnly
           items={[
             // Icons only, each named in its tooltip (layout.rs `page_bar_controls`).
             { value: "apps", label: "按应用", icon: "apps", tour: "view-apps" },
             { value: "tree", label: "进程树", icon: "tree", tour: "view-tree" },
             { value: "list", label: "列表", icon: "list", tour: "view-list" },
-            { value: "treemap", label: "分布", icon: "treemap", tour: "view-treemap" },
           ]}
         />
         {hideToggle}
@@ -1527,33 +1292,6 @@ export default function Replica({
           {historyAt === null ? "实时" : "回到最新"}
         </Button>
       </>
-    ) : page === "performance" && compactPerformance ? (
-      <>
-        {performancePages.order.map((id) =>
-          (id === "cpu" || id === "memory") && !performancePages.hidden.includes(id) ? (
-            <Button
-              key={id}
-              icon={id === "cpu" ? "chip" : "memory"}
-              title={id === "cpu" ? "CPU" : "内存"}
-              tour={"compact-device-" + id}
-              pressed={device === id}
-              onClick={() => setDevice(id)}
-            />
-          ) : null,
-        )}
-        <button
-          type="button"
-          className="a-btn is-icon"
-          aria-label="切换设备"
-          aria-haspopup="menu"
-          aria-expanded={menu?.anchor === "performance-device-picker"}
-          title="切换设备"
-          data-tour="performance-device-picker"
-          onClick={(event) => performanceDeviceMenuRef.current?.(event)}
-        >
-          <Icon name="ellipsis" size={14} />
-        </button>
-      </>
     ) : null;
   const searchBox = hasSearch && (
     <label
@@ -1592,25 +1330,7 @@ export default function Replica({
     <Navigation page={page} side={navLeft} open={navOpen} onToggle={() => setNavOpen(!navOpen)} onPage={go} />
   );
   const pageBar = useRef<HTMLDivElement>(null);
-  usePageBarFit(pageBar, [page, view, navLeft, lang, compactPerformance, performancePages.hidden]);
-  // The status bar keeps only the icons of its badges and of the refresh
-  // control, closer together, while its column is narrower than the bar with
-  // their names (layout.rs `statusbar`, `statusbar_narrow`).
-  const statusBar = useRef<HTMLElement>(null);
-  const [statusNarrow, setStatusNarrow] = useState(false);
-  const readingPaused = paused || (ctrlHeld && sampled);
-  const sortHeld = hold && heldOrder && !paused;
-  useIsoLayoutEffect(() => {
-    const bar = statusBar.current;
-    if (!bar) return;
-    const reading = readingPaused ? "已暂停刷新" : `每 ${interval / 1000} 秒刷新`;
-    const fit = () =>
-      setStatusNarrow(statusWithNames(bar, "v" + appVersion, reading, sortHeld) > Number.parseFloat(getComputedStyle(bar).width));
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(bar);
-    return () => observer.disconnect();
-  }, [lang, fontSize, scale, readingPaused, interval, sortHeld]);
+  usePageBarFit(pageBar, [page, navLeft, lang]);
   const goHistorySettings = () => {
     setSettingsSection("data");
     go("settings");
@@ -1624,28 +1344,24 @@ export default function Replica({
         "argus-app" +
         (navLeft ? " is-nav-left" : "") +
         (navLeft && navOpen ? " is-nav-open" : "") +
-        (navLeft && navMoved ? " is-nav-moved" : "") +
         (navDrag ? " is-nav-resizing" : "") +
         (maximized ? " is-max" : "") +
         (dragging ? " is-dragging" : "") +
-        (tray ? " is-tray" : "") +
-        (compactCaption ? " is-caption-compact" : "")
+        (tray ? " is-tray" : "")
       }
       data-ui
       data-motion-off={!uiMotion || undefined}
       data-active={foreground&&hostActive&&!tray?"true":"false"}
-      data-performance-compact={page === "performance" && compactPerformance ? "true" : undefined}
       onPointerDownCapture={()=>setForeground(true)}
       onClickCapture={()=>setForeground(true)}
       data-window={tray ?? (maximized ? "maximized" : "normal")}
       data-mode={mode}
-      data-pinned={pinned || undefined}
       tabIndex={-1}
       onFocus={()=>{focused.current=true;setForeground(true)}}
       onBlur={(event) => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) {focused.current=false;setForeground(false)}
       }}
-      style={{ ...accent, "--a-rail": navLeft ? navShown + "px" : "48px", "--a-text": fontSize / 13 } as CSSProperties}
+      style={{ ...accent, "--a-rail": navLeft && navOpen ? navWidth + "px" : "48px", "--a-text": fontSize / 13 } as CSSProperties}
       onKeyDown={keys}
       onPointerOver={hoverIcons}
       onDragOver={(event) => {
@@ -1676,10 +1392,9 @@ export default function Replica({
             <button
               type="button"
               aria-pressed={pinned}
-              data-i18n="caption"
               aria-label={pinned ? "取消置顶显示" : "置顶显示"}
               title={pinned ? "取消置顶显示" : "置顶显示"}
-              onClick={togglePinned}
+              onClick={() => setPinned(!pinned)}
             >
               <Icon name={pinned ? "pinFilled" : "pin"} size={14} />
             </button>
@@ -1694,7 +1409,7 @@ export default function Replica({
               aria-label="关闭"
               title="关闭"
               className="is-close"
-              onClick={closeWindow}
+              onClick={() => setTray(shared.widgets.closeToTray ? "tray" : "exited")}
             >
               <CaptionIcon name="close" />
             </button>
@@ -1734,7 +1449,7 @@ export default function Replica({
               }}
             />
           )}
-          <div className={page === "processes" ? "a-body has-process-table" : "a-body"}>
+          <div className="a-body">
             <div className="a-page-bar" ref={pageBar}>
               {navLeft ? <strong data-i18n="nav">{pages[pageIndex][1]}</strong> : navigation}
               <div className="a-page-actions">{controls}</div>
@@ -1762,12 +1477,6 @@ export default function Replica({
                         detail: "可拖放文件",
                         run: () => setDialog({ kind: "lock" }),
                       },
-                      ...(compactCaption
-                        ? [
-                            "-" as const,
-                            { label: translate("置顶显示", "caption"), icon: "pin" as const, checked: pinned, run: togglePinned },
-                          ]
-                        : []),
                       ...(hasSearch
                         ? [
                             {
@@ -1775,11 +1484,10 @@ export default function Replica({
                               icon: "download" as const,
                               // Named after the page (and the process view), as the app names it.
                               run: () => {
-                                const views = { apps: "按应用", tree: "进程树", list: "列表", treemap: "分布" };
+                                const views = { apps: "按应用", tree: "进程树", list: "列表" };
                                 // The process table puts every row in the page for the export to read.
                                 flushSync(() => setExporting(true));
-                                const pane = content.current?.querySelector<HTMLElement>(":scope > :not([data-pane-hidden])") ?? content.current!;
-                                exportTable(pane, pages[pageIndex][1], page === "processes" ? views[view] : undefined);
+                                exportTable(content.current!, pages[pageIndex][1], page === "processes" ? views[view] : undefined);
                                 setExporting(false);
                                 say("已导出 CSV 文件。");
                               },
@@ -1818,144 +1526,120 @@ export default function Replica({
               </button>
             </div>
             <main
+              key={page}
               ref={content}
               className="a-content"
               aria-label={pages[pageIndex][1]}
             >
-              {/* A kept-alive page while another one shows: inert, so Tab, the
-                  accessibility tree and find-in-page pass over it. */}
-              {visitedProcesses && (
-                <div
-                  className="a-processes"
-                  ref={processPage}
-                  data-pane-hidden={isProcesses ? undefined : ""}
-                  inert={isProcesses ? undefined : true}
-                >
-                  <FreezeWhenHidden active={isProcesses}>
-                    <div
-                      className={"a-vitals-band" + (bandShown ? "" : " is-folded") + (bandMoving ? " is-moving" : "")}
-                      inert={bandShown ? undefined : true}
-                    >
-                      {(bandShown || bandMoving) && (
-                        <Vitals
+              {page === "processes" && (
+                <div className="a-processes" ref={processPage}>
+                  <div
+                    className={"a-vitals-band" + (bandShown ? "" : " is-folded") + (bandMoving ? " is-moving" : "")}
+                    inert={bandShown ? undefined : true}
+                  >
+                    {(bandShown || bandMoving) && (
+                      <Vitals
+                        tick={tick}
+                        interval={interval}
+                        running={running && bandShown}
+                        motion={motion}
+                        onOpen={(d) => {
+                          setDevice(d);
+                          go("performance");
+                        }}
+                      />
+                    )}
+                  </div>
+                  <div className={"a-work" + (query.trim() ? " is-filtered" : "")}>
+                    <div className="a-work-clip">
+                      <ProcessTable
+                        tick={tick}
+                        rows={rows}
+                        whole={exporting}
+                        measured={measuredRows}
+                        total={alive.length}
+                        leaks={leaks}
+                        onLeak={openLeakMenu}
+                        resource={resourcePriority}
+                        query={query}
+                        onClearSearch={() => setQueries((q) => ({ ...q, processes: "" }))}
+                        heldOrder={heldOrder}
+                        hiddenCount={hideSystem.processes ? alive.length - listed.length : 0}
+                        columns={shownColumns}
+                        sizing={columnPrefs}
+                        onWidth={(key, width) => setColumnPrefs((p) => setWidth(p, key, width))}
+                        text={fontSize / 13}
+                        list={alive}
+                        priority={priority}
+                        sort={sort}
+                        descending={descending}
+                        selected={selected}
+                        filtered={!!query.trim()}
+                        hiding={hideSystem.processes ? { run: () => showAll("processes") } : undefined}
+                        efficiency={efficiency}
+                        onSort={sortBy}
+                        onToggle={toggleRow}
+                        onSelect={setSelected}
+                        onMenu={openRowMenu}
+                        onHeadingMenu={headingMenu}
+                        onEnd={end}
+                        onDetails={revealDetails}
+                        onHold={setHold}
+                        onHeaderMenu={openHeaderMenu}
+                        onMoveColumn={(key, before) => setColumnPrefs((p) => moveBefore(p, key, before))}
+                      />
+                      {detailsOpen && (
+                        <Details
+                          entering={paneEnters}
+                          row={selectedRow}
+                          list={alive}
                           tick={tick}
                           interval={interval}
-                          running={running && bandShown}
+                          running={running}
                           motion={motion}
-                          onOpen={openDevice}
+                          history={history}
+                          efficiency={efficiency}
+                          priority={priority}
+                          resourcePriority={resourcePriority}
+                          now={now}
+                          leaks={leaks}
+                          onIgnoreLeak={ignoreLeak}
+                          onDeselect={() => setSelected(null)}
+                          onEnd={end}
+                          onSelectPid={showPid}
+                          onDevice={(d) => {
+                            setDevice(d);
+                            go("performance");
+                          }}
+                          onService={(name) => {
+                            setService(name);
+                            go("services");
+                          }}
+                          onCopy={copy}
                         />
                       )}
                     </div>
-                    <div className={"a-work" + (query.trim() ? " is-filtered" : "")}>
-                      <div className="a-work-clip">
-                        {view === "treemap" && !exporting ? (
-                          <Suspense fallback={null}>
-                            <Treemap mode={mapMode} rows={rows} tick={tick} now={now} scale={fontSize / 13}
-                              selected={selected} onSelect={setSelected} />
-                          </Suspense>
-                        ) : <ProcessTable
-                          tick={tick}
-                          rows={rows}
-                          whole={exporting}
-                          measured={measuredRows}
-                          total={alive.length}
-                          leaks={leaks}
-                          onLeak={openLeakMenu}
-                          resource={resourcePriority}
-                          query={query}
-                          onClearSearch={() => setQueries((q) => ({ ...q, processes: "" }))}
-                          heldOrder={heldOrder}
-                          hiddenCount={hideSystem.processes ? alive.length - listed.length : 0}
-                          columns={shownColumns}
-                          sizing={columnPrefs}
-                          onWidth={(key, width) => setColumnPrefs((p) => setWidth(p, key, width))}
-                          text={fontSize / 13}
-                          list={alive}
-                          priority={priority}
-                          sort={sort}
-                          descending={descending}
-                          selected={selected}
-                          filtered={!!query.trim()}
-                          hiding={hideSystem.processes ? { run: () => showAll("processes") } : undefined}
-                          efficiency={efficiency}
-                          onSort={sortBy}
-                          onToggle={toggleRow}
-                          onSelect={setSelected}
-                          onMenu={openRowMenu}
-                          onHeadingMenu={headingMenu}
-                          onEnd={end}
-                          onDetails={revealDetails}
-                          onHold={setHold}
-                          onHeaderMenu={openHeaderMenu}
-                          onMoveColumn={(key, before) => setColumnPrefs((p) => moveBefore(p, key, before))}
-                        />}
-                        {detailsOpen && (
-                          <Details
-                            entering={paneEnters}
-                            row={selectedRow}
-                            list={alive}
-                            tick={tick}
-                            interval={interval}
-                            running={running}
-                            motion={motion}
-                            history={history}
-                            efficiency={efficiency}
-                            priority={priority}
-                            resourcePriority={resourcePriority}
-                            now={now}
-                            leaks={leaks}
-                            onIgnoreLeak={ignoreLeak}
-                            onDeselect={() => setSelected(null)}
-                            onEnd={end}
-                            onSelectPid={showPid}
-                            onDevice={(d) => {
-                              setDevice(d);
-                              go("performance");
-                            }}
-                            onService={(name) => {
-                              setService(name);
-                              go("services");
-                            }}
-                            onCopy={copy}
-                          />
-                        )}
-                      </div>
-                    </div>
-                  </FreezeWhenHidden>
+                  </div>
                 </div>
               )}
-              {visitedPerformance && Performance && (
-                <div
-                  className="a-page-pane"
-                  ref={performancePane}
-                  data-pane-hidden={isPerformance ? undefined : ""}
-                  inert={isPerformance ? undefined : true}
-                >
-                  <FreezeWhenHidden active={isPerformance} seesHiding>
-                    <Performance
-                      active={isPerformance}
-                      tick={tick}
-                      interval={interval}
-                      running={running}
-                      motion={motion}
-                      device={device}
-                      pages={performancePages}
-                      onPages={(pages) => setPerformancePages((now) => ({ ...now, ...pages }))}
-                      processCount={alive.length}
-                      threads={threads}
-                      handles={handles}
-                      onDevice={setDevice}
-                      onCompactChange={setCompactPerformance}
-                      onCompactDeviceMenu={publishPerformanceDeviceMenu}
-                      onAnchorMenu={filterMenu}
-                      onMenu={(event, items) => showMenu({ x: event.clientX, y: event.clientY }, items)}
-                    />
-                  </FreezeWhenHidden>
-                </div>
-              )}
-              {!isProcesses && !isPerformance && (
-                <div key={page} className="a-page-pane">
-                  {page === "services" && Services && (
+              <>
+                {page === "performance" && Performance && (
+                  <Performance
+                    tick={tick}
+                    interval={interval}
+                    running={running}
+                    motion={motion}
+                    device={device}
+                    pages={performancePages}
+                    onPages={(pages) => setPerformancePages((now) => ({ ...now, ...pages }))}
+                    processCount={alive.length}
+                    threads={threads}
+                    handles={handles}
+                    onDevice={setDevice}
+                    onMenu={(event, items) => showMenu({ x: event.clientX, y: event.clientY }, items)}
+                  />
+                )}
+                {page === "services" && Services && (
                   <Services
                     list={services}
                     states={serviceStates}
@@ -1981,9 +1665,7 @@ export default function Replica({
                         kind: "delete",
                         title: `删除启动项 ${item.name}？`,
                         // A file in a startup folder goes to the Recycle Bin.
-                        body: item.triggers
-                          ? `将从任务计划程序中删除计划任务“${item.entry ?? item.name}”，此操作无法撤销；程序本身保留。`
-                          : item.location.startsWith("启动文件夹")
+                        body: item.location.startsWith("启动文件夹")
                           ? `将把${item.location}中的“${item.entry ?? item.name}”移到回收站；程序本身保留。`
                           : `将从${item.location}中删除“${item.entry ?? item.name}”，此操作无法撤销；程序本身保留。`,
                         accept: () => {
@@ -2035,7 +1717,7 @@ export default function Replica({
                     onOpen={showPid}
                   />
                 )}
-                {page === "components" && Components && <Components tick={tick} />}
+                {page === "components" && Components && <Components />}
                 {page === "settings" && Settings && (
                   <Settings
                     pauseSorting={pauseSorting}
@@ -2065,24 +1747,22 @@ export default function Replica({
                     onSay={(text) => say(text, "info")}
                     onAsk={(ask) => setDialog({ kind: "ask", ...ask })}
                     onWhatsNew={() => setDialog({ kind: "whatsnew" })}
-                    onCopy={copy}
                   />
                 )}
-                  {page === "about" && About && (
-                    <About
-                      tick={tick}
-                      interval={interval}
-                      onCopy={copy}
-                      onQuit={() => setTray("exited")}
-                      onSay={(text) => say(text, "info")}
-                      onWelcome={() => setDialog({ kind: "welcome" })}
-                      onWhatsNew={() => setDialog({ kind: "whatsnew" })}
-                    />
-                  )}
-                </div>
-              )}
+                {page === "about" && About && (
+                  <About
+                    tick={tick}
+                    interval={interval}
+                    onCopy={copy}
+                    onQuit={() => setTray("exited")}
+                    onSay={(text) => say(text, "info")}
+                    onWelcome={() => setDialog({ kind: "welcome" })}
+                    onWhatsNew={() => setDialog({ kind: "whatsnew" })}
+                  />
+                )}
+              </>
             </main>
-            <footer ref={statusBar} className={"a-status" + (statusNarrow ? " is-narrow" : "")}>
+            <footer className="a-status">
               {/* This version's notes; a right click copies the version (layout.rs `version_badge`). */}
               <button
                 type="button"
@@ -2114,13 +1794,13 @@ export default function Replica({
                 </span>
               </span>
               {/* Only while held rows are out of order and the pointer holds them (layout.rs). */}
-              {sortHeld && (
+              {hold && heldOrder && !paused && (
                 <span
                   className="a-sort-held"
                   title="指针位于进程列表上，行位置保持不变，读数照常刷新；移出列表后按当前排序重新排列。"
                 >
                   <Icon name="pointer" size={12} />
-                  {!statusNarrow && "排序已暂停"}
+                  排序已暂停
                 </span>
               )}
               {/* The reading opens the rates above it; the pause button stays at the
@@ -2153,7 +1833,7 @@ export default function Replica({
                   }}
                 >
                   <i className="a-refresh-dot" />
-                  {!statusNarrow && (readingPaused ? "已暂停刷新" : `每 ${interval / 1000} 秒刷新`)}
+                  {paused || (ctrlHeld && sampled) ? "已暂停刷新" : `每 ${interval / 1000} 秒刷新`}
                   <Icon name="chevronUp" size={12} />
                 </button>
                 <button
@@ -2168,9 +1848,9 @@ export default function Replica({
                   <Icon name={paused ? "play" : "pause"} size={12} />
                 </button>
               </div>
-              <span className="a-privilege" title="正在以管理员身份运行。" role={statusNarrow ? "img" : undefined} aria-label={statusNarrow ? "管理员" : undefined}>
+              <span className="a-privilege" title="Argus 正以管理员身份运行，可查看和结束绝大多数进程">
                 <Icon name="shield" size={12} />
-                {!statusNarrow && "管理员"}
+                管理员
               </span>
             </footer>
           </div>
@@ -2202,8 +1882,6 @@ export default function Replica({
                 navLeft={navLeft}
                 onNav={setNavLeft}
                 onInterval={setIntervalMs}
-                theme={theme}
-                onTheme={setTheme}
                 motion={motion}
                 onMotion={setMotion}
                 uiMotion={uiMotion}
@@ -2212,31 +1890,6 @@ export default function Replica({
               />
             )}
             {dialog.kind === "whatsnew" && WhatsNew && <WhatsNew onClose={() => setDialog(null)} />}
-            {dialog.kind === "closeQuit" && (
-              <div className="a-dialog is-close-quit" role="alertdialog" tabIndex={-1} aria-modal="true" aria-labelledby="a-dialog-title">
-                <div className="a-dialog-body">
-                  <span className="a-tray-badge"><Icon name="tray" size={20} /></span>
-                  <div>
-                    <h3 id="a-dialog-title">退出 Argus？</h3>
-                    <p className="a-dialog-text">{dialog.message}</p>
-                    <label><input type="checkbox" name="quietExit" />不再询问</label>
-                  </div>
-                </div>
-                <div className="a-dialog-foot">
-                  <button type="button" className="a-btn is-wide is-accent" data-primary onClick={() => {
-                    setWidgets({ closeToTray: true });
-                    setDialog(null);
-                    setTray("tray");
-                  }}>继续运行</button>
-                  <button type="button" className="a-btn is-wide" onClick={event => {
-                    quietExit.current = !!event.currentTarget.closest(".a-dialog")?.querySelector("input:checked");
-                    setDialog(null);
-                    setTray("exited");
-                  }}>仍然退出</button>
-                  <button type="button" className="a-btn is-wide" onClick={() => setDialog(null)}>取消</button>
-                </div>
-              </div>
-            )}
             {dialog.kind === "ask" && (
               // A page's confirmation (dialogs.rs `ask`): the accept button first, then Cancel.
               <div className="a-dialog" role="alertdialog" tabIndex={-1} aria-modal="true" aria-labelledby="a-dialog-title">
@@ -2303,6 +1956,7 @@ export default function Replica({
                   />
                 </div>
                 <div className="a-dialog-foot">
+                  <p>受保护进程的文件占用可能无法显示。</p>
                   <button type="button" className="a-btn is-wide" onClick={() => setDialog(null)} data-primary>
                     关闭
                   </button>
@@ -2364,7 +2018,7 @@ export default function Replica({
                         以管理员身份运行
                         <Icon name="shield" size={14} />
                       </span>
-                      {elevated && <small>启动前需经 Windows 授权。</small>}
+                      <small>{elevated ? "启动前需经 Windows 授权。" : "新任务将以普通权限运行。"}</small>
                     </div>
                   </div>
                   <div style={{ minHeight: 54 }} />
@@ -2436,8 +2090,8 @@ export default function Replica({
                   <h3 id="a-dialog-title">{`暂停 ${dialog.row.label}？`}</h3>
                   <p className="a-dialog-text">
                     {dialog.pids.length > 1
-                      ? `将暂停 ${dialog.row.label} 的全部 ${dialog.pids.length} 个进程直到恢复，其窗口将无响应，网络连接可能断开。`
-                      : `PID ${dialog.pids[0]} 将停止运行直到恢复，其窗口将无响应，网络连接可能断开。`}
+                      ? `将暂停 ${dialog.row.label} 的全部 ${dialog.pids.length} 个进程，直到恢复。其窗口会停止响应，网络连接可能超时；部分程序（如游戏、带反作弊或自我保护的软件）可能因此出错。`
+                      : `PID ${dialog.pids[0]} 的所有线程将停止运行，直到恢复。其窗口会停止响应，网络连接可能超时；部分程序（如游戏、带反作弊或自我保护的软件）可能因此出错。`}
                   </p>
                 </div>
                 <div className="a-dialog-foot">
@@ -2585,7 +2239,7 @@ export default function Replica({
 }
 
 // Tabs under the toolbar, or a rail of icons at the side; the accent mark glides to the chosen page.
-const Navigation = memo(function Navigation({
+function Navigation({
   page,
   side,
   open,
@@ -2646,9 +2300,6 @@ const Navigation = memo(function Navigation({
               title={`${label}（Ctrl+${i + 1}）`}
               data-tour={"nav-" + id}
               data-i18n="nav"
-              onPointerEnter={IS_PROD ? () => preloadPage(id) : undefined}
-              onPointerDown={() => preloadPage(id)}
-              onFocus={IS_PROD ? () => preloadPage(id) : undefined}
               onClick={() => onPage(id)}
             >
               <Icon name={icon} className="a-nav-icon" />
@@ -2668,36 +2319,6 @@ const Navigation = memo(function Navigation({
       </nav>
     </div>
   );
-});
-
-let statusPen: CanvasRenderingContext2D | null = null;
-// The status bar's width with every name shown, the figures left out: they
-// make way first (layout.rs `statusbar_narrow`). Measured from the text, as
-// the app does, so the bar does not flip between its two forms as it lays out.
-function statusWithNames(bar: HTMLElement, version: string, reading: string, sortHeld: boolean) {
-  statusPen ??= document.createElement("canvas").getContext("2d");
-  const text = (selector: string, value: string) => {
-    const style = getComputedStyle(bar.querySelector(selector) ?? bar);
-    statusPen!.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    return Math.ceil(statusPen!.measureText(translate(value)).width);
-  };
-  // An outlined badge's insets and border, with an icon and a gap before its name.
-  const badge = 8 * 2 + 2;
-  const named = badge + 12 + 5;
-  // The border; the reading's insets, dot, gaps and chevron; the divider; the pause button.
-  const refresh = 2 + (7 + 6 + 6 + 6 + 12 + 6) + 1 + (6 + 12 + 6);
-  // The insets, and the gaps between the version, the figures, the refresh control and the privilege.
-  let need =
-    16 * 2 +
-    20 * 3 +
-    badge +
-    text(".a-version", version) +
-    refresh +
-    text(".a-refresh-rate", reading) +
-    named +
-    text(".a-privilege", "管理员");
-  if (sortHeld) need += 20 + named + text(".a-sort-held", "排序已暂停");
-  return need;
 }
 
 // The page bar as the app lays it out (layout.rs): when the navigation's tabs,
@@ -2772,8 +2393,6 @@ function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () => void }
   const [place, setPlace] = useState<{ x: number; y: number } | null>(null);
   const [subPlace, setSubPlace] = useState<{ x: number; y: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const subEntry = sub === null ? null : items[sub];
-  const subLabel = subEntry && subEntry !== "-" ? subEntry.label : null;
   const children = sub !== null ? ((items[sub] as Exclude<MenuEntry, "-">).children ?? []) : null;
   useIsoLayoutEffect(() => {
     const el = box.current;
@@ -2783,34 +2402,25 @@ function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () => void }
     const h = el.offsetHeight;
     const x = menu.x + w > frame.clientWidth - 8 ? Math.max(8, menu.x - w) : menu.x;
     const y = menu.y + h > frame.clientHeight - 8 ? Math.max(8, menu.y - h) : menu.y;
-    setPlace((previous) => previous?.x === x && previous.y === y ? previous : { x, y });
-  }, [menu, items]);
-  const placed = place !== null;
+    setPlace({ x, y });
+    el.focus({ preventScroll: true });
+  }, [menu]);
   useIsoLayoutEffect(() => {
-    if (placed) box.current?.focus({ preventScroll: true });
-  }, [placed]);
-  useIsoLayoutEffect(() => {
-    if (subLabel === null) {
+    if (sub === null || !place) {
       setSubPlace(null);
       return;
     }
     const el = box.current;
     const sb = subBox.current;
     const frame = el?.closest(".a-window") as HTMLElement | null;
-    const owner = el?.querySelector<HTMLElement>('[aria-expanded="true"]');
+    const owner = el?.querySelector<HTMLElement>(`[data-entry="${sub}"]`);
     if (!el || !sb || !frame || !owner) return;
-    // Keep an open submenu under the pointer when its parent is repositioned.
-    const right = el.offsetLeft + el.offsetWidth - 5;
-    const x = right + sb.offsetWidth > frame.clientWidth - 8 ? Math.max(8, el.offsetLeft + 5 - sb.offsetWidth + 4) : right - 4;
-    const y = Math.max(8, Math.min(frame.clientHeight - 8 - sb.offsetHeight, el.offsetTop + owner.offsetTop - el.scrollTop - 4));
+    // Beside its owner toward the free side, its first item level with the owner.
+    const right = place.x + el.offsetWidth - 5;
+    const x = right + sb.offsetWidth > frame.clientWidth - 8 ? Math.max(8, place.x + 5 - sb.offsetWidth + 4) : right - 4;
+    const y = Math.max(8, Math.min(frame.clientHeight - 8 - sb.offsetHeight, place.y + owner.offsetTop - 4));
     setSubPlace({ x, y });
-    const initialScroll = el.scrollTop;
-    const followScroll = () => setSubPlace({
-      x, y: Math.max(8, Math.min(frame.clientHeight - 8 - sb.offsetHeight, y + initialScroll - el.scrollTop)),
-    });
-    el.addEventListener("scroll", followScroll);
-    return () => el.removeEventListener("scroll", followScroll);
-  }, [subLabel]);
+  }, [sub, place]);
   useEffect(() => {
     const close = (event: Event) => {
       if (event.target instanceof Element && menu.anchor && event.target.closest(`[data-tour="${menu.anchor}"]`))
@@ -2834,14 +2444,8 @@ function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () => void }
       setSubFocus(keyboard ? 0 : null);
       return;
     }
-    if (entry.stay || entry.updateOnToggle) {
-      const nextItems = entry.updateOnToggle?.();
-      if (nextItems && inSub && subLabel) {
-        const owner = nextItems.findIndex((candidate) => candidate !== "-" && candidate.label === subLabel);
-        setSub(owner < 0 ? null : owner);
-        setFocus(owner < 0 ? null : owner);
-      }
-      setItems((list) => nextItems ?? flipInPlace(list, inSub ? sub : null, index));
+    if (entry.stay) {
+      setItems((list) => flipInPlace(list, inSub ? sub : null, index));
       entry.run?.();
       return;
     }
@@ -2858,16 +2462,14 @@ function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () => void }
     }, 250);
   };
   const keys = (event: KeyboardEvent<HTMLDivElement>) => {
-    const inSub = sub !== null && (subFocus !== null || event.currentTarget === subBox.current);
+    const inSub = sub !== null && subFocus !== null;
     const list = inSub ? children! : items;
     const choices = usable(list);
-    const focusedEntry = event.target instanceof HTMLButtonElement ? event.target.dataset.entry : undefined;
-    const current = (inSub ? subFocus : focus) ?? (focusedEntry === undefined ? null : Number(focusedEntry));
+    const current = inSub ? subFocus : focus;
     const move = (to: number) => {
       setKeyboard(true);
       if (inSub) setSubFocus(to);
       else setFocus(to);
-      revealMenuRow(inSub ? subBox.current : box.current, to);
     };
     const at = current === null ? -1 : choices.indexOf(current);
     switch (event.key) {
@@ -2884,17 +2486,16 @@ function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () => void }
         move(choices[choices.length - 1]);
         break;
       case "ArrowRight":
-        if (!inSub && current !== null && (items[current] as Exclude<MenuEntry, "-">).children) {
+        if (!inSub && focus !== null && (items[focus] as Exclude<MenuEntry, "-">).children) {
           setKeyboard(true);
-          setSub(current);
-          setSubFocus(usable((items[current] as Exclude<MenuEntry, "-">).children!)[0] ?? 0);
+          setSub(focus);
+          setSubFocus(usable((items[focus] as Exclude<MenuEntry, "-">).children!)[0] ?? 0);
         }
         break;
       case "ArrowLeft":
         if (inSub) {
           setSub(null);
           setSubFocus(null);
-          box.current?.focus({ preventScroll: true });
         }
         break;
       case "Enter":
@@ -2905,7 +2506,6 @@ function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () => void }
         if (inSub) {
           setSub(null);
           setSubFocus(null);
-          box.current?.focus({ preventScroll: true });
         } else onClose();
         break;
       case "Tab":
@@ -2951,7 +2551,7 @@ function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () => void }
           tabIndex={-1}
         >
           <span className="a-menu-icon">{glyph && <Icon name={glyph} />}</span>
-          <span className="a-menu-label">{entry.label}</span>
+          {entry.label}
           {entry.hint && <kbd>{entry.hint}</kbd>}
           {entry.detail && <span className="a-menu-detail">{entry.detail}</span>}
           {owner && (
@@ -2980,7 +2580,6 @@ function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () => void }
           ref={subBox}
           className="a-menu"
           role="menu"
-          onKeyDown={keys}
           onPointerEnter={() => clearTimeout(timer.current)}
           onContextMenu={(event) => event.preventDefault()}
           style={{ left: subPlace?.x ?? 0, top: subPlace?.y ?? 0, visibility: subPlace ? undefined : "hidden" }}

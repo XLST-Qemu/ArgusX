@@ -116,7 +116,7 @@ pub(crate) fn worker(argument: &str) -> u32 {
     0
 }
 
-pub(crate) struct Worker {
+struct Worker {
     child: Child,
     output: ChildStdout,
     _job: Handle,
@@ -124,7 +124,7 @@ pub(crate) struct Worker {
 }
 
 impl Worker {
-    pub(crate) fn spawn(mut command: Command) -> Result<Self, u32> {
+    fn spawn(mut command: Command) -> Result<Self, u32> {
         let job = Handle(unsafe { CreateJobObjectW(None, None) }.map_err(win)?);
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
@@ -176,14 +176,7 @@ impl Worker {
         Ok(worker)
     }
 
-    pub(crate) fn read<T: serde::de::DeserializeOwned>(&mut self) -> Result<Vec<T>, u32> {
-        self.read_bounded(MAX_LINE)
-    }
-
-    pub(crate) fn read_bounded<T: serde::de::DeserializeOwned>(
-        &mut self,
-        max_line: usize,
-    ) -> Result<Vec<T>, u32> {
+    fn read(&mut self) -> Result<Vec<ScanEvent>, u32> {
         let mut available = 0;
         unsafe {
             PeekNamedPipe(
@@ -205,29 +198,19 @@ impl Worker {
             return Err(109);
         }
         self.buffer.extend_from_slice(&data[..n]);
-        decode_lines(&mut self.buffer, max_line)
-    }
-}
-
-fn decode_lines<T: serde::de::DeserializeOwned>(
-    buffer: &mut Vec<u8>,
-    max_line: usize,
-) -> Result<Vec<T>, u32> {
-    let mut result = Vec::new();
-    while let Some(end) = buffer.iter().position(|&b| b == b'\n') {
-        if end > max_line {
+        if self.buffer.len() > MAX_LINE {
             return Err(87);
         }
-        let line = &buffer[..end];
-        if let Some(json) = line.strip_prefix(PREFIX.as_bytes()) {
-            result.push(serde_json::from_slice(json).map_err(|_| 87u32)?);
+        let mut result = Vec::new();
+        while let Some(end) = self.buffer.iter().position(|&b| b == b'\n') {
+            let line = &self.buffer[..end];
+            if let Some(json) = line.strip_prefix(PREFIX.as_bytes()) {
+                result.push(serde_json::from_slice(json).map_err(|_| 87u32)?);
+            }
+            self.buffer.drain(..=end);
         }
-        buffer.drain(..=end);
+        Ok(result)
     }
-    if buffer.len() > max_line {
-        return Err(87);
-    }
-    Ok(result)
 }
 
 impl Drop for Worker {
@@ -263,7 +246,10 @@ fn run(
             Err(error) => {
                 report.summary.error = Some(HandleFailure::StartFailed {
                     code: error,
-                    path: crate::util::error_path(error, crate::layout::root().ok().as_deref()),
+                    path: crate::util::error_path(
+                        error,
+                        crate::install::directory().ok().as_deref(),
+                    ),
                 });
                 break;
             }
@@ -370,37 +356,6 @@ mod tests {
     use super::*;
     use windows::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::GetCurrentProcess;
-
-    #[test]
-    fn inspection_frames_allow_unicode_and_escaped_names_across_reads() {
-        use argus_core::inspector::{Entry, Event};
-        let event = Event::Resolved(Entry::Handle {
-            value: 1,
-            object_type: Some("\u{0001}".repeat(32767)),
-            name: Some("\u{6c49}".repeat(32767)),
-            access: 0,
-        });
-        let mut wire = format!("{PREFIX}{}\n", serde_json::to_string(&event).unwrap()).into_bytes();
-        assert!(wire.len() > MAX_LINE);
-        assert!(wire.len() < crate::inspector::MAX_EVENT_BYTES);
-        wire.extend_from_slice(
-            format!("{PREFIX}{}\n", serde_json::to_string(&Event::Done).unwrap()).as_bytes(),
-        );
-        let mut buffer = Vec::new();
-        let mut events = Vec::new();
-        for chunk in wire.chunks(16 * 1024) {
-            buffer.extend_from_slice(chunk);
-            events.extend(
-                decode_lines::<Event>(&mut buffer, crate::inspector::MAX_EVENT_BYTES).unwrap(),
-            );
-        }
-        assert!(
-            matches!(&events[..], [Event::Resolved(Entry::Handle { name: Some(name), .. }), Event::Done] if name.chars().count() == 32767)
-        );
-        assert!(buffer.is_empty());
-        let mut oversized = vec![b'x'; MAX_LINE + 1];
-        assert!(decode_lines::<Event>(&mut oversized, MAX_LINE).is_err());
-    }
 
     fn fixture(request: &WorkerRequest, mode: &str) -> Command {
         let mut command = Command::new(std::env::current_exe().unwrap());

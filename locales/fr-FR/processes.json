@@ -1,16 +1,4 @@
 {
-  "treemap": {
-    "unattributed": "Non attribué (noyau / cache / partagé)",
-    "idle": "Inactif",
-    "mode": {
-      "cpu": "CPU",
-      "memory": "Mémoire",
-      "sideBySide": "Côte à côte",
-      "stacked": "Empilés"
-    },
-    "other": "Autres",
-    "filtered": "Non concordant"
-  },
   "visibility": {
     "toggle": "Masquer les processus système",
     "show": "Afficher les processus système",
@@ -167,15 +155,15 @@
     },
     "power": {
       "label": "Consommation d’énergie",
-      "title": "Consommation d’énergie actuelle estimée d’après l’activité CPU, GPU et disque."
+      "title": "Consommation d’énergie actuelle estimée à partir de l’activité CPU, GPU et disque ; les groupes affichent le total des membres."
     },
     "powerTrend": {
       "label": "Tendance de consommation d’énergie",
-      "title": "Consommation d’énergie moyenne estimée sur les deux dernières minutes environ."
+      "title": "Consommation d’énergie moyenne des deux dernières minutes environ, estimée à partir de l’activité CPU, GPU et disque ; les groupes affichent le total des membres."
     },
     "cpuTime": {
       "label": "Temps processeur",
-      "title": "Temps CPU cumulé en mode utilisateur et noyau."
+      "title": "Temps CPU accumulé par l’utilisateur et le noyau ; les groupes affichent le total des membres."
     },
     "cpuUserTime": {
       "label": "Temps CPU utilisateur",
@@ -191,11 +179,11 @@
     },
     "workingSet": {
       "label": "Plage de travail",
-      "title": "Mémoire physique résidente, pages partagées incluses."
+      "title": "Mémoire physique résidente, y compris les pages partagées. Les groupes additionnent les plages de travail des membres."
     },
     "peakWorkingSet": {
       "label": "Plage de travail maximale",
-      "title": "Plage de travail maximale du processus depuis son démarrage."
+      "title": "Plage de travail maximal d’un processus depuis le démarrage. Développez un groupe d’applications pour afficher ses processus."
     },
     "commit": {
       "label": "Taille de validation",
@@ -255,71 +243,71 @@
     },
     "gpuDedicated": {
       "label": "Mémoire GPU dédiée",
-      "title": "Mémoire GPU dédiée résidente actuelle du processus."
+      "title": "Mémoire GPU dédiée résidente actuelle attribuée au processus. Les groupes additionnent les compteurs des membres."
     },
     "gpuShared": {
       "label": "Mémoire GPU partagée",
-      "title": "Mémoire GPU partagée résidente actuelle du processus."
+      "title": "Mémoire GPU partagée résidente actuelle attribuée au processus. Les groupes additionnent les compteurs des membres."
     },
     "peakThreads": {
       "label": "Threads maximum",
-      "title": "Nombre maximal de threads simultanés du processus depuis le démarrage."
+      "title": "Nombre maximal de threads simultanés d’un processus depuis le démarrage. Développez un groupe d’applications pour afficher ses processus."
     },
     "children": {
       "label": "Processus enfants",
-      "title": "Processus en cours d’exécution démarrés par ce processus."
+      "title": "Processus en cours d’exécution démarrés par ce processus. Développez un groupe d’applications pour afficher ses processus."
     },
     "runtime": {
       "label": "Durée d’exécution",
-      "title": "Temps écoulé depuis le démarrage du processus."
+      "title": "Temps écoulé depuis le démarrage d’un processus. Développez un groupe d’applications pour afficher ses processus."
     },
     "cpuKernel": {
       "label": "CPU noyau",
-      "title": "Part de l’utilisation du CPU en mode noyau."
+      "title": "Part de l’utilisation du CPU en mode noyau, répartie selon le rapport entre temps CPU noyau et utilisateur sur le dernier intervalle d’actualisation ; les groupes affichent le total des membres."
     },
     "cpuUser": {
       "label": "CPU utilisateur",
-      "title": "Part de l’utilisation du CPU en mode utilisateur."
+      "title": "Part de l’utilisation du CPU en mode utilisateur, répartie selon le rapport entre temps CPU noyau et utilisateur sur le dernier intervalle d’actualisation ; les groupes affichent le total des membres."
     },
     "contextSwitchRate": {
       "label": "Changements de contexte/s",
-      "title": "Changements de contexte par seconde des threads du processus."
+      "title": "Changements de contexte par seconde des threads du processus ; les groupes affichent le total des membres."
     },
     "contextSwitches": {
       "label": "Changements de contexte",
-      "title": "Changements de contexte cumulés des threads actuels du processus."
+      "title": "Changements de contexte accumulés des threads actuels du processus, sans les threads terminés ; les groupes affichent le total des membres."
     },
     "sharedWs": {
       "label": "Plage de travail partagée",
-      "title": "Partie de la plage de travail partageable avec d’autres processus."
+      "title": "Partie de la plage de travail que d’autres processus peuvent partager : la plage de travail moins la plage de travail privée. Les groupes additionnent leurs membres."
     },
     "peakCommit": {
       "label": "Taille de validation maximale",
-      "title": "Mémoire privée engagée maximale du processus depuis le démarrage."
+      "title": "Mémoire privée engagée maximale d’un processus depuis le démarrage. Développez un groupe d’applications pour afficher ses processus."
     },
     "peakVirtualSize": {
       "label": "Espace d’adressage virtuel maximal",
-      "title": "Maximum d’espace d’adressage réservé et validé depuis le démarrage."
+      "title": "Maximum des plages d’adresses réservées et validées d’un processus depuis le démarrage. Développez un groupe d’applications pour afficher ses processus."
     },
     "pagedPool": {
       "label": "Réserve paginée",
-      "title": "Mémoire de la réserve paginée du noyau imputée au processus."
+      "title": "Mémoire de la réserve paginée du noyau imputée au processus ; les groupes affichent le total des membres."
     },
     "nonPagedPool": {
       "label": "Réserve non paginée",
-      "title": "Mémoire de la réserve non paginée du noyau imputée au processus (toujours résidente en mémoire physique)."
+      "title": "Mémoire de la réserve non paginée du noyau imputée au processus, toujours résidente en mémoire physique ; les groupes affichent le total des membres."
     },
     "pageFaultRate": {
       "label": "Défauts de page/s",
-      "title": "Défauts de page par seconde (logiciels et matériels)."
+      "title": "Défauts de page par seconde, y compris les défauts logiciels et matériels ; les groupes affichent le total des membres."
     },
     "hardFaults": {
       "label": "Défauts de page matériels",
-      "title": "Défauts de page matériels cumulés résolus depuis le disque."
+      "title": "Défauts de page matériels accumulés : ceux résolus par une lecture sur le disque. Les groupes affichent le total des membres."
     },
     "hardFaultRate": {
       "label": "Défauts de page matériels/s",
-      "title": "Défauts de page matériels par seconde ; des valeurs élevées durables indiquent souvent un manque de mémoire physique."
+      "title": "Défauts de page résolus depuis le disque par seconde. Des valeurs élevées et durables indiquent en général un manque de mémoire physique. Les groupes affichent le total des membres."
     },
     "diskReadOps": {
       "label": "Lectures disque/s",
@@ -368,14 +356,6 @@
     "ioOtherOpsTotal": {
       "label": "Total autres opérations I/O",
       "title": "Nombre total d’autres opérations I/O au cours de la durée de vie du processus."
-    },
-    "type": {
-      "label": "Type",
-      "title": "Classement du Gestionnaire des tâches : application, processus en arrière-plan ou processus Windows."
-    },
-    "signature": {
-      "label": "Signature numérique",
-      "title": "Signataire du fichier du programme, ou mention d’un fichier non signé ou d’une signature non valide."
     }
   },
   "noMatch": "Aucun processus ne correspond à « {query} »",
@@ -400,10 +380,10 @@
       "action": "Fermer la session",
       "title": "Fermer la session de {name} ?",
       "body": "Tous les programmes de cet utilisateur seront fermés. Les données non enregistrées peuvent être perdues.",
-      "bodyCurrent": "Tous les programmes du compte actuel seront fermés, y compris Argus. Les données non enregistrées peuvent être perdues.",
+      "bodyCurrent": "Tous les programmes du compte actuel seront fermés, y compris ArgusX. Les données non enregistrées peuvent être perdues.",
       "needsAdmin": "Droits d’administrateur requis",
       "done": "Session de {name} fermée",
-      "denied": "Impossible de fermer la session de {name} : accès refusé. Exécutez Argus en tant qu’administrateur, puis réessayez.",
+      "denied": "Impossible de fermer la session de {name} : accès refusé. Exécutez ArgusX en tant qu’administrateur, puis réessayez.",
       "gone": "{name} n’a plus de session ouverte.",
       "failed": "Impossible de fermer la session de {name} : {error}"
     }
@@ -433,12 +413,6 @@
     "belowNormal": "Inférieure à la normale",
     "normal": "Normale"
   },
-  "cpuSets": {
-    "all": "Tous les cœurs",
-    "performance": "Cœurs P uniquement",
-    "efficient": "Cœurs E uniquement",
-    "custom": "Personnalisé"
-  },
   "power": {
     "veryLow": "Très faible",
     "low": "Faible",
@@ -453,13 +427,10 @@
       "other": "Terminer les {count} processus"
     },
     "setPriority": "Définir la priorité",
-    "priorityAndCores": "Priorité et cœurs",
     "ioPriority": "Priorité d’I/O",
     "memoryPriority": "Priorité mémoire",
-    "cpuSets": "Cœurs du CPU",
     "suspend": "Suspendre le processus",
     "resume": "Reprendre le processus",
-    "advanced": "Avancé",
     "addRule": "Ajouter une règle",
     "debug": "Déboguer",
     "createDump": "Créer un fichier de vidage mémoire",
@@ -468,7 +439,16 @@
     "copyPidWhat": "PID",
     "copyColumn": "Copier « {column} »",
     "columnWhat": "« {column} »",
-    "details": "Détails"
+    "details": "Détails",
+    "scheduling": "Ordonnancement…",
+    "threads": "Threads…",
+    "suspendTree": "Suspendre l'arborescence",
+    "resumeTree": "Reprendre l'arborescence",
+    "addRuleOrdinary": "Règle ordinaire…",
+    "addRuleGamemode": "Règle mode scénario…",
+    "trimMemory": "Réduire la plage de travail",
+    "modulesMemory": "Modules et mémoire…",
+    "waitChain": "Analyser la chaîne d’attente…"
   },
   "tree": {
     "expandAll": "Tout développer",
@@ -501,7 +481,6 @@
     "hide": "Masquer la colonne {name}",
     "description": "Faites glisser les éléments de la liste de droite ou les en-têtes pour réorganiser les colonnes.",
     "networkUnavailable": "Les colonnes du réseau sélectionnées apparaissent lorsque les données de trafic sont disponibles.",
-    "networkSlotsFull": "Windows n’a plus de session de suivi d’événements disponible : le trafic réseau par processus ne peut pas être mesuré pour le moment. Argus réessaie automatiquement ; les sessions laissées par d’autres programmes occupent aussi des places, et redémarrer l’ordinateur les libère.",
     "gpuUnavailable": "Aucun GPU détecté. Les colonnes GPU sélectionnées sont masquées.",
     "category": {
       "general": "Général",
@@ -591,85 +570,43 @@
     "restore": "Restaurer",
     "minimize": "Réduire",
     "maximize": "Agrandir",
-    "close": "Fermer la fenêtre",
-    "copyTitle": "Copier le titre"
+    "topmost": "Toujours au premier plan",
+    "untopmost": "Annuler le premier plan",
+    "center": "Centrer à l’écran"
   },
-  "type": {
-    "apps": "Application",
-    "background": "Processus en arrière-plan",
-    "windows": "Processus Windows"
+  "windowOnly": {
+    "toggle": "Seulement les processus avec fenêtres",
+    "show": "Afficher tous les processus",
+    "hint": "N’affiche que les processus possédant une fenêtre de bureau visible (y compris les applications de la barre des tâches) ; les services en arrière-plan et les processus avec fenêtres masquées sont cachés. Modifie uniquement la liste affichée."
   },
-  "appMark": {
-    "windows": {
-      "one": "Application : {count} fenêtre dans la barre des tâches",
-      "many": "Application : {count} fenêtres dans la barre des tâches",
-      "other": "Application : {count} fenêtres dans la barre des tâches"
-    },
-    "suspended": "Application : suspendue par Windows"
+  "marks": {
+    "invalid": "Signature non valide",
+    "unsigned": "Non signé",
+    "invalidHint": "La signature numérique de ce programme n’est pas valide ou est endommagée.",
+    "unsignedHint": "Ce programme n’est pas signé numériquement."
   },
   "featured": {
-    "title": "Processus suivis",
-    "description": "Ajoutez un à un les programmes à garder à l’œil. Un processus est suivi lorsque son nom de fichier contient une entrée, sans tenir compte de la casse : argus couvre argus.exe et argus-helper.exe.",
-    "entryHint": "Nom de fichier ou une partie ; séparez-en plusieurs par |, par ex. argus|code.exe",
-    "addEntry": "Ajouter",
-    "removeEntry": "Retirer « {name} »",
-    "emptyList": "Aucun processus suivi pour l’instant",
-    "notRunning": "Arrêté",
-    "duplicate": "Cette entrée figure déjà dans la liste.",
-    "full": "Vous pouvez suivre 100 entrées au maximum.",
-    "done": "Terminé",
-    "showOnly": "Afficher uniquement les processus suivis",
-    "showAll": "Afficher tous les processus",
-    "manage": "Processus suivis…",
-    "manageHint": "Gérez les processus suivis depuis le menu Autres actions.",
-    "addProcess": "Ajouter aux suivis",
-    "removeProcess": "Retirer des suivis",
-    "none": "Aucun des processus suivis n’est en cours d’exécution."
+    "add": "Ajouter aux processus suivis",
+    "remove": "Retirer des processus suivis",
+    "toggle": "Afficher uniquement les processus suivis",
+    "emptyHint": "Cliquez d’abord avec le bouton droit sur un processus et choisissez Ajouter aux processus suivis.",
+    "full": "Jusqu’à {limit} processus suivis peuvent être conservés."
+  },
+  "treemap": {
+    "cpu": "CPU",
+    "memory": "Mémoire",
+    "filtered": "Masqués par le filtre",
+    "unattributed": "Autre utilisation",
+    "idle": "Inactif",
+    "other": "Autres processus ({count})",
+    "empty": "Aucun processus à afficher"
   },
   "subprocess": {
     "more": "{title} (+{count})",
     "role": {
       "extension": "Processus d’extension",
       "media": "Service multimédia",
-      "plugin": "Processus de module complémentaire"
-    }
-  },
-  "marks": {
-    "hung": "Ne répond pas",
-    "hungFor": "La fenêtre ne répond pas depuis environ {span}",
-    "hungMember": "Une fenêtre de {name} ne répond pas depuis environ {span}",
-    "hungCount": {
-      "one": "{count} processus dont une fenêtre ne répond pas, la plus ancienne depuis environ {span}",
-      "many": "{count} processus dont une fenêtre ne répond pas, la plus ancienne depuis environ {span}",
-      "other": "{count} processus dont une fenêtre ne répond pas, la plus ancienne depuis environ {span}"
-    },
-    "x86": "32 bits",
-    "x86Hint": "Programme 32 bits",
-    "x86Count": {
-      "one": "{count} processus 32 bits",
-      "many": "{count} processus 32 bits",
-      "other": "{count} processus 32 bits"
-    },
-    "elevated": "S’exécute en tant qu’administrateur",
-    "elevatedCount": {
-      "one": "{count} processus exécuté en tant qu’administrateur",
-      "many": "{count} processus exécutés en tant qu’administrateur",
-      "other": "{count} processus exécutés en tant qu’administrateur"
-    },
-    "invalid": "Signature non valide",
-    "invalidHint": "La signature numérique n’a pas passé la vérification",
-    "invalidReason": "La signature numérique n’a pas passé la vérification : {reason}",
-    "invalidCount": {
-      "one": "{count} processus dont la signature numérique n’a pas passé la vérification",
-      "many": "{count} processus dont la signature numérique n’a pas passé la vérification",
-      "other": "{count} processus dont la signature numérique n’a pas passé la vérification"
-    },
-    "unsigned": "Non signé",
-    "unsignedHint": "Le fichier du programme n’a pas de signature numérique : l’éditeur ne peut pas être confirmé",
-    "unsignedCount": {
-      "one": "{count} processus dont le fichier du programme n’a pas de signature numérique",
-      "many": "{count} processus dont le fichier du programme n’a pas de signature numérique",
-      "other": "{count} processus dont le fichier du programme n’a pas de signature numérique"
+      "plugin": "Processus de plug-in"
     }
   }
 }

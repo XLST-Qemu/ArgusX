@@ -3,11 +3,10 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { store, useShared } from "./store";
-import { HistoryMarks } from "./NameMarks";
 import { Button, Segments, Select } from "./widgets";
 import { Icon, ProcessIcon } from "./icons";
 import { memory, processes, readings, heat, percent, type Process } from "./model";
-import { asleep, clock, durationLabel, fill, momentLabel, rangeLabel, type Span } from "./historyTime";
+import { asleep, clock, durationLabel, fill, momentLabel, monthDay, rangeLabel, type Span } from "./historyTime";
 import { byteRate, thousands, type ProcessKey } from "./metrics";
 import type { MenuEntry } from "./Pages";
 import { company } from "./Columns";
@@ -38,7 +37,7 @@ function WatchChart({ series, start, end }: { series: { color: string; values: n
   );
 }
 export function WatchPanel({ tick, alive }: { tick: number; alive: Process[] }) {
-  const { watch, marks } = useShared();
+  const { watch } = useShared();
   const [run, setRun] = useState<number | null>(null);
   if (!watch) return null;
   const first = processes.find((p) => p.pid === watch.pid)!;
@@ -59,7 +58,6 @@ export function WatchPanel({ tick, alive }: { tick: number; alive: Process[] }) 
     <div className="h-watch">
       <header>
         <b>{`观察 ${p.exe}（PID ${p.pid}）`}</b>
-        <HistoryMarks members={[p]} prefs={marks} />
         <small>{watch.stop === null && !runs.some((r) => alive.some((v) => v.pid === r.pid)) ? "等待后续运行" : state(p)}</small>
         <Button small disabled={!active} onClick={() => store.set({ watch: { ...watch, stop: tick } })}>
           停止记录
@@ -107,7 +105,7 @@ export function WatchPanel({ tick, alive }: { tick: number; alive: Process[] }) 
         ]}
       />
       <small className="h-watch-note">
-        记录最多保留 7 天，重启 Argus 后需重新开始观察。
+        同一路径的各次运行分别记录。最多保留 7 天，达到容量上限时提前清理最旧记录。停止后保留数据，删除会结束观察并清除记录。重启 Argus 后需重新开始观察。
       </small>
     </div>
   );
@@ -129,7 +127,7 @@ function frameAt(t: number) {
 // for the rest. Rows are all one height (`.a-busy-card .a-tr`).
 const ROW = 28,
   SPARE = 8;
-type Line = { name?: string; activate?: () => void; draw: () => ReactNode };
+type Line = { draw: () => ReactNode };
 function useRowWindow() {
   const body = useRef<HTMLDivElement>(null);
   const [port, setPort] = useState({ first: 0, count: 24 });
@@ -287,7 +285,7 @@ export function HistoryTable({
   clearable: boolean;
   onClear: () => void;
 }) {
-  const { recording, marks } = useShared();
+  const { recording } = useShared();
   const [body, port] = useRowWindow();
   const [query, setQuery] = useState(""),
     [sort, setSort] = useState("cpu"),
@@ -297,9 +295,8 @@ export function HistoryTable({
     [open, setOpen] = useState<string[]>([]),
     [folded, setFolded] = useState<string[]>([]);
   const all = mode === "range" ? RANGE : MOMENT;
-  const activeKeys = shownKeys[mode];
-  const keys = useMemo(() => activeKeys ?? all.filter((c) => c.shown).map((c) => c.key), [all, activeKeys]);
-  const shown = useMemo(() => all.filter((c) => keys.includes(c.key)), [all, keys]);
+  const keys = shownKeys[mode] ?? all.filter((c) => c.shown).map((c) => c.key);
+  const shown = all.filter((c) => keys.includes(c.key));
   const labels = mode === "range" ? rangeLabels : momentLabels;
   const sortKey = sort === "name" || shown.some((c) => c.key === sort) ? sort : "cpu";
   const [start, end] = span;
@@ -363,28 +360,26 @@ export function HistoryTable({
       });
     return out;
   }, [mode, mode === "range" ? start : at, mode === "range" ? end : at, view[0], view[1], live_, alive, trend]);
+  const additive = (c: Column) => c.additive;
   const aggregate = (list: Row[]) =>
     Object.fromEntries(
-      shown.map((c) => [c.key, c.additive ? list.reduce((s, r) => s + r.values[c.key], 0) : Math.max(...list.map((r) => r.values[c.key]))]),
+      shown.map((c) => [c.key, additive(c) ? list.reduce((s, r) => s + r.values[c.key], 0) : Math.max(...list.map((r) => r.values[c.key]))]),
     );
-  const sorted = useMemo(() => {
-    const groupsByName = new Map<string, Row[]>();
-    const needle = query.trim().toLowerCase();
-    for (const row of rows) {
-      if (needle && !row.p.exe.toLowerCase().includes(needle)) continue;
-      const g = groupsByName.get(row.p.exe);
-      if (g) g.push(row);
-      else groupsByName.set(row.p.exe, [row]);
-    }
-    return [...groupsByName]
-      .map(([name, list]) => ({
-        name,
-        rows: list,
-        trend: list[0].trend.map((_, i) => list.reduce((n, r) => n + (Number.isFinite(r.trend[i]) ? r.trend[i] : 0), 0)),
-        values: aggregate(list),
-      }))
-      .sort((a, b) => (sortKey === "name" ? a.name.localeCompare(b.name) : a.values[sortKey] - b.values[sortKey]) * (desc ? -1 : 1));
-  }, [rows, query, shown, sortKey, desc]);
+  const groupsByName = new Map<string, Row[]>();
+  for (const row of rows) {
+    if (!row.p.exe.toLowerCase().includes(query.trim().toLowerCase())) continue;
+    const g = groupsByName.get(row.p.exe);
+    if (g) g.push(row);
+    else groupsByName.set(row.p.exe, [row]);
+  }
+  const sorted = [...groupsByName]
+    .map(([name, list]) => ({
+      name,
+      rows: list,
+      trend: list[0].trend.map((_, i) => list.reduce((n, r) => n + (Number.isFinite(r.trend[i]) ? r.trend[i] : 0), 0)),
+      values: aggregate(list),
+    }))
+    .sort((a, b) => (sortKey === "name" ? a.name.localeCompare(b.name) : a.values[sortKey] - b.values[sortKey]) * (desc ? -1 : 1));
   const changeSort = (key: string) => {
     setDesc(key === sortKey ? !desc : key !== "name");
     setSort(key);
@@ -485,25 +480,19 @@ export function HistoryTable({
     let instances = g.rows;
     if (expanded && sortKey !== "name") instances = [...g.rows].sort((a, b) => b.values[sortKey] - a.values[sortKey]);
     const rest = instances.slice(4);
-    const activate = () => {
-      if (expandable) toggle(g.name);
-      else if (single && canOpen(single.pid)) onOpen(single.pid);
-      else if (single) setToast(`进程 ${g.name}（PID ${single.pid}）的记录实例已结束，或无法确认其身份。`);
-    };
     const lines: Line[] = [
       {
-        name: g.name,
-        activate,
         draw: () => (
           <div
             key={"g:" + g.name}
-            id={"h-program-" + g.rows[0].p.pid}
-            role="option"
-            aria-selected={selected === g.name}
             className={"a-tr" + (selected === g.name ? " is-selected" : "")}
-            onClick={() => { setSelected(g.name); body.current?.focus({ preventScroll: true }); }}
+            onClick={() => setSelected(g.name)}
             onContextMenu={(e) => rowMenu(e, g.name, g.rows.map((r) => r.p.pid))}
-            onDoubleClick={activate}
+            onDoubleClick={() => {
+              if (expandable) toggle(g.name);
+              else if (single && canOpen(single.pid)) onOpen(single.pid);
+              else if (single) setToast(`进程 ${g.name}（PID ${single.pid}）的记录实例已结束，或无法确认其身份。`);
+            }}
           >
             <div className="a-td h-name">
               {expandable ? (
@@ -515,7 +504,6 @@ export function HistoryTable({
               )}
               <ProcessIcon glyph={g.rows[0].p.glyph} />
               <span className="h-label">{g.name}</span>
-              <HistoryMarks members={g.rows.map(r => r.p)} prefs={marks} />
               <small>{expandable ? "×" + g.rows.length : `PID ${single!.pid}`}</small>
               {company(g.rows[0].p) && <small className="h-publisher">{company(g.rows[0].p)}</small>}
             </div>
@@ -588,8 +576,6 @@ export function HistoryTable({
   const first = Math.max(0, Math.min(port.first, lines.length - port.count + 1)),
     from = Math.max(0, first - SPARE),
     to = Math.min(lines.length, first + port.count + SPARE);
-  const selectedIndex = selected === null ? -1 : lines.findIndex(line => line.name === selected);
-  const activePid = selectedIndex >= from && selectedIndex < to ? sorted.find(g => g.name === selected)?.rows[0].p.pid : undefined;
   return (
     <div className="a-busy-card">
       <div className="a-busy-head">
@@ -617,10 +603,8 @@ export function HistoryTable({
       </div>
       <div className="a-table" style={{ "--cols": cols } as CSSProperties}>
         <div className="a-thead" role="row">
-          <button className="a-th h-name-head" data-i18n="column" aria-sort={sortKey === "name" ? (desc ? "descending" : "ascending") : "none"} onClick={() => changeSort("name")}>
-            {/* The arrow stays apart so that the name is translated alone. */}
-            名称
-            {sortKey === "name" ? (desc ? " ↓" : " ↑") : ""}
+          <button className="a-th h-name-head" aria-sort={sortKey === "name" ? (desc ? "descending" : "ascending") : "none"} onClick={() => changeSort("name")}>
+            {"名称" + (sortKey === "name" ? (desc ? " ↓" : " ↑") : "")}
           </button>
           {showTrend && (
             <span className="a-th" title="所选范围内的变化，读数与最上方的轨道一致">{`趋势 · ${trendNames[trend]}`}</span>
@@ -632,29 +616,11 @@ export function HistoryTable({
               key={c.key}
               onClick={() => changeSort(c.key)}
             >
-              {labels[c.key]}
-              {sortKey === c.key ? (desc ? " ↓" : " ↑") : ""}
+              {labels[c.key] + (sortKey === c.key ? (desc ? " ↓" : " ↑") : "")}
             </button>
           ))}
         </div>
-        <div className="a-tbody a-scroll" ref={body} tabIndex={0} role="listbox" aria-label="进程"
-          aria-activedescendant={activePid ? "h-program-" + activePid : undefined}
-          onKeyDown={event => {
-            if (event.target !== event.currentTarget) return;
-            const el = event.currentTarget;
-            const index = lines.flatMap((line, i) => line.name ? [i] : []);
-            if (!index.length) return;
-            const at = index.indexOf(selectedIndex);
-            const page = Math.max(1, Math.floor(el.clientHeight / ROW) - 1);
-            const moves: Record<string, number> = { ArrowUp: at - 1, ArrowDown: at + 1, PageUp: at - page, PageDown: at + page, Home: 0, End: index.length - 1 };
-            if (!(event.key in moves) && event.key !== "Enter") return;
-            event.preventDefault();
-            event.stopPropagation();
-            if (event.key === "Enter") return lines[selectedIndex]?.activate?.();
-            const next = index[Math.max(0, Math.min(index.length - 1, moves[event.key]))];
-            setSelected(lines[next].name!);
-            el.scrollTop = Math.max((next + 1) * ROW - el.clientHeight, Math.min(el.scrollTop, next * ROW));
-          }}>
+        <div className="a-tbody a-scroll" ref={body}>
           {!sorted.length && <p className="a-empty">{mode === "range" ? "此范围内暂无进程记录" : "该时刻无记录"}</p>}
           {from > 0 && <div style={{ height: from * ROW }} />}
           {lines.slice(from, to).map((line) => line.draw())}
@@ -663,7 +629,7 @@ export function HistoryTable({
       </div>
       <footer className="a-busy-note">
         <span>
-          最早的记录 <b translate="no">{momentLabel(-30 * 86400 + 9000, false)}</b>
+          最早的记录 <b translate="no">{`${monthDay(-30 * 86400 + 9000)} ${clock(-30 * 86400 + 9000, false)}`}</b>
         </span>
         {recording.enabled ? (
           <span>通常每 5 秒记录一次，后台采样较慢时按实际间隔记录。最近 10 分钟保留每次采样的读数。</span>

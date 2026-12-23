@@ -23,7 +23,7 @@ export function validateBuildInfo(info, version) {
   return info;
 }
 function readBuildInfo(binary, version) {
-  const identifier = `dev.argus.taskmanager.test.bundle-info-${process.pid}`;
+  const identifier = `dev.argusx.taskmanager.test.bundle-info-${process.pid}`;
   try {
     // An older executable that does not recognize the query stays hidden in
     // an isolated profile until the timeout; it cannot activate the installed app.
@@ -58,14 +58,14 @@ export function renderInstaller(metadata, paths) {
     version: metadata.version,
     display_version: paths.build?.build ?? metadata.version,
     version_with_build: paths.build?.fileVersion ?? metadata.version.split(/[-+]/)[0] + ".0",
-    homepage: metadata.homepage,
+    homepage: metadata.homepage ?? metadata.repository ?? "",
     install_mode: "perMachine",
     installer_icon: paths.icon,
     uninstaller_icon: paths.icon,
     sidebar_image: "",
     header_image: "",
     uninstaller_header_image: "",
-    main_binary_name: "argus",
+    main_binary_name: "argusx",
     main_binary_path: paths.binary,
     bundle_id: metadata.identifier,
     copyright: metadata.copyright,
@@ -113,7 +113,7 @@ export function bundle(argv = process.argv.slice(2)) {
   const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
   if (version !== metadata.version) throw Error("Application version metadata differs");
   const profileDir = target.cross ? join(root, "target", target.rustTarget, "release") : join(root, "target/release");
-  const binary = join(profileDir, "argus.exe");
+  const binary = join(profileDir, "argusx.exe");
   const image = readFileSync(binary);
   verifyPeArchitecture(image, target.arch);
   verifyComctl32Imports(image, readFileSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "comctl32.dll")));

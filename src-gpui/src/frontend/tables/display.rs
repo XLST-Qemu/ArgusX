@@ -48,7 +48,7 @@ impl<'a> ListEntry<'a> {
             model::RowKind::Connection(connection) => Some(Self::Connection(connection)),
             model::RowKind::Process { .. }
             | model::RowKind::ProcessGroup { .. }
-            | model::RowKind::Window { .. }
+            | model::RowKind::StartupSection { .. }
             | model::RowKind::ConnectionGroup { .. } => None,
         }
     }
@@ -58,13 +58,9 @@ fn cell(row: &Row, field: &Field) -> String {
     let missing = || label("format.missing");
     let col = columns::ProcessColumn::from_key(field.key);
     let metric = || col.and_then(|c| row.metric(c));
-    // A window has a title and no figures, as in Windows Task Manager.
-    if row.window().is_some() && field.kind != CellKind::Name {
-        return String::new();
-    }
     match field.kind {
         CellKind::Name => row.title.clone(),
-        CellKind::ProcessText | CellKind::ProcessType => col
+        CellKind::ProcessText => col
             .and_then(|c| row.column_text(c))
             .map(|value| columns::shown(field.key, value).into_owned())
             .unwrap_or_else(missing),
@@ -173,22 +169,28 @@ pub(super) fn entry_cell(entry: ListEntry<'_>, field: &Field) -> String {
                 (Some(start_type), None) => label(&format!("services.startType.{start_type}")),
             }
         }
-        (ListEntry::Startup(s), CellKind::Enabled) => label(if s.blocked == Some("unavailable") {
-            "startup.stateUnavailable"
-        } else if s.enabled {
-            "common.enabled"
-        } else {
-            "common.disabled"
-        }),
+        (ListEntry::Startup(s), CellKind::Enabled) => {
+            if s.blocked == Some("unavailable") {
+                label("startup.stateUnavailable")
+            } else if s.location == "service"
+                && let Some(start_type) = s.start_type.filter(|t| !t.is_empty())
+            {
+                label(&format!("services.startType.{start_type}"))
+            } else if s.enabled {
+                label("common.enabled")
+            } else {
+                label("common.disabled")
+            }
+        }
         (ListEntry::Startup(s), CellKind::StartupLocation) => {
             label(&format!("startup.location.{}", s.location))
         }
-        (ListEntry::Startup(s), CellKind::StartupTrigger) => s
+        (ListEntry::Startup(s), CellKind::StartupTriggers) => s
             .triggers
             .iter()
             .map(|trigger| label(&format!("startup.trigger.{trigger}")))
             .collect::<Vec<_>>()
-            .join(" · "),
+            .join(", "),
         (ListEntry::Connection(c), CellKind::Protocol) => c.protocol.to_uppercase(),
         (ListEntry::Connection(c), CellKind::Port | CellKind::PortDim) => match field.key {
             "localPort" => c.local_port.to_string(),
@@ -225,9 +227,6 @@ fn protocol_copy(protocol: String, ipv6: bool) -> String {
 }
 
 pub(super) fn display_cell(row: &Row, field: &Field, bits: bool) -> String {
-    if row.window().is_some() {
-        return cell(row, field);
-    }
     if field.kind == CellKind::NetworkRate {
         columns::ProcessColumn::from_key(field.key)
             .and_then(|c| row.metric(c))

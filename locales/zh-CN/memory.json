@@ -1,0 +1,147 @@
+{
+  "loading": "正在加载内存设置…",
+  "lastClean": "上次清理：{time}",
+  "neverCleaned": "尚未清理",
+  "overview": {
+    "title": "内存概览",
+    "desc": "物理内存构成与可回收缓存",
+    "summary": "已用 {percent}%",
+    "used": "已占用",
+    "usedValue": "{used} / {total}",
+    "percentNote": "占物理内存 {percent}%",
+    "reclaimable": "可回收",
+    "reclaimableNote": "备用列表 + 已修改页面",
+    "cached": "缓存",
+    "commit": "已提交",
+    "commitNote": "上限 {limit}",
+    "kernel": "内核池",
+    "kernelNote": "分页 / 非分页",
+    "compressed": "压缩内存",
+    "compressedNote": "压缩存储 {stored}"
+  },
+  "composition": {
+    "used": "已占用",
+    "modified": "已修改",
+    "standby": "备用",
+    "free": "空闲"
+  },
+  "cleaner": {
+    "title": "内存清理",
+    "desc": "按需修剪进程工作集并释放可回收的内核缓存"
+  },
+  "preset": {
+    "gentle": "温和清理",
+    "gentleDesc": "仅修剪进程工作集，保留备用列表与文件缓存，对正在使用的程序影响最小",
+    "deep": "深度清理",
+    "deepDesc": "修剪工作集，并清空备用列表、低优先级备用列表、已修改页面列表与系统文件缓存",
+    "workingSets": "仅工作集",
+    "workingSetsDesc": "只释放进程工作集中未使用的页面，不清空系统缓存",
+    "custom": "自定义",
+    "customDesc": "在下方自由勾选要清理的项目"
+  },
+  "actions": {
+    "cleaning": "清理中…",
+    "cleanNow": "立即清理",
+    "targetSummary": "{preset} · {count} 项",
+    "adminHint": "部分项目需要管理员权限",
+    "apply": "应用",
+    "save": "保存"
+  },
+  "targets": {
+    "title": "清理项目",
+    "hint": "点击项目即可切换，修改后预设会变为自定义。未启用特权服务时，清理备用列表与文件缓存需要管理员权限。",
+    "workingSets": {
+      "name": "进程工作集",
+      "desc": "释放后台进程占用的未使用物理页面（跳过前台、游戏、音频与受保护进程）"
+    },
+    "lowPriorityStandby": {
+      "name": "低优先级备用列表",
+      "desc": "优先丢弃标记为低优先级的缓存页面，对活动程序影响小"
+    },
+    "standbyList": {
+      "name": "备用列表",
+      "desc": "清空全部备用缓存页面，之后程序可能需要重新从磁盘加载文件"
+    },
+    "systemFileCache": {
+      "name": "系统文件缓存",
+      "desc": "收缩内核文件缓存工作集"
+    },
+    "modifiedPageList": {
+      "name": "已修改页面列表",
+      "desc": "将脏页写回磁盘后再回收"
+    },
+    "combinePages": {
+      "name": "合并内存页",
+      "desc": "请求内核合并相同页面以去重内存"
+    }
+  },
+  "risk": {
+    "low": "低影响",
+    "medium": "可能卡顿"
+  },
+  "result": {
+    "summary": "释放 {freed} · {before}% → {after}%"
+  },
+  "guard": {
+    "title": "内存卫士",
+    "desc": "整机物理内存占用持续超标时，自动修剪后台非活动高占用进程的工作集（跳过前台、游戏、音频与受保护进程）",
+    "enabled": "启用自动修剪",
+    "highPercent": "触发水位 (%)",
+    "sustainSecs": "持续秒数",
+    "minWorkingSetMb": "单进程下限 (MB)",
+    "cooldownSecs": "冷却间隔 (秒)",
+    "stats": "已修剪 {count} 次 · 累计释放 {reclaimed}",
+    "invalid": "参数无效：触发水位须在 50–99 之间，单进程下限须不小于 32 MB。",
+    "yieldedBadge": "已让权 XLST-ACE 自动清理内存",
+    "apply": "应用"
+  },
+  "auto": {
+    "title": "自动清理",
+    "desc": "内存水位升高或到达固定间隔时在后台自动清理，最小化到托盘后同样生效",
+    "summary": "水位 {threshold}% · 间隔 {interval} 分钟 · 冷却 {cooldown} 秒",
+    "threshold": "高水位自动清理",
+    "thresholdDesc": "物理内存占用达到设定水位时触发清理",
+    "thresholdPercent": "触发水位 (%)",
+    "interval": "定时自动清理",
+    "intervalDesc": "每隔设定时间触发一次清理",
+    "intervalMinutes": "间隔 (分钟)",
+    "cooldown": "冷却 (秒)",
+    "invalid": "参数无效：触发水位须在 50–95 之间，间隔须在 5–1440 分钟之间，冷却须在 10–3600 秒之间。",
+    "nextHint": "冷却时间可避免连续快照反复触发清理。"
+  },
+  "hotkey": {
+    "title": "清理快捷键",
+    "desc": "无需打开 ArgusX，直接按当前预设执行清理的全局快捷键",
+    "placeholder": "例如 Ctrl+Alt+M",
+    "enabled": "启用快捷键",
+    "note": "输入组合键后单击保存；清理在后台执行并通过通知汇报结果。",
+    "error": {
+      "taken": "该快捷键已被其他程序占用。",
+      "conflict": "该快捷键与 ArgusX 的其他快捷键冲突。",
+      "invalid": "快捷键组合无效。",
+      "failed": "无法注册该快捷键。",
+      "saveFailed": "无法保存快捷键。"
+    }
+  },
+  "history": {
+    "title": "清理历史",
+    "desc": "最近的清理记录、释放内存以及是否缺少管理员权限",
+    "summary": "{count} 条记录 · 累计释放 {freed}",
+    "empty": "暂无清理记录",
+    "totalNote": "近期记录累计释放 {freed}",
+    "triggers": {
+      "manual": "手动",
+      "threshold": "高水位",
+      "interval": "定时",
+      "hotkey": "快捷键"
+    },
+    "delta": "{before}% → {after}%",
+    "duration": "{ms} ms",
+    "admin": "权限不足"
+  },
+  "toast": {
+    "freed": "已释放 {freed} · 内存 {before}% → {after}%",
+    "admin": "已释放 {freed} · 内存 {before}% → {after}%（部分项目需管理员权限）",
+    "failed": "内存清理失败：{error}"
+  }
+}

@@ -74,10 +74,10 @@ pub fn maintain_at(
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    if let Err(e) = super::watch::WatchRecorder::prune_saved(dir) {
+    if let Err(e) = crate::watch::WatchRecorder::prune_saved(dir) {
         crate::diagnostics::file_failure(
             "observation retention",
-            &dir.join(super::watch::FILE_NAME),
+            &dir.join(crate::watch::FILE_NAME),
             &e,
         );
     }
@@ -111,7 +111,7 @@ pub fn maintain_at(
         }
     }
     let entries = fs::read_dir(dir)?;
-    let mut size = super::watch::WatchRecorder::storage_bytes(dir);
+    let mut size = crate::watch::WatchRecorder::storage_bytes(dir);
     for entry in entries {
         let entry = entry?;
         if let Some(day) = owned_day(&entry.file_name())
@@ -148,180 +148,31 @@ pub fn maintain_at(
             forget(dir);
         }
     }
-    let candidates: Vec<_> = candidates
-        .into_iter()
-        .map(|d| (d, day_path(dir, d)))
-        .collect();
-    Unmergeable::keep_only(dir, candidates.iter().map(|(_, path)| path));
-    for (day, path) in candidates {
+    for day in candidates {
         if cancelled() {
             return Ok(());
         }
-        let source = match fs::metadata(&path) {
-            Ok(meta) => Unmergeable::new(path, &meta),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e),
-        };
-        if source.known() {
-            continue;
-        }
-        #[cfg(test)]
-        MERGE_ATTEMPTS.with(|n| n.set(n.get() + 1));
-        if let Err(e) = minute::merge(dir, day, options.recording.processes) {
-            crate::diagnostics::file_failure("history minute merge", &source.path, &e);
-            if e.kind() == io::ErrorKind::InvalidData {
-                source.remember();
-            }
+        let path = day_path(dir, day);
+        if path.try_exists()?
+            && let Err(e) = minute::merge(dir, day, options.recording.processes)
+        {
+            crate::diagnostics::file_failure("history minute merge", &path, &e);
         }
     }
     Ok(())
 }
 
-/// A raw day whose merge found its records invalid, with the primary's length
-/// and modification time then. Unchanged, it fails the same way again, so later
-/// runs in this process skip it rather than read it in full each time; it stays
-/// readable and retention removes it in time. Failures of another kind, such as
-/// a sharing violation, are tried again.
-#[derive(PartialEq)]
-struct Unmergeable {
-    path: PathBuf,
-    len: u64,
-    modified: Option<SystemTime>,
-}
-
-static UNMERGEABLE: Mutex<Vec<Unmergeable>> = Mutex::new(Vec::new());
-
-impl Unmergeable {
-    fn new(path: PathBuf, meta: &fs::Metadata) -> Self {
-        Self {
-            path,
-            len: meta.len(),
-            modified: meta.modified().ok(),
-        }
-    }
-    fn known(&self) -> bool {
-        UNMERGEABLE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .contains(self)
-    }
-    fn remember(self) {
-        UNMERGEABLE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(self);
-    }
-    /// Forgets the days of `dir` that are no longer merge candidates.
-    fn keep_only<'a>(dir: &Path, candidates: impl Iterator<Item = &'a PathBuf> + Clone) {
-        UNMERGEABLE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|day| {
-                day.path.parent() != Some(dir) || candidates.clone().any(|p| *p == day.path)
-            });
-    }
-}
-
-#[cfg(test)]
-thread_local! {
-    /// Merges `maintain_at` started on this thread.
-    pub(super) static MERGE_ATTEMPTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 pub(super) fn remove_if_exists(path: &Path) -> io::Result<()> {
-    #[cfg(test)]
-    if let Some(res) = test_files::remove(path) {
-        return res;
-    }
-    #[cfg(all(test, windows))]
-    if take_test_delete_without_posix_semantics(path) {
-        return delete_without_posix_semantics(path);
-    }
     match fs::remove_file(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         result => result,
     }
 }
-
-#[cfg(all(test, windows))]
-static TEST_LEGACY_DELETES: LazyLock<Mutex<Vec<PathBuf>>> = LazyLock::new(Default::default);
-
-/// Makes the next `remove_if_exists(path)` delete without POSIX semantics, as on FAT, exFAT
-/// or SMB: while another handle to the file is open, its name stays taken (and cannot be
-/// opened) until that handle closes.
-#[cfg(all(test, windows))]
-pub(super) fn delete_without_posix_semantics_for_test(path: PathBuf) {
-    TEST_LEGACY_DELETES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .push(path);
-}
-
-#[cfg(all(test, windows))]
-fn take_test_delete_without_posix_semantics(path: &Path) -> bool {
-    let mut paths = TEST_LEGACY_DELETES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    let found = paths.iter().position(|p| p == path);
-    found.map(|i| paths.swap_remove(i)).is_some()
-}
-
-#[cfg(all(test, windows))]
-fn delete_without_posix_semantics(path: &Path) -> io::Result<()> {
-    use std::os::windows::fs::OpenOptionsExt;
-    use std::os::windows::io::AsRawHandle;
-    use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::Storage::FileSystem::{
-        DELETE, FILE_DISPOSITION_INFO, FILE_READ_ATTRIBUTES, FileDispositionInfo,
-        SetFileInformationByHandle,
-    };
-    let file = fs::OpenOptions::new()
-        .access_mode(DELETE.0 | FILE_READ_ATTRIBUTES.0)
-        .share_mode(7)
-        .open(path)?;
-    let disposition = FILE_DISPOSITION_INFO { DeleteFile: 1 };
-    unsafe {
-        SetFileInformationByHandle(
-            HANDLE(file.as_raw_handle()),
-            FileDispositionInfo,
-            (&raw const disposition).cast(),
-            size_of::<FILE_DISPOSITION_INFO>() as u32,
-        )
-    }
-    .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xffff))
-}
-/// Removes the sidecars a merged or restarted day no longer needs. Quarantined tails
-/// (`.tail.bad`) stay until retention removes the day: they are kept for inspection.
 pub(super) fn remove_sidecars(path: &Path) -> io::Result<()> {
-    for ext in ["proc", "idx", "roll", "tail", "tail1"] {
+    for ext in ["proc", "idx", "roll"] {
         remove_if_exists(&path.with_extension(ext))?;
     }
     Ok(())
-}
-
-/// Moves `source` aside to `bad` without losing what an earlier quarantine put there: the
-/// first file is renamed, later ones are appended to it (each starts with its own header).
-/// Past `MAX_FILE_BYTES` the newest replaces the rest.
-pub(super) fn quarantine_file(source: &Path, bad: &Path) -> io::Result<()> {
-    let existing = match metadata(bad) {
-        Ok(m) => m.len(),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            return rename_file(source, bad, RenameMode::Exclusive);
-        }
-        Err(e) => return Err(e),
-    };
-    if existing.saturating_add(metadata(source)?.len()) > MAX_FILE_BYTES as u64 {
-        return rename_file(source, bad, RenameMode::Replace);
-    }
-    {
-        let mut src = File::open(source)?;
-        let mut dst = open_writable(bad)?;
-        dst.seek(SeekFrom::End(0))?;
-        io::copy(&mut src, &mut dst)?;
-        dst.flush()?;
-        dst.sync_data()?;
-    }
-    remove_if_exists(source)
 }
 
 pub(super) fn rename_file(source: &Path, destination: &Path, mode: RenameMode) -> io::Result<()> {

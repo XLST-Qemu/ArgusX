@@ -25,7 +25,7 @@ fn snapshot_memory(
             + snapshot
                 .processes
                 .iter()
-                .map(|p| vector_bytes(&p.gpu_engines))
+                .map(|p| vector_bytes(&p.gpu_engines) + vector_bytes(&p.gpu_devices))
                 .sum::<usize>();
         let hw = &snapshot.hardware;
         other_bytes += vector_bytes(&hw.core_mhz)

@@ -17,8 +17,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 #[cfg(windows)]
 use windows::Win32::Storage::FileSystem::{
-    FILE_FLAGS_AND_ATTRIBUTES, GetDriveTypeW, GetFileVersionInfoSizeW, GetFileVersionInfoW,
-    VerQueryValueW,
+    FILE_FLAGS_AND_ATTRIBUTES, GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
 #[cfg(windows)]
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
@@ -57,12 +56,8 @@ const SWEEP_EVERY: Duration = Duration::from_secs(60);
 const KEEP_IDLE: Duration = Duration::from_secs(10 * 60);
 const MAX_PENDING_PATHS: usize = 512;
 #[cfg(windows)]
-const MAX_PENDING_REMOTE_PATHS: usize = 32;
-#[cfg(windows)]
 const MAX_PENDING_APPS: usize = 64;
 const MAX_PENDING_BYTES: usize = 4 * 1024 * 1024;
-#[cfg(windows)]
-const DRIVE_REMOTE: u32 = 4;
 
 struct Cached<T> {
     meta: Arc<T>,
@@ -103,12 +98,6 @@ struct Inner {
 pub struct MetaStore {
     inner: RwLock<Inner>,
     queue: SyncSender<String>,
-    /// Network / UNC executable paths resolve on a separate lazily spawned
-    /// worker so an offline SMB share never stalls icons for local processes.
-    #[cfg(windows)]
-    remote_queue: Mutex<Option<SyncSender<String>>>,
-    #[cfg(windows)]
-    self_weak: Weak<MetaStore>,
     /// Apps resolve on their own thread: the shell takes 10–50 ms per app,
     /// which would hold up every executable's icon queued behind it.
     #[cfg(windows)]
@@ -122,18 +111,16 @@ impl MetaStore {
     pub fn new() -> Arc<Self> {
         let (tx, rx) = mpsc::sync_channel(MAX_PENDING_PATHS);
         let (apps_tx, apps_rx) = mpsc::sync_channel(MAX_PENDING_APPS);
-        let store = Arc::new_cyclic(|weak| Self {
+        let store = Arc::new(Self {
             inner: RwLock::default(),
             queue: tx,
-            remote_queue: Mutex::new(None),
-            self_weak: weak.clone(),
             apps: apps_tx,
             last_sweep: Mutex::new(None),
         });
         let weak = Arc::downgrade(&store);
         let _ = std::thread::Builder::new()
             .name("argus-meta".into())
-            .spawn(move || worker(weak, rx, true))
+            .spawn(move || worker(weak, rx))
             .inspect_err(|error| {
                 crate::diagnostics::warn("metadata worker creation", crate::diagnostics::io(error))
             });
@@ -156,10 +143,6 @@ impl MetaStore {
             inner: RwLock::default(),
             queue,
             #[cfg(windows)]
-            remote_queue: Mutex::new(None),
-            #[cfg(windows)]
-            self_weak: Weak::new(),
-            #[cfg(windows)]
             apps,
             last_sweep: Mutex::new(None),
         })
@@ -177,18 +160,6 @@ impl MetaStore {
                 return None;
             }
         }
-        #[cfg(windows)]
-        let remote = is_remote_path(path);
-        #[cfg(not(windows))]
-        let remote = false;
-        // Initialize the remote worker outside `self.inner.write()` so spawning
-        // an OS thread never stalls concurrent metadata/icon readers.
-        #[cfg(windows)]
-        let remote_tx = if remote {
-            self.ensure_remote_worker()
-        } else {
-            None
-        };
         let mut inner = self.inner.write().unwrap();
         if let Some(cached) = inner.by_path.get(&key) {
             return Some(cached.meta.clone());
@@ -197,49 +168,12 @@ impl MetaStore {
         if !inner.pending.contains_key(&key)
             && inner.pending.len() < MAX_PENDING_PATHS
             && bytes <= MAX_PENDING_BYTES.saturating_sub(inner.pending_bytes)
+            && self.queue.try_send(path.to_owned()).is_ok()
         {
-            let queued = if remote {
-                #[cfg(windows)]
-                {
-                    remote_tx.is_some_and(|tx| tx.try_send(path.to_owned()).is_ok())
-                }
-                #[cfg(not(windows))]
-                {
-                    false
-                }
-            } else {
-                self.queue.try_send(path.to_owned()).is_ok()
-            };
-            if queued {
-                inner.pending_bytes += bytes;
-                inner.pending.insert(key, bytes);
-            }
+            inner.pending_bytes += bytes;
+            inner.pending.insert(key, bytes);
         }
         None
-    }
-
-    #[cfg(windows)]
-    fn ensure_remote_worker(&self) -> Option<mpsc::SyncSender<String>> {
-        if self.self_weak.strong_count() == 0 {
-            return None;
-        }
-        let mut slot = self.remote_queue.lock().unwrap();
-        if slot.is_none() {
-            let (tx, rx) = mpsc::sync_channel(MAX_PENDING_REMOTE_PATHS);
-            let weak = self.self_weak.clone();
-            if let Err(error) = std::thread::Builder::new()
-                .name("argus-meta-remote".into())
-                .spawn(move || worker(weak, rx, false))
-            {
-                crate::diagnostics::warn(
-                    "remote metadata worker creation",
-                    crate::diagnostics::io(&error),
-                );
-                return None;
-            }
-            *slot = Some(tx);
-        }
-        slot.clone()
     }
 
     /// The packaged app a process runs as; schedules resolution on a miss.
@@ -276,17 +210,6 @@ impl MetaStore {
             "pendingPaths":inner.pending.len(), "pendingBytes":inner.pending_bytes,
             "sourceImages":inner.icons.len(), "sourcePngBytes":inner.icons.values().map(|p| p.len()).sum::<usize>()
         })
-    }
-
-    pub fn cache_sizes(&self) -> Option<[crate::diagnostics::memory::Estimate; 2]> {
-        use crate::diagnostics::memory::Estimate;
-        let inner = self.inner.try_read().ok()?;
-        let mut paths = Estimate::sampled_map(&inner.by_path, |path, _| path.capacity());
-        paths += Estimate::map(&inner.pending);
-        paths.bytes += inner.pending_bytes;
-        let mut icons = Estimate::sampled_map(&inner.icons, |_, png| png.len());
-        icons.bytes += Estimate::map(&inner.icon_ids).bytes;
-        Some([paths, icons])
     }
 
     /// PNG bytes of a previously resolved icon.
@@ -413,6 +336,38 @@ impl MetaStore {
 }
 
 #[cfg(windows)]
+fn worker(store: Weak<MetaStore>, rx: Receiver<String>) {
+    // SHGetFileInfo requires COM on the calling thread.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
+    let system_root = windows_directory();
+    while let Ok(path) = rx.recv() {
+        let version = version_info(&path);
+        let icon = extract_icon_png(&path);
+        match store.upgrade() {
+            Some(store) => store.insert(&path, version, icon, &system_root),
+            None => return,
+        }
+    }
+}
+
+#[cfg(windows)]
+fn app_worker(store: Weak<MetaStore>, rx: Receiver<Identity>) {
+    // The shell's Applications folder requires COM on the calling thread.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
+    while let Ok(identity) = rx.recv() {
+        let app = package::resolve(&identity);
+        match store.upgrade() {
+            Some(store) => store.insert_app(identity, app),
+            None => return,
+        }
+    }
+}
+
+#[cfg(windows)]
 pub(crate) fn is_remote_path(path: &str) -> bool {
     let trimmed = path.trim();
     let lower = trimmed.to_ascii_lowercase();
@@ -434,47 +389,10 @@ pub(crate) fn is_remote_path(path: &str) -> bool {
     let bytes = candidate.as_bytes();
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         let root = [u16::from(bytes[0]), u16::from(b':'), u16::from(b'\\'), 0];
-        return unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) } == DRIVE_REMOTE;
+        return unsafe { windows::Win32::Storage::FileSystem::GetDriveTypeW(PCWSTR(root.as_ptr())) }
+            == 4; // DRIVE_REMOTE
     }
     false
-}
-
-#[cfg(windows)]
-fn worker(store: Weak<MetaStore>, rx: Receiver<String>, local: bool) {
-    crate::privilege::lower_current_thread_priority();
-    // SHGetFileInfo and AppsFolder lookups require COM on the calling thread.
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-    }
-    let system_root = windows_directory();
-    let desktop_roots = package::DesktopRoots::current(&system_root);
-    while let Ok(path) = rx.recv() {
-        let mut version = version_info(&path);
-        if local && let Some(app_name) = package::desktop_display_name(&path, &desktop_roots) {
-            version.description = Some(app_name);
-        }
-        let icon = extract_icon_png(&path);
-        match store.upgrade() {
-            Some(store) => store.insert(&path, version, icon, &system_root),
-            None => return,
-        }
-    }
-}
-
-#[cfg(windows)]
-fn app_worker(store: Weak<MetaStore>, rx: Receiver<Identity>) {
-    crate::privilege::lower_current_thread_priority();
-    // The shell's Applications folder requires COM on the calling thread.
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-    }
-    while let Ok(identity) = rx.recv() {
-        let app = package::resolve(&identity);
-        match store.upgrade() {
-            Some(store) => store.insert_app(identity, app),
-            None => return,
-        }
-    }
 }
 
 #[cfg(windows)]
@@ -524,7 +442,7 @@ pub(crate) fn windows_component(path: &str, version: &VersionInfo, system_root: 
 }
 
 /// String fields from an executable's version resource.
-#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VersionInfo {
     pub description: Option<String>,
@@ -791,8 +709,6 @@ mod category_tests {
         let store = MetaStore {
             inner: RwLock::default(),
             queue,
-            remote_queue: Mutex::new(None),
-            self_weak: Weak::new(),
             apps,
             last_sweep: Mutex::new(None),
         };
@@ -835,8 +751,6 @@ mod category_tests {
         let store = MetaStore {
             inner: RwLock::default(),
             queue,
-            remote_queue: Mutex::new(None),
-            self_weak: Weak::new(),
             apps,
             last_sweep: Mutex::new(None),
         };

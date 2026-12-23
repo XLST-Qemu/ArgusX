@@ -36,16 +36,10 @@ pub use ticket::{Prepared, acknowledge, handoff_args, prepare, trusted_handoff};
 /// The administrator copy of Argus the task starts. Argus 0.5 and earlier gave
 /// each copy a name of its own, `argus-admin-<GUID>.exe`, which a record may
 /// still name.
-const IMAGE: &str = "argus-admin.exe";
-const STEM: &str = "argus-admin";
-const LAUNCHER: &str = "argus-launcher.exe";
-const LAUNCHER_STEM: &str = "argus-launcher";
-const ICON: &str = "argus.ico";
-/// How long a grant waits for a file of its own that another process holds.
-/// Security software can scan a program of tens of megabytes just written
-/// into Program Files for longer than `layout::RENAME_WAIT`, and the account
-/// already waits on the grant it asked for.
-const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+const IMAGE: &str = "argusx-admin.exe";
+const STEM: &str = "argusx-admin";
+const LAUNCHER: &str = "argusx-launcher.exe";
+const ICON: &str = "argusx.ico";
 /// A key of the registry hive that holds the Task Scheduler's registrations
 /// (`Schedule\TaskCache`), which reach the disk lazily, as the SCM's do.
 /// Flushing any key writes its whole hive; this one every account may open.
@@ -172,11 +166,6 @@ fn records(dir: &Path) -> bool {
 fn located(id: &str, sid: &str) -> Result<PathBuf> {
     Ok(located_in(directory(id, sid)?, legacy_directory(id, sid)?))
 }
-/// Both folders that may hold the account's administrator startup: the
-/// protected folder's and the one Argus 0.5 or earlier made.
-pub(crate) fn account_folders(id: &str, sid: &str) -> Result<[PathBuf; 2]> {
-    Ok([directory(id, sid)?, legacy_directory(id, sid)?])
-}
 fn located_in(dir: PathBuf, legacy: PathBuf) -> PathBuf {
     let granted = |dir: &Path| dir.join("grant.json").exists();
     // A grant the move has not committed yet (cut short after the launch
@@ -199,7 +188,7 @@ fn grant(id: &str, sid: &str) -> Result<Option<(PathBuf, Grant)>> {
     let path = dir.join("grant.json");
     let data = match fs::read(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        result => util::file_stage("administrator grant record read", &path, result.map_err(io))?,
+        result => result.map_err(io)?,
     };
     if data.len() > 64 * 1024 {
         return Err(13);
@@ -210,33 +199,14 @@ fn grant(id: &str, sid: &str) -> Result<Option<(PathBuf, Grant)>> {
     }
     Ok(Some((dir, record)))
 }
-/// Whether `name` is `<prefix><GUID><suffix>`, compared without ASCII case.
-fn guid_name(name: &str, prefix: &str, suffix: &str) -> bool {
-    name.is_ascii()
-        && name.len() == prefix.len() + 36 + suffix.len()
-        && name[..prefix.len()].eq_ignore_ascii_case(prefix)
-        && name[prefix.len() + 36..].eq_ignore_ascii_case(suffix)
-        && util::valid_guid(&name[prefix.len()..prefix.len() + 36])
-}
-/// A temporary file written in the account's folder before it is renamed into
-/// place.
-fn staged_file(name: &str) -> bool {
-    [
-        ("launcher-", ".exe"),
-        ("image-", ".exe"),
-        ("icon-", ".ico"),
-        ("grant-", ".json"),
-        ("launch-", ".json"),
-    ]
-    .iter()
-    .any(|(prefix, suffix)| guid_name(name, prefix, suffix))
-}
 /// What a record may name: `IMAGE`, or a copy of Argus 0.5 or earlier.
 fn image_name(name: &str) -> bool {
     name.eq_ignore_ascii_case(IMAGE) || legacy_image_name(name)
 }
 fn legacy_image_name(name: &str) -> bool {
-    guid_name(name, "argus-admin-", ".exe")
+    name.strip_prefix("argusx-admin-")
+        .and_then(|s| s.strip_suffix(".exe"))
+        .is_some_and(util::valid_guid)
 }
 /// An administrator copy's file: one a record may name, or the name a
 /// replaced copy keeps while it still runs.
@@ -246,11 +216,9 @@ fn copy_name(name: &str) -> bool {
 /// Whether `path` is an administrator copy of this account's, in its folder
 /// or the one Argus 0.5 or earlier kept.
 pub fn is_copy(path: &Path, id: &str) -> bool {
-    security::current_sid().is_ok_and(|sid| is_account_copy(path, id, &sid))
-}
-/// Whether `path` is an administrator copy of the account `sid`, in its
-/// folder or the one Argus 0.5 or earlier kept.
-pub fn is_account_copy(path: &Path, id: &str, sid: &str) -> bool {
+    let Ok(sid) = security::current_sid() else {
+        return false;
+    };
     let within = |dir: Result<PathBuf>| {
         dir.is_ok_and(|dir| {
             path.parent().is_some_and(|p| {
@@ -259,7 +227,7 @@ pub fn is_account_copy(path: &Path, id: &str, sid: &str) -> bool {
             })
         })
     };
-    (within(directory(id, sid)) || within(legacy_directory(id, sid)))
+    (within(directory(id, &sid)) || within(legacy_directory(id, &sid)))
         && path
             .file_name()
             .and_then(|s| s.to_str())
@@ -287,7 +255,7 @@ pub fn launcher(id: &str) -> Option<PathBuf> {
         .ok()?
         .map(|(_, r)| r)
         .or_else(|| read_launch(&dir).ok())?;
-    let launcher = dir.join("argus-launcher.exe");
+    let launcher = dir.join("argusx-launcher.exe");
     Some(if launcher.is_file() {
         launcher
     } else {
@@ -295,7 +263,7 @@ pub fn launcher(id: &str) -> Option<PathBuf> {
     })
 }
 pub fn launcher_arguments(id: &str) -> String {
-    if launcher(id).is_some_and(|p| p.file_name().is_some_and(|f| f == "argus-launcher.exe")) {
+    if launcher(id).is_some_and(|p| p.file_name().is_some_and(|f| f == "argusx-launcher.exe")) {
         format!("--argus-launch {id}")
     } else {
         String::new()
@@ -305,30 +273,6 @@ pub fn enabled(id: &str) -> bool {
     security::current_sid()
         .ok()
         .is_some_and(|sid| grant(id, &sid).is_ok_and(|r| r.is_some()))
-}
-
-/// Whether the grant starts the program now running as administrator: the
-/// program the grant was given from, which shortcuts and pins start, its
-/// administrator copy, or the Task Manager replacement's interface copy.
-/// Any other copy of Argus, such as a portable one beside an installed one,
-/// runs as it was started rather than opening the granted build.
-pub fn routes_this(id: &str) -> bool {
-    let Ok(current) = std::env::current_exe() else {
-        return false;
-    };
-    is_copy(&current, id)
-        || crate::taskmgr::is_interface_copy(&current)
-        || source(id).is_some_and(|source| same_program(&current, &source))
-}
-
-/// Whether `a` and `b` name the same program file: as resolved where both
-/// exist, else as written, letter case aside.
-fn same_program(a: &Path, b: &Path) -> bool {
-    let named = |path: &Path| path.to_string_lossy().to_lowercase();
-    match (fs::canonicalize(a), fs::canonicalize(b)) {
-        (Ok(a), Ok(b)) => named(&a) == named(&b),
-        _ => named(a) == named(b),
-    }
 }
 
 fn own_token() -> Result<Handle> {
@@ -388,9 +332,7 @@ pub fn status(id: &str) -> Status {
         }
         // Task Scheduler is authoritative even when runtime records are no
         // longer trusted. Keep revocation available for a damaged grant.
-        value.enabled = match task::Scheduler::new()
-            .and_then(|s| util::stage("administrator task presence query", s.exists(id, &sid)))
-        {
+        value.enabled = match task::Scheduler::new().and_then(|s| s.exists(id, &sid)) {
             Ok(enabled) => enabled,
             // Without a grant record the account has revoked administrator
             // startup, or never completed it: a failure has nothing to report.
@@ -477,18 +419,13 @@ fn install_inner(id: &str, sid: &str, enable: bool, maintenance: bool) -> Result
     let dir = directory(id, sid)?;
     let _dir = crate::layout::create_protected(&dir)?;
     use std::os::windows::fs::OpenOptionsExt;
-    let lock = dir.join("install.lock");
-    let _lock = util::file_stage(
-        "administrator install lock",
-        &lock,
-        fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .share_mode(0)
-            .open(&lock)
-            .map_err(io),
-    )?;
+    let _lock = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .open(dir.join("install.lock"))
+        .map_err(io)?;
     // Where the records are until this moves them: Argus 0.5 and earlier
     // kept them in a folder of their own.
     let current_dir = located(id, sid)?;
@@ -544,87 +481,19 @@ fn flush_tasks() -> bool {
     .is_ok()
 }
 
-/// Writes this build's launcher into `dir` in place of the one there, which
-/// may be running: it keeps an aside name until it exits, as the copy does,
-/// and a later sweep deletes it.
+/// Writes this build's launcher into `dir` in place of the one there.
 fn put_launcher(dir: &Path, bytes: &[u8]) -> Result<()> {
     let pending = dir.join(format!("launcher-{}.exe", guid()?));
-    let mut file = crate::layout::new_protected_file(&pending)?;
-    let written = file.write_all(bytes).and_then(|()| file.sync_all());
-    drop(file);
-    let target = dir.join(LAUNCHER);
-    let result = written.map_err(io).and_then(|()| {
-        util::file_stage(
-            "administrator launcher replacement",
-            &target,
-            crate::layout::swap_in_within(&pending, &target, LAUNCHER_STEM, WAIT),
-        )
-    });
-    match result {
-        Ok(swapped) => {
-            swapped.release();
-            Ok(())
-        }
-        Err(code) => {
-            let _ = fs::remove_file(&pending);
-            Err(code)
-        }
-    }
-}
-
-/// Writes this build's icon into `dir` through a staged file and renames it
-/// into place. Removes the staged file if writing, syncing or renaming fails.
-fn put_icon(dir: &Path) -> Result<()> {
-    stage_and_replace(
-        dir,
-        "icon",
-        ".ico",
-        ICON,
-        include_bytes!("../../../../resources/icons/icon.ico"),
-    )
-}
-
-/// Writes `bytes` to a staged file in `dir`, flushes it and renames it over
-/// `target`. Removes the staged file if writing, syncing or renaming fails.
-fn stage_and_replace(
-    dir: &Path,
-    prefix: &str,
-    suffix: &str,
-    target: &str,
-    bytes: &[u8],
-) -> Result<()> {
-    stage_and_replace_with(
-        dir,
-        prefix,
-        suffix,
-        target,
-        bytes,
-        crate::layout::new_protected_file,
-        WAIT,
-    )
-}
-
-fn stage_and_replace_with(
-    dir: &Path,
-    prefix: &str,
-    suffix: &str,
-    target: &str,
-    bytes: &[u8],
-    create: impl FnOnce(&Path) -> Result<fs::File>,
-    wait: std::time::Duration,
-) -> Result<()> {
-    let pending = dir.join(format!("{prefix}-{}{suffix}", guid()?));
-    let mut file = create(&pending)?;
+    let mut file = crate::install::new_protected_file(&pending)?;
     let written = file.write_all(bytes).and_then(|()| file.sync_all());
     drop(file);
     let result = written
         .map_err(io)
-        .and_then(|()| replace_within(&pending, &dir.join(target), wait));
-    if let Err(code) = result {
+        .and_then(|()| replace(&pending, &dir.join(LAUNCHER)));
+    if result.is_err() {
         let _ = fs::remove_file(&pending);
-        return Err(code);
     }
-    Ok(())
+    result
 }
 
 /// Once the account's records are in the protected folder, deletes what
@@ -766,13 +635,18 @@ fn revoke(dir: &Path, mut remove_task: impl FnMut() -> Result<()>) -> Result<()>
     // a trusted record, leave every copy to the next grant or the uninstaller;
     // a running copy stays until a later management operation.
     if let Ok(launch) = read_launch(dir) {
-        sweep(&directory, Some(&launch.image));
+        sweep(dir, Some(&launch.image));
     }
     Ok(())
 }
 fn write_launch(dir: &Path, record: &Grant) -> Result<()> {
-    let bytes = serde_json::to_vec(record).map_err(|_| 13u32)?;
-    stage_and_replace(dir, "launch", ".json", "launch.json", &bytes)
+    let path = dir.join(format!("launch-{}.json", guid()?));
+    let mut file = crate::install::new_protected_file(&path)?;
+    file.write_all(&serde_json::to_vec(record).map_err(|_| 13u32)?)
+        .map_err(io)?;
+    file.sync_all().map_err(io)?;
+    drop(file);
+    replace(&path, &dir.join("launch.json"))
 }
 fn read_launch(dir: &Path) -> Result<Grant> {
     let install_root = crate::layout::root()?;
@@ -846,31 +720,24 @@ pub fn launcher_mode() -> Option<i32> {
         .unwrap_or(0) as i32,
     )
 }
-/// Deletes the administrator copies in `dir` but `keep`, unless they still run:
-/// by name in that pinned folder, never along its path again.
-/// A replaced launcher's aside name and leftover staged files go the same way.
-fn sweep(dir: &crate::cleanup::Directory, keep: Option<&str>) {
-    let stale = |name: &str| {
-        (copy_name(name) && !keep.is_some_and(|keep| keep.eq_ignore_ascii_case(name)))
-            || crate::layout::is_aside(LAUNCHER_STEM, name)
-            || staged_file(name)
-    };
-    for name in dir.names(stale).unwrap_or_default() {
-        let _ = dir.remove_file(&name);
+/// Deletes the administrator copies in `dir` but `keep`, unless they still run.
+fn sweep(dir: &Path, keep: Option<&str>) {
+    if let Ok(files) = fs::read_dir(dir) {
+        for file in files.flatten() {
+            if let Some(name) = file.file_name().to_str()
+                && copy_name(name)
+                && !keep.is_some_and(|keep| keep.eq_ignore_ascii_case(name))
+            {
+                let _ = fs::remove_file(file.path());
+            }
+        }
     }
 }
 /// Puts the file just written at `from` in place of `to`. Security software
 /// that opened either a moment ago refuses the rename for as long as it
-/// reads: this waits that out for up to `WAIT`.
+/// reads: `layout::rename` waits that out, as for the files of the service.
 fn replace(from: &Path, to: &Path) -> Result<()> {
-    replace_within(from, to, WAIT)
-}
-fn replace_within(from: &Path, to: &Path, wait: std::time::Duration) -> Result<()> {
-    util::file_stage(
-        "administrator file replacement",
-        to,
-        crate::layout::rename_within(from, to, wait),
-    )
+    crate::layout::rename(from, to)
 }
 fn guid() -> Result<String> {
     Ok(format!("{:?}", unsafe { CoCreateGuid() }.map_err(win)?)
@@ -1096,146 +963,6 @@ fn remove_runtime(id: &str) -> Result<()> {
     result
 }
 
-/// For portable cleanup: the administrator startup of one account, `sid`,
-/// its scheduled task and its files, in the protected folder and where Argus
-/// 0.5 and earlier kept them. Every other account's grant stays; only the
-/// uninstaller removes all of them (`refresh`). A copy still running is
-/// scheduled for deletion on the next restart, and `Ok(true)` says so only
-/// once Windows has taken that request.
-pub(crate) fn remove_for_cleanup(id: &str, sid: &str) -> Result<bool> {
-    if !argus_core::privilege::is_elevated() {
-        return Err(5);
-    }
-    if !valid_id(id) {
-        return Err(87);
-    }
-    security::validate_sid(sid)?;
-    task::Scheduler::new()?.remove(id, sid)?;
-    let mut locked = false;
-    let mut first_err: Option<u32> = None;
-    for root in [root(id)?, legacy_root(id)?] {
-        match remove_account_in_cleanup(&root, sid, schedule_delete_on_reboot) {
-            Ok(root_locked) => locked |= root_locked,
-            Err(code) => {
-                first_err.get_or_insert(code);
-            }
-        }
-        remove_empty_runtime(&root);
-    }
-    if let Ok(base) = crate::layout::root()
-        && let Ok(Some(base_dir)) = crate::cleanup::Directory::open(&base)
-    {
-        let _ = base_dir.remove_empty();
-        if locked {
-            schedule_folder_on_reboot(&base, schedule_delete_on_reboot);
-        }
-    }
-    match first_err {
-        Some(code) => Err(code),
-        None => Ok(locked),
-    }
-}
-
-/// The files of `sid`'s folder in `root` (`<runtime>\<id>`), and the folder;
-/// the other accounts' folders beside it are never opened. True when a
-/// running copy waits for the next restart, as `schedule` arranged. The
-/// folders holding it are scheduled after it, to go once they are empty.
-fn remove_account_in_cleanup(
-    root: &Path,
-    sid: &str,
-    schedule: impl Fn(&Path) -> Result<()>,
-) -> Result<bool> {
-    security::validate_sid(sid)?;
-    let dir = root.join(sid);
-    let Some(pin) = crate::cleanup::Directory::open(&dir)? else {
-        return Ok(false);
-    };
-    let locked = remove_runtime_files_cleanup(&dir, &schedule)?;
-    let _ = pin.remove_empty();
-    if locked {
-        for folder in [Some(dir.as_path()), Some(root), root.parent()]
-            .into_iter()
-            .flatten()
-        {
-            schedule_folder_on_reboot(folder, &schedule);
-        }
-    }
-    Ok(locked)
-}
-
-/// Deletes the runtime files in `dir`. A copy still running is left to
-/// `schedule`; when that fails too, the copy's own error is returned, as
-/// nothing will delete it.
-fn remove_runtime_files_cleanup(
-    dir: &Path,
-    schedule: impl Fn(&Path) -> Result<()>,
-) -> Result<bool> {
-    let Some(directory) = crate::cleanup::Directory::open(dir)? else {
-        return Ok(false);
-    };
-    let mut locked = false;
-    for file in fs::read_dir(dir).map_err(io)? {
-        let file = file.map_err(io)?;
-        let name = file.file_name();
-        let Some(name_str) = name.to_str() else {
-            continue;
-        };
-        if !runtime_file(name_str) {
-            continue;
-        }
-        match remove_retrying(&directory, name_str) {
-            Ok(()) => {}
-            Err(code @ (5 | 32)) if copy_name(name_str) => {
-                let path = dir.join(name_str);
-                if let Err(scheduled) = schedule(&path) {
-                    argus_core::diagnostics::warn(
-                        "administrator copy reboot deletion",
-                        format!(
-                            "{}; path={}",
-                            argus_core::diagnostics::code(scheduled),
-                            util::log_path(&path)
-                        ),
-                    );
-                    return Err(code);
-                }
-                locked = true;
-            }
-            Err(code) => return Err(code),
-        }
-    }
-    Ok(locked)
-}
-
-/// Asks Windows to delete `path` on the next restart.
-fn schedule_delete_on_reboot(path: &Path) -> Result<()> {
-    use windows::Win32::Storage::FileSystem::{MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW};
-    let wide_path = wide(&path.to_string_lossy());
-    unsafe {
-        MoveFileExW(
-            PCWSTR(wide_path.as_ptr()),
-            None,
-            MOVEFILE_DELAY_UNTIL_REBOOT,
-        )
-    }
-    .map_err(win)
-}
-
-/// A folder left only by a copy waiting for the next restart: Windows
-/// deletes it then if nothing else is in it. A refusal leaves an empty
-/// folder at most, and is only logged.
-fn schedule_folder_on_reboot(path: &Path, schedule: impl Fn(&Path) -> Result<()>) {
-    if let Err(code) = schedule(path) {
-        argus_core::diagnostics::warn(
-            "administrator folder reboot deletion",
-            format!(
-                "{}; path={}",
-                argus_core::diagnostics::code(code),
-                util::log_path(path)
-            ),
-        );
-    }
-}
-
 fn remove_runtime_in(root: &Path) -> Result<()> {
     let Some(guard) = crate::cleanup::Directory::open(root)? else {
         return Ok(());
@@ -1257,11 +984,23 @@ fn remove_runtime_in(root: &Path) -> Result<()> {
 
 fn runtime_file(name: &str) -> bool {
     copy_name(name)
-        || crate::layout::is_aside(LAUNCHER_STEM, name)
-        || ["grant.json", "launch.json", LAUNCHER, ICON, "install.lock"]
-            .iter()
-            .any(|known| name.eq_ignore_ascii_case(known))
-        || staged_file(name)
+        || matches!(
+            name,
+            "grant.json" | "launch.json" | "argusx-launcher.exe" | "argusx.ico" | "install.lock"
+        )
+        || [
+            ("launcher-", ".exe"),
+            ("image-", ".exe"),
+            ("icon-", ".ico"),
+            ("grant-", ".json"),
+            ("launch-", ".json"),
+        ]
+        .iter()
+        .any(|(prefix, suffix)| {
+            name.strip_prefix(prefix)
+                .and_then(|s| s.strip_suffix(suffix))
+                .is_some_and(util::valid_guid)
+        })
 }
 fn remove_runtime_files(dir: &Path) -> Result<()> {
     let Some(directory) = crate::cleanup::Directory::open(dir)? else {
@@ -1294,33 +1033,9 @@ fn remove_retrying(directory: &crate::cleanup::Directory, name: &str) -> Result<
 mod tests {
     use super::*;
     #[test]
-    fn only_the_granted_program_is_the_same_program() {
-        let dir = std::env::temp_dir().join(format!("argus-same-{}", guid().unwrap()));
-        fs::create_dir_all(dir.join("Portable")).unwrap();
-        let installed = dir.join("argus.exe");
-        let portable = dir.join("Portable").join("Argus_0.9.0_x64.exe");
-        fs::write(&installed, b"").unwrap();
-        fs::write(&portable, b"").unwrap();
-        assert!(same_program(&installed, &installed));
-        // Written in another case, or through `..`: the same file.
-        let upper = PathBuf::from(installed.to_string_lossy().to_uppercase());
-        assert!(same_program(&upper, &installed));
-        assert!(same_program(
-            &dir.join("Portable").join("..").join("argus.exe"),
-            &installed
-        ));
-        assert!(!same_program(&portable, &installed));
-        // A granted program since removed still matches only its own path.
-        let removed = dir.join("removed").join("argus.exe");
-        assert!(same_program(&removed, &removed));
-        assert!(!same_program(&installed, &removed));
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
     fn an_unconfigured_host_cannot_create_an_administrator_grant() {
         assert_eq!(
-            install_inner("dev.argus.unsupported-test", "not-a-sid", true, false),
+            install_inner("dev.argusx.unsupported-test", "not-a-sid", true, false),
             Err(50)
         );
     }
@@ -1339,10 +1054,10 @@ mod tests {
         ] {
             assert!(!valid_id(id));
         }
-        assert!(valid_id("dev.argus.taskmanager.admin-test"));
-        assert!(!image_name("argus-admin-../../other.exe"));
+        assert!(valid_id("dev.argusx.taskmanager.admin-test"));
+        assert!(!image_name("argusx-admin-../../other.exe"));
         assert!(image_name(
-            "argus-admin-12345678-1234-1234-1234-123456789abc.exe"
+            "argusx-admin-12345678-1234-1234-1234-123456789abc.exe"
         ));
     }
     #[test]
@@ -1353,12 +1068,10 @@ mod tests {
         for name in [
             "install.lock".into(),
             "grant.json".into(),
-            format!("argus-admin-{nonce}.exe"),
-            "argus-admin.exe".into(),
-            "argus-admin.old.exe".into(),
-            "argus-admin.old-2.exe".into(),
-            "argus-launcher.old.exe".into(),
-            "argus-launcher.old-3.exe".into(),
+            format!("argusx-admin-{nonce}.exe"),
+            "argusx-admin.exe".into(),
+            "argusx-admin.old.exe".into(),
+            "argusx-admin.old-2.exe".into(),
             format!("image-{nonce}.exe"),
             format!("launcher-{nonce}.exe"),
             format!("icon-{nonce}.ico"),
@@ -1391,11 +1104,11 @@ mod tests {
         assert!(!dir.exists());
 
         fs::create_dir(&dir).unwrap();
-        let image = format!("argus-admin-{}.exe", guid().unwrap());
-        let stale = format!("argus-admin-{}.exe", guid().unwrap());
+        let image = format!("argusx-admin-{}.exe", guid().unwrap());
+        let stale = format!("argusx-admin-{}.exe", guid().unwrap());
         let record = Grant {
             image: image.clone(),
-            source: dir.join("argus.exe"),
+            source: dir.join("argusx.exe"),
         };
         fs::write(dir.join("grant.json"), serde_json::to_vec(&record).unwrap()).unwrap();
         fs::write(
@@ -1487,7 +1200,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("argus-retire-{}", guid().unwrap()));
         let legacy = base.join("S-1-5-21-1-2-3-1001");
         fs::create_dir_all(&legacy).unwrap();
-        let copy = format!("argus-admin-{}.exe", guid().unwrap());
+        let copy = format!("argusx-admin-{}.exe", guid().unwrap());
         for name in [
             copy.as_str(),
             "grant.json",
@@ -1527,63 +1240,11 @@ mod tests {
         fs::remove_dir_all(base).unwrap();
     }
     #[test]
-    fn portable_cleanup_removes_only_the_asking_accounts_folder() {
-        let root = std::env::temp_dir().join(format!("argus-accounts-{}", guid().unwrap()));
-        let (mine, theirs) = ("S-1-5-21-1-2-3-1001", "S-1-5-21-1-2-3-1002");
-        for sid in [mine, theirs] {
-            fs::create_dir_all(root.join(sid)).unwrap();
-            for name in ["grant.json", "launch.json", IMAGE, LAUNCHER, ICON] {
-                fs::write(root.join(sid).join(name), b"x").unwrap();
-            }
-        }
-        let never = |_: &Path| -> Result<()> { panic!("nothing is running") };
-        assert_eq!(remove_account_in_cleanup(&root, mine, never), Ok(false));
-        assert!(!root.join(mine).exists());
-        let mut left: Vec<_> = fs::read_dir(root.join(theirs))
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
-        left.sort();
-        assert_eq!(left, [IMAGE, LAUNCHER, ICON, "grant.json", "launch.json"]);
-        // An account without a folder here has nothing to remove.
-        assert_eq!(remove_account_in_cleanup(&root, mine, never), Ok(false));
-        // Only an account's own folder is ever named.
-        assert!(remove_account_in_cleanup(&root, "..", never).is_err());
-        assert!(root.join(theirs).join(IMAGE).exists());
-        fs::remove_dir_all(&root).unwrap();
-    }
-    #[test]
-    fn a_running_copy_counts_as_scheduled_only_once_windows_takes_it() {
-        use std::os::windows::fs::OpenOptionsExt;
-        let dir = std::env::temp_dir().join(format!("argus-reboot-{}", guid().unwrap()));
-        fs::create_dir(&dir).unwrap();
-        fs::write(dir.join(IMAGE), b"running").unwrap();
-        fs::write(dir.join("grant.json"), b"{}").unwrap();
-        let running = fs::OpenOptions::new()
-            .read(true)
-            .share_mode(1)
-            .open(dir.join(IMAGE))
-            .unwrap();
-        let refused = |_: &Path| -> Result<()> { Err(5) };
-        assert_eq!(remove_runtime_files_cleanup(&dir, refused), Err(32));
-        assert!(dir.join(IMAGE).exists());
-        let taken = std::cell::RefCell::new(Vec::new());
-        let take = |path: &Path| -> Result<()> {
-            taken.borrow_mut().push(path.to_path_buf());
-            Ok(())
-        };
-        assert_eq!(remove_runtime_files_cleanup(&dir, take), Ok(true));
-        assert_eq!(*taken.borrow(), [dir.join(IMAGE)]);
-        assert!(!dir.join("grant.json").exists());
-        drop(running);
-        fs::remove_dir_all(&dir).unwrap();
-    }
-    #[test]
     fn interrupted_runtime_cleanup_can_be_retried_after_a_file_is_released() {
         use std::os::windows::fs::OpenOptionsExt;
         let dir = std::env::temp_dir().join(format!("argus-cleanup-{}", guid().unwrap()));
         fs::create_dir(&dir).unwrap();
-        let path = dir.join("argus-launcher.exe");
+        let path = dir.join("argusx-launcher.exe");
         fs::write(&path, b"held image").unwrap();
         let held = fs::OpenOptions::new()
             .read(true)
@@ -1595,170 +1256,6 @@ mod tests {
         drop(held);
         remove_runtime_files(&dir).unwrap();
         remove_runtime_files(&dir).unwrap();
-        fs::remove_dir(dir).unwrap();
-    }
-    #[test]
-    fn staged_file_names_match_only_strict_guid_format_case_insensitively() {
-        let lower = "12345678-1234-1234-1234-123456789abc";
-        let upper = "12345678-1234-1234-1234-123456789ABC";
-        for valid in [
-            format!("icon-{lower}.ico"),
-            format!("ICON-{upper}.ICO"),
-            "Icon-12345678-1234-1234-1234-123456789AbC.Ico".into(),
-            format!("launch-{lower}.json"),
-            format!("LAUNCH-{upper}.JSON"),
-            format!("grant-{lower}.json"),
-            format!("GRANT-{upper}.JSON"),
-            format!("launcher-{lower}.exe"),
-            format!("LAUNCHER-{upper}.EXE"),
-            format!("image-{lower}.exe"),
-            format!("IMAGE-{upper}.EXE"),
-        ] {
-            assert!(staged_file(&valid), "{valid}");
-            assert!(runtime_file(&valid), "{valid}");
-        }
-        for fixed in [
-            "argus.ico",
-            "ARGUS.ICO",
-            "launch.json",
-            "GRANT.JSON",
-            "argus-launcher.exe",
-            "argus-admin.exe",
-            "install.lock",
-        ] {
-            assert!(!staged_file(fixed), "{fixed}");
-            assert!(runtime_file(fixed), "{fixed}");
-        }
-        for invalid in [
-            "icon-.ico",
-            "launch-.json",
-            "icon-12345678-1234-1234-1234-123456789ab.ico",
-            "icon-12345678-1234-1234-1234-123456789abcd.ico",
-            "icon-12345678-1234-1234-1234-123456789abg.ico",
-            "icon-12345678123412341234123456789abcdef0.ico",
-            &format!("icon-{{{lower}}}.ico"),
-            &format!("icon-{lower}.ico.bak"),
-            &format!("icon-{lower}.png"),
-            &format!("xicon-{lower}.ico"),
-            &format!("launch-{lower}.json.bak"),
-            "icon-12345678-1234-1234-1234-123456789ab\u{00e9}.ico",
-            "launcher-unknown.exe",
-        ] {
-            assert!(!staged_file(invalid), "{invalid}");
-            assert!(!runtime_file(invalid), "{invalid}");
-        }
-    }
-    #[test]
-    fn sweep_removes_leftover_staged_files_and_keeps_active_and_unknown_files() {
-        let dir = std::env::temp_dir().join(format!("argus-sweep-{}", guid().unwrap()));
-        fs::create_dir(&dir).unwrap();
-        let nonce = guid().unwrap();
-        let upper = guid().unwrap().to_ascii_uppercase();
-        let icon_bak = format!("icon-{nonce}.ico.bak");
-        let legacy_copy = format!("argus-admin-{nonce}.exe");
-        for name in [
-            IMAGE.into(),
-            "argus-admin.old.exe".into(),
-            legacy_copy,
-            LAUNCHER.into(),
-            "argus-launcher.old.exe".into(),
-            ICON.into(),
-            "launch.json".into(),
-            "grant.json".into(),
-            "install.lock".into(),
-            format!("icon-{nonce}.ico"),
-            format!("ICON-{upper}.ICO"),
-            format!("launch-{nonce}.json"),
-            format!("grant-{nonce}.json"),
-            format!("launcher-{nonce}.exe"),
-            format!("image-{nonce}.exe"),
-            "icon-.ico".into(),
-            icon_bak.clone(),
-            "notes.txt".into(),
-        ] {
-            fs::write(dir.join(name), b"x").unwrap();
-        }
-        let directory = crate::cleanup::Directory::open(&dir).unwrap().unwrap();
-        sweep(&directory, Some(IMAGE));
-        let mut remaining: Vec<_> = fs::read_dir(&dir)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
-        remaining.sort();
-        let mut expected = vec![
-            IMAGE.to_owned(),
-            LAUNCHER.to_owned(),
-            ICON.to_owned(),
-            "grant.json".to_owned(),
-            "icon-.ico".to_owned(),
-            icon_bak,
-            "install.lock".to_owned(),
-            "launch.json".to_owned(),
-            "notes.txt".to_owned(),
-        ];
-        expected.sort();
-        assert_eq!(remaining, expected);
-        drop(directory);
-        fs::remove_dir_all(dir).unwrap();
-    }
-    #[test]
-    fn staged_file_is_removed_when_write_or_rename_fails() {
-        use std::os::windows::fs::OpenOptionsExt;
-        let dir = std::env::temp_dir().join(format!("argus-stage-{}", guid().unwrap()));
-        fs::create_dir(&dir).unwrap();
-        let list = || {
-            let mut names: Vec<_> = fs::read_dir(&dir)
-                .unwrap()
-                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-                .collect();
-            names.sort();
-            names
-        };
-        let create = |path: &Path| fs::File::create_new(path).map_err(io);
-        let wait = std::time::Duration::from_millis(100);
-
-        for (prefix, suffix, target) in [("icon", ".ico", ICON), ("launch", ".json", "launch.json")]
-        {
-            let target_path = dir.join(target);
-            fs::write(&target_path, b"old").unwrap();
-            // Open without FILE_SHARE_DELETE, forcing MoveFileExW to fail.
-            let held = fs::OpenOptions::new()
-                .read(true)
-                .share_mode(1)
-                .open(&target_path)
-                .unwrap();
-            let err = stage_and_replace_with(&dir, prefix, suffix, target, b"new", create, wait)
-                .unwrap_err();
-            assert!(matches!(err, 5 | 32), "{target}: {err}");
-            assert_eq!(fs::read(&target_path).unwrap(), b"old");
-            assert_eq!(list(), [target]);
-            drop(held);
-
-            // A write failure also drops the handle and removes the staged file.
-            let read_only_create = |path: &Path| {
-                fs::File::create_new(path).map_err(io)?;
-                fs::File::open(path).map_err(io)
-            };
-            let err = stage_and_replace_with(
-                &dir,
-                prefix,
-                suffix,
-                target,
-                b"new",
-                read_only_create,
-                wait,
-            )
-            .unwrap_err();
-            assert_eq!(err, 5, "{target}: {err}");
-            assert_eq!(fs::read(&target_path).unwrap(), b"old");
-            assert_eq!(list(), [target]);
-
-            // Once released, replacement succeeds with no staged file left.
-            stage_and_replace_with(&dir, prefix, suffix, target, b"new", create, wait).unwrap();
-            assert_eq!(fs::read(&target_path).unwrap(), b"new");
-            assert_eq!(list(), [target]);
-            fs::remove_file(&target_path).unwrap();
-        }
         fs::remove_dir(dir).unwrap();
     }
 }

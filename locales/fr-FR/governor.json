@@ -1,0 +1,473 @@
+{
+  "common": {
+    "unavailable": "Indisponible",
+    "loading": "Chargement…",
+    "enabled": "Activé",
+    "disabled": "Désactivé"
+  },
+  "page": {
+    "loading": "Chargement de l'ordonnancement des processus…"
+  },
+  "profile": {
+    "slot": "Profil {index}",
+    "renamePlaceholder": "Nom personnalisé ; vide pour le nom par défaut",
+    "saveName": "Enregistrer le nom",
+    "import": "Importer",
+    "export": "Exporter",
+    "importConfirmTitle": "Remplacer le profil actuel ?",
+    "importConfirmBody": "Le profil actif contient déjà des règles ou des masques. L'importation remplacera tout son contenu.",
+    "importConfirm": "Importer et remplacer",
+    "imported": "Profil d'ordonnancement importé.",
+    "exported": "Profil d'ordonnancement exporté.",
+    "jsonFilter": "Fichiers de profil"
+  },
+  "gamemode": {
+    "on": "Mode scénario : activé",
+    "off": "Mode scénario : désactivé",
+    "statusOn": "Mode scénario actif",
+    "statusOff": "Règles ordinaires actives",
+    "hotkey": "Raccourci du mode scénario",
+    "hotkeyDesc": "Saisissez une combinaison puis cliquez sur Enregistrer (ex. Ctrl+Alt+G) ; utilisez l'interrupteur à droite",
+    "saveHotkey": "Enregistrer",
+    "title": "Mode scénario",
+    "desc": "Active les règles du mode scénario et lance les programmes associés ; la désactivation restaure les règles ordinaires",
+    "enabled": "Mode scénario activé : règles du mode scénario actives",
+    "enabledWithPrograms": "Mode scénario activé : règles actives, {count} programme(s) lancé(s)",
+    "disabled": "Mode scénario désactivé : règles ordinaires restaurées",
+    "disabledWithPrograms": "Mode scénario désactivé : règles restaurées, {count} programme(s) lancé(s)",
+    "launchFailed": "Échec du lancement : {error}",
+    "launches": "Actions de lancement",
+    "launchesSummary": "{on_enable} programme(s) à l'activation, {on_disable} à la désactivation",
+    "launchesTitle": "Modifier les actions du mode scénario",
+    "onEnable": "Exécuter à l'activation",
+    "onDisable": "Exécuter à la désactivation",
+    "addAction": "Ajouter un programme"
+  },
+  "rules": {
+    "ordinary": "Règles ordinaires",
+    "ordinaryDesc": "Règles de processus et de threads appliquées en fonctionnement normal",
+    "game": "Règles du mode scénario",
+    "gameDesc": "Règles dédiées actives uniquement lorsque le mode scénario est activé",
+    "add": "Nouvelle règle",
+    "empty": "Aucune règle",
+    "emptyDesc": "Créez une règle pour appliquer automatiquement des réglages aux processus correspondants",
+    "unnamed": "Règle sans nom",
+    "serviceMatch": "Service : {service}",
+    "edit": "Modifier",
+    "delete": "Supprimer",
+    "deleteTitle": "Supprimer la règle ?",
+    "deleteBody": "Supprimer la règle « {name} » ? Les processus régulés retrouveront leur état d'origine.",
+    "enabled": "Activée",
+    "noActions": "Aucune action d'ordonnancement",
+    "affinitySet": "Affinité {mask}",
+    "cpuSetsSet": "CPU Sets définis",
+    "ioPrioritySet": "I/O : {priority}",
+    "memoryPrioritySet": "Mémoire : {priority}",
+    "boostOn": "Boost : oui",
+    "boostOff": "Boost : non",
+    "idealSet": "Cœur idéal défini",
+    "threadsCount": "{count} règle(s) de thread",
+    "launchSet": "Action de lancement",
+    "efficiencyOn": "Efficacité : oui",
+    "efficiencyOff": "Efficacité : non",
+    "statsApplied": "Appliquées {count}",
+    "statsLaunched": "Lancés {count}",
+    "statsDenied": "Refusées {count}",
+    "configurePrivilege": "Configurer les droits",
+    "namePlaceholder": "Exécutable, ex. chrome.exe ou msedge*",
+    "servicePlaceholder": "Nom du service (facultatif), ex. Audiosrv",
+    "affinityPlaceholder": "Masque hex, ex. 0xFF",
+    "cpuSetsPlaceholder": "IDs processeur séparés par des virgules",
+    "idealCustomPlaceholder": "ID de cœur",
+    "launchProgram": "Chemin du programme",
+    "launchArgs": "Arguments de ligne de commande",
+    "launchCommand": "Ligne de commande",
+    "nameHint": "Filtre sur l'exécutable (* et ? pris en charge) ; un nom de service est prioritaire",
+    "serviceHint": "Pour les hôtes partagés tels que svchost.exe ; filtre sur le service (* et ? pris en charge)",
+    "affinityHint": "Masque hex du groupe 0 ; choisissez un préréglage ou cochez des cœurs — tout décocher rétablit Non défini",
+    "cpuSetsHint": "IDs CPU Sets séparés par des virgules ; tout coché ou vide autorise tous les cœurs",
+    "launchProgramHint": "Programme lancé à l'apparition du processus, ex. C:\\Tools\\helper.exe",
+    "launchArgsHint": "Arguments facultatifs transmis au programme lancé",
+    "launchCommandHint": "Commande exécutée lorsque le chemin du programme est vide",
+    "priorityLabel": "Priorité du processus",
+    "efficiency": "Mode efficacité",
+    "ioPriority": "Priorité I/O",
+    "memoryPriority": "Priorité mémoire",
+    "unset": "Non défini",
+    "boostEnabled": "Activé",
+    "boostDisabled": "Désactivé",
+    "editTitle": "Modifier la règle d'ordonnancement",
+    "name": "Nom du processus",
+    "service": "Service hébergé",
+    "launch": "Programme compagnon",
+    "threadRules": "Sous-règles de threads",
+    "threadRulesHint": "Filtrez les threads par description ou module initial (* et ?) pour régler priorité, boost ou cœur idéal",
+    "addThreadRule": "Ajouter une règle de thread",
+    "threadDescPlaceholder": "Motif de description ; vide correspond à tous",
+    "threadModulePlaceholder": "Motif de module, ex. *render.dll",
+    "priority": {
+      "realtime": "Temps réel",
+      "high": "Haute",
+      "aboveNormal": "Supérieure à la normale",
+      "normal": "Normale",
+      "belowNormal": "Inférieure à la normale",
+      "idle": "Inactive"
+    },
+    "ideal": {
+      "pCore": "Cœurs P (P)",
+      "eCore": "Cœurs E (E)",
+      "lpECore": "Cœurs LP E (LP E)",
+      "custom": "Cœur spécifique"
+    },
+    "cpuCapSet": "Plafond CPU {value}%",
+    "memoryCapSet": "Plafond mémoire {value} MB",
+    "whenCpuSummary": "CPU > {value}%",
+    "whenMemSummary": "Mémoire > {value} MB",
+    "whenForSecsSummary": "Quand : {cond} pendant {secs}s",
+    "whenInstantSummary": "Quand : {cond}",
+    "when": {
+      "label": "Déclencheur conditionnel (vide pour appliquer dès l’apparition)",
+      "cpuAbove": "CPU supérieur à (%)",
+      "memoryAbove": "Plage de travail supérieure à (MB)",
+      "forSecs": "Durée (s)",
+      "invalid": "Condition invalide : CPU entre 0.1–100, mémoire entre 1–1048576 MB et durée jusqu’à 86400 s."
+    },
+    "jobQuota": {
+      "label": "Quota strict de Job (vide pour illimité)"
+    },
+    "coreRule": "Règle de cœur",
+    "coreRuleHint": "Premier plan : tant que ce processus est actif, les autres processus ordinaires sont regroupés dans la zone d’isolement ; Arrière-plan : seul ce processus est placé dans la zone d’isolement. Choisissez d’abord les cœurs d’isolement ci-dessous ; l’affinité ou les CPU Sets explicites ont priorité.",
+    "timeSliceSet": "Tranche de temps : {value}",
+    "coreRuleSet": "Règle de cœur : {rule}"
+  },
+  "masks": {
+    "add": "Nouveau masque",
+    "title": "Préréglages de masques",
+    "desc": "Enregistrez des combinaisons de cœurs réutilisables dans les règles et l'ordonnancement en direct",
+    "empty": "Aucun masque enregistré",
+    "emptyDesc": "Créez un préréglage de masque pour le réutiliser dans vos règles",
+    "custom": "Masque personnalisé {index}",
+    "summary": "Masque {mask} · CPU Sets : {sets}",
+    "deleteTitle": "Supprimer le masque ?",
+    "deleteBody": "Supprimer le préréglage de masque « {name} » ?",
+    "editTitle": "Modifier le masque",
+    "selectHint": "Sélectionnez les processeurs logiques inclus dans ce préréglage",
+    "cpus": "Cœurs du processeur",
+    "current": "Masque actuel : {mask}",
+    "name": "Nom du préréglage"
+  },
+  "dialog": {
+    "close": "Fermer",
+    "apply": "Appliquer",
+    "process": "{name} (PID {pid})"
+  },
+  "topology": {
+    "all": "Tous",
+    "pCores": "Cœurs P (P)",
+    "eCores": "Cœurs E (E)",
+    "lpECores": "Cœurs LP E (LP E)",
+    "withoutSmt": "Sans SMT",
+    "cluster": "Cluster de cache {index}",
+    "noPresets": "Aucun préréglage",
+    "unavailable": "Topologie CPU indisponible"
+  },
+  "scheduling": {
+    "priorities": "Priorité I/O et mémoire",
+    "affinity": {
+      "label": "Affinité du processeur",
+      "placeholder": "Saisir un masque hex, ex. 0xFF",
+      "invalid": "Masque invalide ; saisissez un entier hex 64 bits non nul"
+    },
+    "cpuSets": {
+      "label": "CPU Sets",
+      "all": "Tous les cœurs",
+      "placeholder": "Saisir les IDs CPU Sets séparés par des virgules",
+      "invalid": "Format CPU Sets invalide",
+      "unknown": "ID de processeur inconnu : {id}"
+    },
+    "ideal": {
+      "label": "Processeur idéal",
+      "any": "Tous",
+      "placeholder": "Saisir l'ID du processeur",
+      "cpuSet": "Cœur {id}",
+      "invalid": "ID de processeur idéal invalide",
+      "unknown": "ID de processeur inconnu : {id}"
+    },
+    "ioPriority": {
+      "label": "Priorité I/O",
+      "veryLow": "Très basse",
+      "low": "Basse",
+      "normal": "Normale",
+      "high": "Haute",
+      "critical": "Critique (noyau)"
+    },
+    "memoryPriority": {
+      "label": "Priorité mémoire",
+      "veryLow": "Très basse",
+      "low": "Basse",
+      "medium": "Moyenne",
+      "belowNormal": "Inférieure à la normale",
+      "normal": "Normale"
+    },
+    "priorityBoost": {
+      "label": "Boost dynamique de priorité"
+    },
+    "xlstBoundTitle": "Pris en charge par XLST-ACE",
+    "xlstBoundBody": "Règle active : {summary}. Les règles automatiques ont cédé la main ; les modifications manuelles peuvent être remplacées par XLST-ACE.",
+    "jobQuota": {
+      "label": "Quota strict de ressources Job",
+      "none": "Aucun quota strict",
+      "cpuReadout": "Plafond CPU {value}%",
+      "memReadout": "Plafond validé {value} MB",
+      "cpuCap": "Plafond CPU strict (%)",
+      "cpuPlaceholder": "0.5–100, vide sans limite",
+      "memoryCap": "Plafond mémoire validée (MB)",
+      "memoryPlaceholder": "Min. 16 MB, vide sans limite",
+      "clear": "Lever le quota",
+      "hint": "Applique des plafonds stricts de processeur et de mémoire privée via un Job Object du noyau tout en autorisant les processus enfants à s’en détacher.",
+      "invalidCpu": "Plafond CPU invalide ; saisissez un nombre entre 0.5 et 100",
+      "invalidMemory": "Plafond mémoire invalide ; saisissez un entier entre 16 et 1048576 MB"
+    },
+    "timeSlice": {
+      "label": "Tranche de temps (classe d’ordonnancement Job)",
+      "hint": "Règle la tranche de temps des threads via Job Object SchedulingClass (classes 0–9, standard 5). Modifie le temps d’exécution par tour d’ordonnancement, pas la priorité. Les classes supérieures à Standard nécessitent les droits administrateur.",
+      "longest": "La plus longue",
+      "veryLong": "Très longue",
+      "mediumLong": "Moyennement longue",
+      "slightlyLong": "Un peu longue",
+      "standard": "Standard",
+      "slightlyShort": "Un peu courte",
+      "mediumShort": "Moyennement courte",
+      "shorter": "Plus courte",
+      "veryShort": "Très courte",
+      "shortest": "La plus courte"
+    }
+  },
+  "threads": {
+    "searchPlaceholder": "Filtrer par TID, module ou description",
+    "refresh": "Actualiser",
+    "empty": "Aucun thread",
+    "noMatch": "Aucun thread correspondant",
+    "noDescription": "Aucune description",
+    "select": "Cliquez sur un thread ci-dessus pour voir et régler sa priorité, son cœur idéal et ses CPU Sets",
+    "gone": "Le thread sélectionné s'est terminé",
+    "columns": {
+      "tid": "TID",
+      "module": "Module / Adresse",
+      "description": "Description",
+      "state": "État",
+      "priority": "Priorité",
+      "switches": "Changements de contexte"
+    },
+    "priority": "Priorité du thread",
+    "priorityLevels": {
+      "idle": "Inactive (-15)",
+      "lowest": "La plus basse (-2)",
+      "belowNormal": "Inférieure à la normale (-1)",
+      "normal": "Normale (0)",
+      "aboveNormal": "Supérieure à la normale (+1)",
+      "highest": "La plus haute (+2)",
+      "timeCritical": "Temps critique (+15)"
+    },
+    "boost": "Boost dynamique de priorité",
+    "controls": "Contrôles du thread",
+    "resume": "Reprendre",
+    "suspend": "Suspendre",
+    "selected": "Thread {tid} sélectionné (dynamique {dynamic} · base {base})",
+    "state": {
+      "suspended": "Suspendu",
+      "initialized": "Initialisé",
+      "ready": "Prêt",
+      "running": "En cours",
+      "standby": "En réserve",
+      "waiting": "En attente",
+      "terminated": "Terminé",
+      "transition": "Transition",
+      "deferredReady": "Prêt différé",
+      "unknown": "Inconnu"
+    },
+    "terminate": {
+      "action": "Terminer",
+      "title": "Terminer le thread ?",
+      "confirm": "Terminer le thread",
+      "body": "Terminer le thread {tid} de {name} (PID {pid}) ? L'arrêt forcé d'un thread peut bloquer ou faire planter le processus."
+    }
+  },
+  "dryRun": {
+    "toggle": "Mode simulation",
+    "bannerTitle": "Le mode simulation est activé",
+    "bannerDesc": "Les règles, la garde mémoire et le blocage IFEO sont uniquement simulés et journalisés ci-dessous sans modifier les processus ni le registre."
+  },
+  "xlst": {
+    "title": "Synergie et anti-conflit XLST-ACE",
+    "desc": "Lorsque XLST-ACE est actif ou qu’une règle correspond, ArgusX lui cède automatiquement la priorité afin d’éviter les doublons d’affinité, de Mode Jeu et de nettoyage mémoire",
+    "stateNotInstalled": "Non détecté",
+    "notInstalledDesc": "XLST-ACE n’a pas été détecté sur ce système. La cession anti-conflit et les actions liées s’activeront dès son installation ou son lancement.",
+    "stateRunningDeluxe": "Actif · Deluxe",
+    "stateRunningStd": "Actif · Standard",
+    "stateInstalledIdle": "Installé · En veille",
+    "yieldedPill": "Priorité cédée",
+    "rulesCount": "{count} règles d’affinité",
+    "rulesBound": "{count} règles d’affinité · Actif : {targets}",
+    "coreIsolationMask": "Isolation de cœurs : Activée (masque {mask})",
+    "coreIsolationOn": "Isolation de cœurs : Activée",
+    "coreIsolationOff": "Isolation de cœurs : Désactivée",
+    "gamemodeActive": "Mode Jeu : Gère {target}",
+    "gamemodeWatch": "Mode Jeu : Surveillance",
+    "gamemodeIdle": "Mode Jeu : Veille",
+    "autoCleanOn": "Nettoyage mémoire auto : Activé ({threshold}%)",
+    "autoCleanOff": "Nettoyage mémoire auto : Désactivé",
+    "openMain": "Ouvrir XLST-ACE",
+    "openGamemode": "Panneau Mode Jeu",
+    "cleanMemory": "Nettoyage mémoire approfondi",
+    "cleanTriggered": "Nettoyage approfondi de la mémoire demandé à XLST-ACE."
+  },
+  "block": {
+    "title": "Blocage de programmes IFEO sans surcoût",
+    "desc": "Interrompt immédiatement le lancement des exécutables listés sans surveillance en arrière-plan ; ne gère que les entrées créées par ArgusX sans jamais écraser un débogueur tiers",
+    "placeholder": "Nom d’exécutable, ex. updater.exe",
+    "add": "Bloquer",
+    "empty": "Aucun programme bloqué",
+    "count": "{count} bloqués",
+    "errorInvalid": "Saisissez un nom de fichier .exe valide sans chemin ni caractère générique.",
+    "errorProtected": "{name} est un composant système critique, un gestionnaire des tâches ou un outil partenaire et ne peut pas être bloqué."
+  },
+  "events": {
+    "title": "Journal des actions de gouvernance",
+    "desc": "Historique en direct des 500 derniers événements : règles appliquées, réductions mémoire et cessions XLST-ACE",
+    "count": "{count} entrées",
+    "searchPlaceholder": "Filtrer par processus, PID, type ou détail…",
+    "clear": "Effacer le journal",
+    "dryRunTag": "Simulation",
+    "empty": "Aucun événement de gouvernance enregistré",
+    "noMatch": "Aucun événement correspondant",
+    "kind": {
+      "ruleApplied": "Règle appliquée",
+      "ruleRestored": "Règle rétablie",
+      "ruleLaunch": "Lancement lié",
+      "memoryGuardTrim": "Réduction mémoire",
+      "yieldedToXlst": "Cédé à XLST"
+    }
+  },
+  "inspector": {
+    "title": "Inspecteur approfondi du processus",
+    "tab": {
+      "threads": "Threads",
+      "modules": "Modules",
+      "memoryMap": "Carte mémoire",
+      "waitChain": "Chaîne d’attente",
+      "handles": "Handles",
+      "files": "Fichiers"
+    },
+    "modules": {
+      "searchPlaceholder": "Rechercher nom, base, version, éditeur ou chemin…",
+      "revealHint": "Cliquez sur une ligne pour afficher le fichier dans l’Explorateur",
+      "count": "{shown} sur {total} modules chargés",
+      "empty": "Impossible de lire les modules ou aucun module en mode utilisateur",
+      "noMatch": "Aucun module correspondant",
+      "col": {
+        "name": "Module",
+        "base": "Base",
+        "size": "Taille",
+        "version": "Version",
+        "publisher": "Éditeur",
+        "path": "Chemin"
+      }
+    },
+    "memoryMap": {
+      "searchPlaceholder": "Rechercher adresse de base, type, protection ou fichier mappé…",
+      "privateCommitted": "Privée validée",
+      "imageCommitted": "Image validée",
+      "mappedCommitted": "Mappée validée",
+      "shareableCommitted": "Partageable validée",
+      "totalReserved": "Total réservé",
+      "executable": "Exécutable",
+      "incomplete": "Espace d’adressage vaste ; analyse arrêtée au plafond de sécurité avec affichage partiel.",
+      "truncated": "Affichage des {shown} premières régions sur {total} ; affinez par la recherche.",
+      "empty": "Aucune région de mémoire virtuelle lisible",
+      "noMatch": "Aucune région correspondante",
+      "kind": {
+        "image": "Image",
+        "mapped": "Mappée",
+        "shareable": "Partageable",
+        "private": "Privée"
+      },
+      "col": {
+        "base": "Base",
+        "kind": "Type",
+        "committed": "Validée",
+        "reserved": "Réservée",
+        "protection": "Protection",
+        "mappedFile": "Fichier mappé / détail"
+      }
+    },
+    "waitChain": {
+      "searchPlaceholder": "Rechercher numéro de thread, objet d’attente, nom ou détenteur…",
+      "selfRefused": "L’analyse des chaînes d’attente sur ArgusX lui-même est ignorée pour éviter tout interblocage.",
+      "summary": "{total} threads · {analyzed} analysés · {skipped} ignorés",
+      "deadlockDetected": "Cycle d’interblocage détecté",
+      "deadlockBadge": "Interblocage",
+      "busyBadge": "Sonde occupée",
+      "normalBadge": "Aucun blocage",
+      "untitledWindow": "Fenêtre sans titre",
+      "hungBannerTitle": "Fenêtre principale ne répondant pas détectée",
+      "hungWindowItem": "Thread {tid} : {title}",
+      "threadHead": "Thread {tid}",
+      "busyNotice": "La sonde de chaîne d’attente est occupée ; cliquez sur Actualiser dans un instant.",
+      "healthy": "Tous les threads inspectés fonctionnent normalement sans attente de verrou ni blocage inter-processus.",
+      "noMatch": "Aucune chaîne d’attente correspondante",
+      "object": {
+        "criticalSection": "Section critique",
+        "sendMessage": "Message de fenêtre",
+        "mutex": "Mutex",
+        "alpc": "Appel de procédure local",
+        "com": "Appel de composant",
+        "threadWait": "Attente de thread",
+        "processWait": "Attente de processus",
+        "comActivation": "Activation de composant",
+        "socketIo": "Socket réseau",
+        "smbIo": "Fichier réseau",
+        "unknown": "Objet de synchronisation"
+      }
+    },
+    "handles": {
+      "searchPlaceholder": "Rechercher valeur de handle, type, nom ou accès…",
+      "count": "Affichage de {shown} sur {total} handles",
+      "incomplete": "La table des handles est volumineuse ; l'analyse s'est arrêtée à la limite de sécurité et n'affiche qu'une partie.",
+      "empty": "Aucun handle lisible",
+      "noMatch": "Aucun handle correspondant",
+      "col": {
+        "handle": "Handle",
+        "type": "Type",
+        "name": "Nom / chemin",
+        "access": "Accès"
+      }
+    },
+    "files": {
+      "searchPlaceholder": "Rechercher valeur de handle, accès ou chemin de fichier…",
+      "revealHint": "Cliquez sur une ligne pour afficher le fichier dans l’Explorateur de fichiers",
+      "count": "Affichage de {shown} sur {total} fichiers ouverts",
+      "incomplete": "L'analyse des handles de fichiers s'est arrêtée à la limite de sécurité et n'affiche qu'une partie.",
+      "empty": "Aucun fichier de disque ouvert",
+      "noMatch": "Aucun fichier correspondant",
+      "col": {
+        "handle": "Handle",
+        "path": "Chemin",
+        "access": "Accès"
+      }
+    }
+  },
+  "coreRule": {
+    "foreground": "Premier plan",
+    "background": "Arrière-plan"
+  },
+  "coreIsolation": {
+    "title": "Isolement des cœurs",
+    "off": "Aucun cœur d’isolement : les règles de cœur ne font rien. Modifiez et cochez des cœurs d’isolement pour que les processus au premier plan utilisent la zone de premier plan et les autres soient regroupés dans la zone d’isolement.",
+    "summary": "Cœurs d’isolement : CPU {cpus} (masque {mask}) ; les autres cœurs forment la zone de premier plan. S’applique uniquement aux règles avec une règle de cœur Premier plan ou Arrière-plan.",
+    "summaryNoCpus": "Masque d’isolement {mask} (topologie CPU non chargée, impossible de lister les cœurs)",
+    "editTitle": "Choisir les cœurs d’isolement",
+    "hint": "Cochez les processeurs logiques de la zone d’isolement ; les autres cœurs du groupe 0 forment la zone de premier plan. Les deux zones doivent être non vides.",
+    "clear": "Désactiver"
+  }
+}

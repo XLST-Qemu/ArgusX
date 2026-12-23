@@ -22,8 +22,7 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::Pipes::{GetNamedPipeClientProcessId, ImpersonateNamedPipeClient};
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentThread, OpenProcess, OpenProcessToken, OpenThreadToken,
-    PROCESS_QUERY_LIMITED_INFORMATION,
+    GetCurrentProcess, GetCurrentThread, OpenProcessToken, OpenThreadToken,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -193,68 +192,6 @@ pub(crate) fn sandboxed(token: HANDLE) -> Result<bool> {
     Ok(app_container != 0)
 }
 
-/// The token's integrity level as its RID: 0x2000 is medium, 0x3000 high;
-/// 0 when the label has none.
-fn integrity(token: HANDLE) -> Result<u32> {
-    let mut data = [0u64; 64];
-    let mut size = 0;
-    unsafe {
-        GetTokenInformation(
-            token,
-            TokenIntegrityLevel,
-            Some(data.as_mut_ptr().cast()),
-            std::mem::size_of_val(&data) as u32,
-            &mut size,
-        )
-    }
-    .map_err(win)?;
-    let sid = unsafe { (*data.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid };
-    let count = unsafe { *GetSidSubAuthorityCount(sid) };
-    Ok(if count == 0 {
-        0
-    } else {
-        unsafe { *GetSidSubAuthority(sid, u32::from(count) - 1) }
-    })
-}
-
-/// Whether a token is the owner's, not sandboxed, at medium integrity or
-/// above: a process the owner's own pipes deal with, on either end.
-pub(crate) fn owners_peer(token: HANDLE, owner: &str) -> Result<bool> {
-    Ok(token_user(token)? == owner && unconfined(token)?)
-}
-
-/// What `owners_peer` asks beyond the account: not sandboxed, at medium
-/// integrity or above.
-fn unconfined(token: HANDLE) -> Result<bool> {
-    Ok(!sandboxed(token)? && integrity(token)? >= 0x2000)
-}
-
-/// Whether to take the connection at the client end of `pipe` to a worker: no
-/// when the client process's own token, read as the connection arrives, is
-/// sandboxed or below medium integrity. Such a process may open the pipe for
-/// reading, though never for writing a request, and would hold a worker until
-/// the read timed out. What cannot be read (the client gone, or its process or
-/// token kept from the service) is taken: `authenticate` still decides, by the
-/// token the request comes with, as before this check.
-///
-/// This is not that decision. The process's token is not always the one its
-/// connecting thread impersonates: a confined process holding an unconfined
-/// token could connect as it and pass `authenticate`, and is turned away here.
-/// Argus's own clients connect as their process.
-pub(crate) fn may_connect(pipe: HANDLE) -> bool {
-    let confined = || -> Result<bool> {
-        let mut pid = 0;
-        unsafe { GetNamedPipeClientProcessId(pipe, &mut pid) }.map_err(win)?;
-        let process = Handle(
-            unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.map_err(win)?,
-        );
-        let mut token = HANDLE::default();
-        unsafe { OpenProcessToken(process.0, TOKEN_QUERY, &mut token) }.map_err(win)?;
-        Ok(!unconfined(Handle(token).0)?)
-    };
-    !confined().unwrap_or(false)
-}
-
 /// Identification-only impersonation is enough to read the token. Always
 /// revert before executing an operation, including every error path.
 pub fn authenticate(pipe: HANDLE, owner: &str) -> Result<u32> {
@@ -264,7 +201,24 @@ pub fn authenticate(pipe: HANDLE, owner: &str) -> Result<u32> {
         unsafe { OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, true, &mut token) }
             .map_err(win)?;
         let token = Handle(token);
-        if !owners_peer(token.0, owner)? {
+        if token_user(token.0)? != owner || sandboxed(token.0)? {
+            return Err(5);
+        }
+        let mut data = [0u64; 64];
+        let mut size = 0;
+        unsafe {
+            GetTokenInformation(
+                token.0,
+                TokenIntegrityLevel,
+                Some(data.as_mut_ptr().cast()),
+                std::mem::size_of_val(&data) as u32,
+                &mut size,
+            )
+        }
+        .map_err(win)?;
+        let sid = unsafe { (*data.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid };
+        let count = unsafe { *GetSidSubAuthorityCount(sid) };
+        if count == 0 || unsafe { *GetSidSubAuthority(sid, u32::from(count) - 1) } < 0x2000 {
             return Err(5);
         }
         let mut pid = 0;
@@ -405,20 +359,13 @@ impl PathError {
         }
     }
 
-    pub(crate) fn unsafe_reason(self) -> std::result::Result<UnsafeReason, u32> {
-        match self {
-            Self::Os(code) => Err(code),
-            Self::Writable => Ok(UnsafeReason::Writable),
-            Self::Owner => Ok(UnsafeReason::Owner),
-            Self::ReparsePoint => Ok(UnsafeReason::ReparsePoint),
-            Self::Permissions => Ok(UnsafeReason::Permissions),
-        }
-    }
-
     pub(crate) fn code_for(self, path: &Path, install_dir: &Path) -> u32 {
-        let reason = match self.unsafe_reason() {
-            Ok(reason) => reason,
-            Err(code) => return code,
+        let reason = match self {
+            Self::Os(code) => return code,
+            Self::Writable => UnsafeReason::Writable,
+            Self::Owner => UnsafeReason::Owner,
+            Self::ReparsePoint => UnsafeReason::ReparsePoint,
+            Self::Permissions => UnsafeReason::Permissions,
         };
         match classify_protected_path(path, install_dir) {
             Some(target) => crate::util::unsafe_path_code(target, reason),
@@ -430,7 +377,7 @@ impl PathError {
 fn classify_protected_path(path: &Path, install_dir: &Path) -> Option<UnsafeTarget> {
     let legacy = install_dir
         .parent()
-        .map(|parent| parent.join(crate::util::LEGACY_RUNTIME));
+        .map(|parent| parent.join(crate::layout::LEGACY_RUNTIME));
     classify_protected_path_in(path, install_dir, legacy.as_deref())
 }
 
@@ -459,7 +406,7 @@ fn classify_protected_path_in(
     None
 }
 
-pub(crate) fn path_relation(path: &Path, base: &Path) -> Option<bool> {
+fn path_relation(path: &Path, base: &Path) -> Option<bool> {
     let mut parts = path.components();
     for expected in base.components() {
         let actual = parts.next()?;
@@ -673,69 +620,8 @@ fn trusted(sid: &str) -> bool {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
-
-    /// A copy of this process's token at low integrity, as a browser sandbox
-    /// or another low-integrity program of the account runs with. Starting a
-    /// process with it needs no privilege.
-    pub(crate) fn low_integrity_token() -> Handle {
-        use windows::Win32::Security::{
-            DuplicateTokenEx, GetLengthSid, SID_AND_ATTRIBUTES, SecurityImpersonation,
-            SetTokenInformation, TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE,
-            TokenPrimary,
-        };
-        use windows::Win32::System::SystemServices::SE_GROUP_INTEGRITY;
-        let access = TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY | TOKEN_ADJUST_DEFAULT;
-        let mut own = HANDLE::default();
-        unsafe { OpenProcessToken(GetCurrentProcess(), access, &mut own) }.unwrap();
-        let own = Handle(own);
-        let mut low = HANDLE::default();
-        unsafe {
-            DuplicateTokenEx(
-                own.0,
-                access,
-                None,
-                SecurityImpersonation,
-                TokenPrimary,
-                &mut low,
-            )
-        }
-        .unwrap();
-        let low = Handle(low);
-        let mut sid = PSID::default();
-        unsafe { ConvertStringSidToSidW(PCWSTR(wide("S-1-16-4096").as_ptr()), &mut sid) }.unwrap();
-        let label = TOKEN_MANDATORY_LABEL {
-            Label: SID_AND_ATTRIBUTES {
-                Sid: sid,
-                Attributes: SE_GROUP_INTEGRITY as u32,
-            },
-        };
-        let lowered = unsafe {
-            SetTokenInformation(
-                low.0,
-                TokenIntegrityLevel,
-                (&raw const label).cast(),
-                size_of::<TOKEN_MANDATORY_LABEL>() as u32 + GetLengthSid(sid),
-            )
-        };
-        unsafe {
-            let _ = LocalFree(Some(HLOCAL(sid.0)));
-        }
-        lowered.unwrap();
-        low
-    }
-
-    #[test]
-    fn only_clients_known_to_be_confined_are_turned_away() {
-        let mut own = HANDLE::default();
-        unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut own) }.unwrap();
-        let own = Handle(own);
-        assert!(unconfined(own.0).unwrap());
-        assert!(!unconfined(low_integrity_token().0).unwrap());
-        // A client that cannot be asked about is left to `authenticate`.
-        assert!(may_connect(HANDLE::default()));
-    }
 
     fn inspect_acl(sddl: &str) -> std::result::Result<(), PathError> {
         inspect_acl_mask(sddl, 0x520d_0156)
@@ -924,7 +810,7 @@ pub(crate) mod tests {
 
     #[test]
     fn path_failures_preserve_the_existing_service_error_codes() {
-        let install_dir = Path::new(r"C:\Program Files\Argus Privileged");
+        let install_dir = Path::new(r"C:\Program Files\ArgusX Privileged");
         assert_eq!(PathError::Os(5).code(), 5);
         assert_eq!(
             PathError::Os(5).code_for(Path::new(r"C:\Program Files"), install_dir),
@@ -946,25 +832,25 @@ pub(crate) mod tests {
 
     #[test]
     fn protected_paths_encode_their_exact_location_and_failure_reason() {
-        let root = Path::new(r"C:\Program Files\Argus Privileged");
+        let root = Path::new(r"C:\Program Files\ArgusX Privileged");
         let legacy = Path::new(r"C:\Program Files\Argus Runtime");
         for (path, expected) in [
             (r"C:\Program Files", Some(UnsafeTarget::ProgramFiles)),
             (r"c:\program files", Some(UnsafeTarget::ProgramFiles)),
             (
-                r"C:\Program Files\Argus Privileged",
+                r"C:\Program Files\ArgusX Privileged",
                 Some(UnsafeTarget::ProtectedDir),
             ),
             (
-                r"c:\program files\argus privileged",
+                r"c:\program files\argusx privileged",
                 Some(UnsafeTarget::ProtectedDir),
             ),
             (
-                r"C:\Program Files\Argus Privileged\owner.sid",
+                r"C:\Program Files\ArgusX Privileged\owner.sid",
                 Some(UnsafeTarget::ProtectedItem),
             ),
             (
-                r"C:\Program Files\Argus Privileged\runtime\dev.argus\S-1-5-21-1-2-3-1001",
+                r"C:\Program Files\ArgusX Privileged\runtime\dev.argusx\S-1-5-21-1-2-3-1001",
                 Some(UnsafeTarget::ProtectedItem),
             ),
             (
@@ -976,8 +862,8 @@ pub(crate) mod tests {
                 Some(UnsafeTarget::LegacyRuntimeItem),
             ),
             (r"C:\Program Files\Other App", None),
-            (r"C:\Program Files\Argus Privileged 2", None),
-            (r"D:\Tools\Argus", None),
+            (r"C:\Program Files\ArgusX Privileged 2", None),
+            (r"D:\Tools\ArgusX", None),
         ] {
             assert_eq!(
                 classify_protected_path_in(Path::new(path), root, Some(legacy)),
@@ -986,7 +872,7 @@ pub(crate) mod tests {
             );
         }
 
-        let real_root = crate::layout::root().unwrap();
+        let real_root = crate::install::directory().unwrap();
         let programs = real_root.parent().unwrap();
         assert_eq!(
             crate::util::decode_unsafe_path(PathError::Writable.code_for(programs, &real_root)),
@@ -1074,17 +960,16 @@ pub(crate) mod tests {
         .unwrap();
         let restricted = Handle(restricted);
         assert!(sandboxed(restricted.0).unwrap());
-        assert!(!unconfined(restricted.0).unwrap());
     }
     #[test]
     fn refuses_user_writable_service_directory() {
-        let dir = crate::layout::root().unwrap();
+        let dir = crate::install::directory().unwrap();
         assert!(protect_directory(&std::env::temp_dir(), &dir).is_err());
     }
 
     #[test]
     fn system_program_files_is_a_trusted_parent() {
-        let dir = crate::layout::root().unwrap();
+        let dir = crate::install::directory().unwrap();
         protect_directory(dir.parent().unwrap(), &dir).unwrap();
     }
 

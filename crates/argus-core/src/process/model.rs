@@ -82,6 +82,8 @@ pub struct ProcessRow {
     pub gpu_engine: Option<Arc<str>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub gpu_engines: Vec<crate::gpu_process::GpuEngineUsage>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gpu_devices: Vec<crate::gpu_process::ProcessGpuDevice>,
     /// Resident GPU memory, bytes; absent while the provider cannot report it.
     pub gpu_dedicated: Option<u64>,
     pub gpu_shared: Option<u64>,
@@ -106,35 +108,12 @@ pub struct ProcessRow {
     /// Efficiency mode (EcoQoS) is on, set by the app itself or by a user.
     pub efficiency: bool,
     /// None when the process can't be queried.
-    pub io_priority: Option<super::priority::IoPriority>,
-    pub memory_priority: Option<super::priority::MemoryPriority>,
-    /// None on CPUs without a choice of cores, or when unreadable.
-    pub cpu_sets: Option<super::cpu_sets::CpuSets>,
+    pub io_priority: Option<crate::actions::IoPriority>,
+    pub memory_priority: Option<crate::actions::MemoryPriority>,
     /// Owns a taskbar window, which puts it under "Apps" (see `app_windows`).
     pub app_window: bool,
-    /// A Windows component by its location and version information: what
-    /// hiding system processes hides. Not an action safety check.
+    /// Windows component identity for display grouping, not an action safety check.
     pub windows_process: bool,
-    /// Listed under "Windows processes" as Task Manager lists them: critical,
-    /// a kernel process, or one of the system executables it names
-    /// (`process::category`). Far narrower than `windows_process`.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub windows_core: bool,
-    /// The packaged app the process runs as (`Family!AppId`), when the shell
-    /// knows that app; its helpers that inherit the identity carry it too.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub app_id: Option<Arc<str>>,
-    /// The package's full name, for a packaged process the shell knows no
-    /// app of (each package's Runtime Broker) as well. For a process that
-    /// cannot be opened (a packaged service running as LocalSystem), the
-    /// package folder its executable is in.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub package: Option<Arc<str>>,
-    /// The packaged app's own executable, of an app Start lists
-    /// (`AppListEntry` is not `none`): Windows' suspending it does not take
-    /// it off "Apps" (`in_apps`).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub listed_app: bool,
     /// The counters only optional columns and the details pane show, for
     /// the rows asked for (`ProcessTracker::set_extra_counters`): for every
     /// process, they make serializing a snapshot about half as costly again. Boxed: inline,
@@ -142,15 +121,6 @@ pub struct ProcessRow {
     /// sorts, shown or not.
     #[serde(flatten)]
     pub extra: Option<Box<ProcessExtra>>,
-}
-
-impl ProcessRow {
-    /// Listed under "Apps", as Task Manager lists it: it owns a taskbar
-    /// window, or it is a packaged app Windows suspended in the background
-    /// (a minimized Settings), whose window the shell has taken away.
-    pub fn in_apps(&self) -> bool {
-        self.app_window || (self.frozen && self.listed_app)
-    }
 }
 
 impl Clone for ProcessRow {
@@ -189,6 +159,7 @@ impl Clone for ProcessRow {
             gpu: self.gpu,
             gpu_engine: self.gpu_engine.clone(),
             gpu_engines: self.gpu_engines.clone(),
+            gpu_devices: self.gpu_devices.clone(),
             gpu_dedicated: self.gpu_dedicated,
             gpu_shared: self.gpu_shared,
             net_sent: self.net_sent,
@@ -204,13 +175,8 @@ impl Clone for ProcessRow {
             efficiency: self.efficiency,
             io_priority: self.io_priority,
             memory_priority: self.memory_priority,
-            cpu_sets: self.cpu_sets,
             app_window: self.app_window,
             windows_process: self.windows_process,
-            windows_core: self.windows_core,
-            app_id: self.app_id.clone(),
-            package: self.package.clone(),
-            listed_app: self.listed_app,
             extra: self.extra.clone(),
         }
     }
@@ -260,6 +226,7 @@ impl Clone for ProcessRow {
             gpu,
             gpu_engine,
             gpu_engines,
+            gpu_devices,
             gpu_dedicated,
             gpu_shared,
             net_sent,
@@ -275,13 +242,8 @@ impl Clone for ProcessRow {
             efficiency,
             io_priority,
             memory_priority,
-            cpu_sets,
             app_window,
             windows_process,
-            windows_core,
-            app_id,
-            package,
-            listed_app,
             extra,
         } = source;
         self.listed_by_roster = *listed_by_roster;
@@ -321,6 +283,7 @@ impl Clone for ProcessRow {
         self.gpu = *gpu;
         clone_arc_opt(&mut self.gpu_engine, gpu_engine);
         self.gpu_engines.clone_from(gpu_engines);
+        self.gpu_devices.clone_from(gpu_devices);
         self.gpu_dedicated = *gpu_dedicated;
         self.gpu_shared = *gpu_shared;
         self.net_sent = *net_sent;
@@ -336,13 +299,8 @@ impl Clone for ProcessRow {
         self.efficiency = *efficiency;
         self.io_priority = *io_priority;
         self.memory_priority = *memory_priority;
-        self.cpu_sets = *cpu_sets;
         self.app_window = *app_window;
         self.windows_process = *windows_process;
-        self.windows_core = *windows_core;
-        clone_arc_opt(&mut self.app_id, app_id);
-        clone_arc_opt(&mut self.package, package);
-        self.listed_app = *listed_app;
         match (&mut self.extra, extra) {
             (Some(dst), Some(src)) => **dst = (**src).clone(),
             (None, None) => {}
@@ -400,6 +358,7 @@ struct ProcessRowWire {
     gpu: f32,
     gpu_engine: Option<Arc<str>>,
     gpu_engines: Vec<crate::gpu_process::GpuEngineUsage>,
+    gpu_devices: Vec<crate::gpu_process::ProcessGpuDevice>,
     #[serde(deserialize_with = "crate::serde_intern::flex_opt_u64")]
     gpu_dedicated: Option<u64>,
     #[serde(deserialize_with = "crate::serde_intern::flex_opt_u64")]
@@ -417,15 +376,10 @@ struct ProcessRowWire {
     suspended: bool,
     frozen: bool,
     efficiency: bool,
-    io_priority: Option<super::priority::IoPriority>,
-    memory_priority: Option<super::priority::MemoryPriority>,
-    cpu_sets: Option<super::cpu_sets::CpuSets>,
+    io_priority: Option<crate::actions::IoPriority>,
+    memory_priority: Option<crate::actions::MemoryPriority>,
     app_window: bool,
     windows_process: bool,
-    windows_core: bool,
-    app_id: Option<Arc<str>>,
-    package: Option<Arc<str>>,
-    listed_app: bool,
     // 27 ProcessExtra fields:
     cpu_kernel: Option<f32>,
     cpu_user: Option<f32>,
@@ -551,6 +505,7 @@ impl<'de> Deserialize<'de> for ProcessRow {
             gpu: w.gpu,
             gpu_engine: w.gpu_engine,
             gpu_engines: w.gpu_engines,
+            gpu_devices: w.gpu_devices,
             gpu_dedicated: w.gpu_dedicated,
             gpu_shared: w.gpu_shared,
             net_sent: w.net_sent,
@@ -566,13 +521,8 @@ impl<'de> Deserialize<'de> for ProcessRow {
             efficiency: w.efficiency,
             io_priority: w.io_priority,
             memory_priority: w.memory_priority,
-            cpu_sets: w.cpu_sets,
             app_window: w.app_window,
             windows_process: w.windows_process,
-            windows_core: w.windows_core,
-            app_id: w.app_id,
-            package: w.package,
-            listed_app: w.listed_app,
             extra,
         })
     }
@@ -759,9 +709,9 @@ mod tests {
     use std::sync::Arc;
 
     use super::{Facts, ProcessCounters, ProcessExtra, ProcessRow};
+    use crate::actions::{IoPriority, MemoryPriority};
     use crate::gpu_process::GpuEngineUsage;
     use crate::identity::ProcessBirthMs;
-    use crate::process::{CpuSets, IoPriority, MemoryPriority};
     use crate::webview::WebViewInfo;
 
     /// A row with no field at its default. Written out in full, so that a
@@ -782,10 +732,6 @@ mod tests {
             description: Some("Contoso".into()),
             company: Some("Contoso Ltd.".into()),
             version: Some("1.2.3".into()),
-            signature: Some(Arc::new(crate::signatures::Signature {
-                state: crate::signatures::State::Embedded,
-                signer: Some("Contoso Ltd.".into()),
-            })),
             facts: Facts {
                 command_line: Some("contoso.exe --quiet".into()),
                 architecture: Some("x64"),
@@ -796,6 +742,7 @@ mod tests {
                 browser_pid: 400,
                 ..WebViewInfo::default()
             })),
+            signature: None,
             subprocess: Some(Arc::new(crate::SubprocessInfo {
                 work_units: vec![crate::WorkUnit {
                     kind: 1005,
@@ -827,9 +774,11 @@ mod tests {
             gpu_engine: Some("GPU 0 - 3D".into()),
             gpu_engines: vec![GpuEngineUsage {
                 id: "0:3d".into(),
+                luid: None,
                 name: "GPU 0 - 3D".into(),
                 util: 6.5,
             }],
+            gpu_devices: Vec::new(),
             gpu_dedicated: Some(7),
             gpu_shared: Some(8),
             net_sent: 9,
@@ -845,13 +794,8 @@ mod tests {
             efficiency: true,
             io_priority: Some(IoPriority::Low),
             memory_priority: Some(MemoryPriority::BelowNormal),
-            cpu_sets: Some(CpuSets::Performance),
             app_window: true,
             windows_process: true,
-            windows_core: true,
-            app_id: Some("Contoso.App_abc!App".into()),
-            package: Some("Contoso.App_1.0.0.0_x64__abc".into()),
-            listed_app: true,
             extra: Some(Box::new(ProcessExtra {
                 cpu_kernel: 1.5,
                 cpu_user: 11.0,

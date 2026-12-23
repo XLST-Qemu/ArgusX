@@ -6,7 +6,7 @@ pub const PROXY_PRESETS: [&str; 3] = [
 ];
 static MANIFEST: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum BuildKind {
     Development,
@@ -43,6 +43,48 @@ pub fn identifier() -> &'static str {
     manifest()["identifier"]
         .as_str()
         .expect("application identifier")
+}
+
+pub fn repository() -> &'static str {
+    manifest()["repository"]
+        .as_str()
+        .expect("project repository")
+        .trim_end_matches('/')
+}
+
+pub fn upstream_repository() -> &'static str {
+    manifest()["upstreamRepository"]
+        .as_str()
+        .unwrap_or("https://github.com/Ray-lea/Argus")
+        .trim_end_matches('/')
+}
+
+pub fn updater_feeds() -> Vec<&'static str> {
+    manifest()["updater"]["feeds"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| s.trim_end_matches('/'))
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub fn updater_downloads() -> Vec<&'static str> {
+    manifest()["updater"]["downloads"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| s.trim_end_matches('/'))
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 /// A compiled development profile remains stable when the executable is copied
 /// for hot reload, while independent worktrees never share settings or locks.
@@ -133,10 +175,10 @@ mod tests {
             ".",
             "..",
             "...",
-            "dev/argus",
-            "dev\\argus",
-            "dev.argus.",
-            ".dev.argus",
+            "dev/argusx",
+            "dev\\argusx",
+            "dev.argusx.",
+            ".dev.argusx",
         ] {
             assert!(!super::valid_identifier(value));
         }

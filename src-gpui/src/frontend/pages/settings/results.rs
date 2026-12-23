@@ -20,29 +20,32 @@ impl Desktop {
                 self.overlay.busy.remove("privilege");
                 self.note_service_action_end();
                 self.overlay.errors.remove("privilegeStatus");
-                self.held.keep(&Answer::Privilege, reply);
-                let status = match reply {
-                    AppReply::PrivilegedServiceStatus(status) => Some(status),
-                    _ => None,
-                };
+                let value = reply.cache_value().unwrap_or(Value::Null);
+                self.data.insert("privilege".into(), value.clone());
                 let action = self.overlay.privilege_action.take();
                 if action == Some(argus_service::ManageServiceAction::Uninstall) {
                     // A registration another program still holds is on its
                     // way out: the card says what it waits for.
-                    if status.is_some_and(|status| {
-                        status.state == argus_service::ServiceState::NotInstalled
-                    }) {
+                    if text(&value, "state") == "notInstalled" {
                         self.notify_toast(
                             ToastKind::Success,
                             label("settings.privilege.uninstalled"),
                         );
                     }
-                } else if status.is_some_and(service_connected) {
+                } else if service_connected(&value) {
                     self.notify_toast(ToastKind::Success, label("settings.privilege.ready"));
+                    if !self.perf.dpc.paused
+                        && !self.options.test
+                        && self.options.fixture.is_none()
+                        && (self.dpc_window_active
+                            || boolean(&self.data["settings"], "dpcBackground"))
+                    {
+                        self.poll_dpc(window, cx);
+                    }
                 }
                 self.request(
                     AppCommand::TaskManagerStatus,
-                    Some(Answer::Taskmgr),
+                    Some("taskmgr"),
                     RequestMeta::default(),
                     window,
                     cx,
@@ -53,7 +56,9 @@ impl Desktop {
             }
             "manage_task_manager" => {
                 self.overlay.busy.remove("taskmgr");
-                self.held.keep(&Answer::Taskmgr, reply);
+                if let Some(value) = reply.cache_value() {
+                    self.data.insert("taskmgr".into(), value);
+                }
                 let action = self.overlay.taskmgr_action.take();
                 self.notify_toast(
                     ToastKind::Success,
@@ -68,56 +73,40 @@ impl Desktop {
             }
             "set_kernel_sensors" => {
                 self.overlay.busy.remove("sensors");
-                // Another program registered PawnIO outside the official
-                // folders: the card says so, and only a confirmed request
-                // lets the official setup take that registration over.
-                if let AppReply::SensorDriverForeign(message) = reply {
-                    self.overlay
-                        .errors
-                        .insert("sensors".into(), message.clone().into());
-                    self.ask(
-                        label("sensorSetup.replaceTitle"),
-                        label("sensorSetup.replaceBody"),
-                        label("sensorSetup.replaceConfirm"),
-                        true,
-                        |this, window, cx| this.replace_sensor_driver(window, cx),
-                        window,
-                        cx,
-                    );
-                }
             }
-            // The pipe opened or closed: its state follows at once.
-            "set_ai_access" => self.request(
-                AppCommand::AiAccessStatus,
-                Some(Answer::AiAccess),
-                RequestMeta::default(),
-                window,
-                cx,
-            ),
             "administrator_status" => {
                 self.overlay.busy.remove("administratorStatus");
                 self.overlay.errors.remove("administratorStatus");
             }
             "set_administrator_mode" => {
                 self.overlay.busy.remove("administrator");
-                self.held.keep(&Answer::Administrator, reply);
+                if let Some(value) = reply.cache_value() {
+                    self.data.insert("administrator".into(), value);
+                }
             }
             "clear_history" => {
                 self.overlay.busy.remove("clearHistory");
                 // What the programs seen were goes with the records.
                 self.history_forget_kinds();
-                self.perf.watch_generation = Some(self.perf.watch_generation.unwrap_or(0) + 1);
-                self.held.process_watch = crate::frontend::held::Heard::Nothing;
-                self.perf.watch_error = None;
+                let generation = self
+                    .data
+                    .get("watchGeneration")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    + 1;
+                self.data
+                    .insert("watchGeneration".into(), json!(generation));
+                self.data.insert("processWatch".into(), Value::Null);
+                self.data.remove("watchError");
                 self.notify_toast_for(
                     ToastKind::Success,
                     label("settings.data.history.cleared"),
                     2500,
                 );
-                self.held.forget(&Answer::HistoryUsage);
+                self.data.remove("historyUsage");
                 self.request(
                     AppCommand::HistoryUsage,
-                    Some(Answer::HistoryUsage),
+                    Some("historyUsage"),
                     RequestMeta::default(),
                     window,
                     cx,
@@ -127,7 +116,7 @@ impl Desktop {
             "set_history_options" => {
                 self.request(
                     AppCommand::HistoryUsage,
-                    Some(Answer::HistoryUsage),
+                    Some("historyUsage"),
                     RequestMeta::default(),
                     window,
                     cx,
@@ -135,31 +124,14 @@ impl Desktop {
             }
             "history_move" | "history_reset_dir" => {
                 self.overlay.busy.remove("historyMove");
-                self.perf.history_move_to = None;
-                // Copies the folder given up could not delete are left to
-                // the user, who needs to hear where they are.
-                let left = match reply {
-                    AppReply::Settings(view) => view.history_left_behind.as_ref(),
-                    _ => None,
-                };
-                match left {
-                    Some(left) => self.notify_toast_for(
-                        ToastKind::Info,
-                        theme::counted(
-                            "settings.data.history.place.leftBehind",
-                            left.files as u64,
-                            &[("dir", &left.dir)],
-                        ),
-                        15000,
-                    ),
-                    None => self.notify_toast(
-                        ToastKind::Success,
-                        label("settings.data.history.place.moved"),
-                    ),
-                }
+                self.data.remove("historyMoveTo");
+                self.notify_toast(
+                    ToastKind::Success,
+                    label("settings.data.history.place.moved"),
+                );
                 self.request(
                     AppCommand::HistoryUsage,
-                    Some(Answer::HistoryUsage),
+                    Some("historyUsage"),
                     RequestMeta::default(),
                     window,
                     cx,
@@ -172,11 +144,40 @@ impl Desktop {
                     let saved = view.settings.hotkey.clone();
                     self.succeed_hotkey(false, saved, window, cx);
                 }
+                if self.data.contains_key("governor") {
+                    self.request(
+                        AppCommand::GovernorState,
+                        Some("governor"),
+                        RequestMeta::default(),
+                        window,
+                        cx,
+                    );
+                }
             }
             "set_hotkey_enabled" => {
                 self.overlay.hotkey.switching = false;
                 if std::mem::take(&mut self.overlay.hotkey_off) {
                     self.succeed_hotkey(true, String::new(), window, cx);
+                }
+                if self.data.contains_key("governor") {
+                    self.request(
+                        AppCommand::GovernorState,
+                        Some("governor"),
+                        RequestMeta::default(),
+                        window,
+                        cx,
+                    );
+                }
+            }
+            "set_rules" => {
+                if self.data.contains_key("governor") {
+                    self.request(
+                        AppCommand::GovernorState,
+                        Some("governor"),
+                        RequestMeta::default(),
+                        window,
+                        cx,
+                    );
                 }
             }
             "install_update" => {
@@ -191,63 +192,8 @@ impl Desktop {
                     }
                 }
             }
-            "export_config" => {
-                self.overlay.busy.remove("configTransfer");
-                self.notify_toast(ToastKind::Success, label("settings.transfer.exported"));
-            }
-            "read_config_import" => {
-                self.overlay.busy.remove("configTransfer");
-                if let AppReply::ImportedConfig(imported) = reply {
-                    self.confirm_import_config((**imported).clone(), window, cx);
-                }
-            }
-            "apply_imported_settings" => {
-                let (AppReply::SettingsBackup(previous_settings), Some(prefs)) =
-                    (reply, self.overlay.pending_import_prefs.take())
-                else {
-                    self.overlay.busy.remove("configTransfer");
-                    self.overlay.import_prefs_backup = None;
-                    return;
-                };
-                // What the history page learned of the programs run here stays.
-                let prefs =
-                    argus_app::settings::transfer::merge_preferences(&prefs, self.prefs.values());
-                let prefs_write = self.prefs.replace(prefs);
-                self.request(
-                    AppCommand::FinishConfigImport {
-                        previous_settings: previous_settings.clone(),
-                        prefs_write,
-                    },
-                    None,
-                    RequestMeta::default(),
-                    window,
-                    cx,
-                );
-            }
-            "finish_config_import" => {
-                self.overlay.busy.remove("configTransfer");
-                self.overlay.import_prefs_backup = None;
-            }
             _ => {}
         }
-    }
-
-    /// A change that took effect at once (theme, language) was not saved:
-    /// told as the failure of the command that made it, as when the save ran
-    /// before the command answered.
-    pub(in crate::frontend) fn settings_not_saved(
-        &mut self,
-        command: &str,
-        error: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let failure = crate::app_command::HostActionError::Message(error.clone());
-        if !self.settings_failed(command, &failure, &error, window, cx) {
-            self.notify_toast(ToastKind::Error, error);
-        }
-        window.refresh();
-        cx.notify();
     }
 
     /// Shows a settings command's failure on its card; false when it is not one.
@@ -261,18 +207,18 @@ impl Desktop {
     ) -> bool {
         use crate::app_command::{AppCommand, HostActionError, RequestMeta};
         let wrapped = |key: &str| argus_core::i18n::format(key, &[("error", &message)]);
-        // As the card shows it, with the guide's section on resolving it.
-        let failure = || CardError::new(message.to_owned(), error.help());
         match command {
             "manage_privileged_service" => {
                 self.overlay.busy.remove("privilege");
                 self.note_service_action_end();
                 self.overlay.privilege_action = None;
-                self.overlay.errors.insert("privilege".into(), failure());
-                self.held.forget(&Answer::Privilege);
+                self.overlay
+                    .errors
+                    .insert("privilege".into(), message.to_owned());
+                self.data.remove("privilege");
                 self.request(
                     AppCommand::PrivilegedServiceStatus,
-                    Some(Answer::Privilege),
+                    Some("privilege"),
                     RequestMeta::default(),
                     window,
                     cx,
@@ -282,32 +228,28 @@ impl Desktop {
             // failure belongs on the card, which stops waiting for an answer,
             // not in a notice each time.
             "privileged_service_status" => {
-                self.held.privilege = crate::frontend::held::Heard::Nothing;
+                self.data.insert("privilege".into(), Value::Null);
                 self.overlay
                     .errors
-                    .insert("privilegeStatus".into(), failure());
-            }
-            // As the service's: the card and the portable cleanup stop
-            // waiting, and show the state as unknown.
-            "task_manager_status" => {
-                self.held.taskmgr = crate::frontend::held::Heard::Nothing;
-                self.notify_toast(ToastKind::Error, message.to_owned());
+                    .insert("privilegeStatus".into(), message.to_owned());
             }
             "open_native_task_manager" => {
                 self.overlay.busy.remove("nativeTaskmgr");
                 self.overlay.errors.insert(
                     "taskmgr".into(),
-                    tr!("settings.taskManager.openNativeFailed", error = message).into(),
+                    tr!("settings.taskManager.openNativeFailed", error = message),
                 );
             }
             "manage_task_manager" => {
                 self.overlay.busy.remove("taskmgr");
                 self.overlay.taskmgr_action = None;
-                self.overlay.errors.insert("taskmgr".into(), failure());
-                self.held.forget(&Answer::Taskmgr);
+                self.overlay
+                    .errors
+                    .insert("taskmgr".into(), message.to_owned());
+                self.data.remove("taskmgr");
                 self.request(
                     AppCommand::TaskManagerStatus,
-                    Some(Answer::Taskmgr),
+                    Some("taskmgr"),
                     RequestMeta::default(),
                     window,
                     cx,
@@ -315,24 +257,26 @@ impl Desktop {
             }
             "set_kernel_sensors" => {
                 self.overlay.busy.remove("sensors");
-                self.overlay.errors.insert("sensors".into(), failure());
+                self.overlay
+                    .errors
+                    .insert("sensors".into(), message.to_owned());
             }
             "administrator_status" => {
                 self.overlay.busy.remove("administratorStatus");
                 self.overlay
                     .errors
-                    .insert("administratorStatus".into(), failure());
+                    .insert("administratorStatus".into(), message.to_owned());
             }
             "set_administrator_mode" => {
                 // The card reads the state again, showing it as busy meanwhile.
                 self.overlay.busy.remove("administrator");
                 self.overlay
                     .errors
-                    .insert("administrator".into(), failure());
+                    .insert("administrator".into(), message.to_owned());
                 self.overlay.busy.insert("administratorStatus".into());
                 self.request(
                     AppCommand::AdministratorStatus,
-                    Some(Answer::Administrator),
+                    Some("administrator"),
                     RequestMeta::default(),
                     window,
                     cx,
@@ -350,7 +294,7 @@ impl Desktop {
                 );
                 self.request(
                     AppCommand::HistoryUsage,
-                    Some(Answer::HistoryUsage),
+                    Some("historyUsage"),
                     RequestMeta::default(),
                     window,
                     cx,
@@ -363,7 +307,10 @@ impl Desktop {
                 self.overlay.hotkey.message = Some(HotkeyMessage::Error(error.to_value()));
                 if command == "set_hotkey"
                     && self.overlay.hotkey.mode == HotkeyMode::Saving
-                    && matches!(kind.as_str(), "taken" | "failed" | "invalid")
+                    && matches!(
+                        kind.as_str(),
+                        "taken" | "failed" | "invalid" | "selfConflict"
+                    )
                 {
                     // Try another combination, with the modifiers still down kept.
                     let held = &self.overlay.hotkey.recording;
@@ -389,15 +336,13 @@ impl Desktop {
                 } else {
                     self.overlay
                         .errors
-                        .insert("install".into(), message.to_owned().into());
+                        .insert("install".into(), message.to_owned());
                 }
             }
-            // Both take effect before they are saved (`OnMain::Saving`): a
-            // failure here is the save alone, the switch stands.
             "set_language" => {
-                self.notify_toast(ToastKind::Error, wrapped("settings.language.notSaved"))
+                self.notify_toast(ToastKind::Error, wrapped("settings.language.error"))
             }
-            "set_theme" => self.notify_toast(ToastKind::Error, wrapped("settings.theme.notSaved")),
+            "set_theme" => self.notify_toast(ToastKind::Error, wrapped("settings.theme.error")),
             "set_autostart" => self.notify_toast(
                 ToastKind::Error,
                 wrapped("settings.startup.autostart.error"),
@@ -406,7 +351,6 @@ impl Desktop {
                 ToastKind::Error,
                 wrapped("settings.startup.closeToTray.error"),
             ),
-            "set_ai_access" => self.notify_toast(ToastKind::Error, wrapped("settings.ai.error")),
             "set_background_intervals" => {
                 self.notify_toast(ToastKind::Error, wrapped("settings.data.background.error"))
             }
@@ -419,7 +363,7 @@ impl Desktop {
                 self.notify_toast(ToastKind::Error, message.to_owned());
                 self.request(
                     AppCommand::HistoryUsage,
-                    Some(Answer::HistoryUsage),
+                    Some("historyUsage"),
                     RequestMeta::default(),
                     window,
                     cx,
@@ -436,28 +380,6 @@ impl Desktop {
             ),
             "set_graphics_adapter" => {
                 self.notify_toast(ToastKind::Error, wrapped("settings.motion.gpu.error"))
-            }
-            "export_config" | "read_config_import" | "apply_imported_settings" => {
-                self.overlay.busy.remove("configTransfer");
-                self.overlay.pending_import_prefs = None;
-                self.overlay.import_prefs_backup = None;
-                self.notify_toast(ToastKind::Error, message.to_owned());
-            }
-            "finish_config_import" => {
-                self.overlay.busy.remove("configTransfer");
-                self.overlay.pending_import_prefs = None;
-                if let Some(backup) = self.overlay.import_prefs_backup.take()
-                    && matches!(
-                        error,
-                        HostActionError::Transfer {
-                            op: argus_app::settings::transfer::TransferOp::ImportApply,
-                            ..
-                        }
-                    )
-                {
-                    self.prefs.restore_in_memory(backup);
-                }
-                self.notify_toast(ToastKind::Error, message.to_owned());
             }
             _ => return false,
         }

@@ -1,0 +1,99 @@
+{
+  "title": "VRAM",
+  "search": "搜尋處理程序名稱、PID、描述或路徑",
+  "none": "未偵測到顯示卡",
+  "driver": "驅動程式",
+  "adapter": "顯示卡",
+  "updated": "已更新",
+  "total": "顯示記憶體容量",
+  "system": {
+    "title": "顯示記憶體 — 系統使用量（專用）",
+    "unifiedTitle": "顯示記憶體 — 系統使用量（統一 / 共用記憶體）"
+  },
+  "used": "已用專用",
+  "shared": "已用共用",
+  "available": "可用",
+  "diagnosis": {
+    "title": "診斷"
+  },
+  "health": {
+    "good": "顯示記憶體狀態良好，無需執行任何操作。",
+    "high": "顯示記憶體使用量較高，但仍可正常運作。關閉未使用的疊加層或瀏覽器分頁即可釋放記憶體。",
+    "saturated": "顯示記憶體接近耗盡，遊戲或創作應用程式可能會出現卡頓。建議結束佔用最高的處理程序。"
+  },
+  "processes": {
+    "title": "顯示記憶體處理程序",
+    "hint": "依使用量排序，支援右鍵選單操作"
+  },
+  "col": {
+    "process": "處理程序",
+    "pid": "PID",
+    "dedicated": "專用",
+    "shared": "共用",
+    "total": "總計",
+    "gpu": "GPU",
+    "trend": "趨勢",
+    "peak": "峰值"
+  },
+  "empty": "目前沒有相符或正在使用顯示記憶體 / GPU 的處理程序",
+  "legend": {
+    "leakers": "常見高顯示記憶體程式（疊加層 / 瀏覽器 / 錄製）",
+    "filter": "顯示所有使用 ≥ 1 MB 顯示記憶體或 ≥ 5% GPU 的處理程序"
+  },
+  "kill": {
+    "tip": "結束處理程序…"
+  },
+  "tip": {
+    "dwm": "桌面視窗管理員負責視窗合成，使用顯示記憶體屬正常現象。",
+    "csrss": "用戶端/伺服器執行階段子系統參與圖形子系統的部分工作。",
+    "browser": "瀏覽器啟用硬體加速時會使用顯示記憶體；停用硬體加速或關閉多餘分頁即可釋放。",
+    "chat": "語音與畫面分享功能會使用顯示記憶體，並可能繪製疊加層。",
+    "recorder": "預覽與錄製期間會持續使用顯示記憶體。"
+  },
+  "viewHistory": "檢視歷史",
+  "breakdown": {
+    "process": "處理程序佔用",
+    "shared": "共用",
+    "unattributed": "無處理程序歸屬",
+    "free": "可用"
+  },
+  "trend": {
+    "title": "顯存趨勢",
+    "window": "時間範圍",
+    "1m": "1 分鐘",
+    "5m": "5 分鐘",
+    "15m": "15 分鐘",
+    "collecting": "正在收集取樣…",
+    "peak": "峰值 {percent}%（{time}）· {name} {value}",
+    "toggleOn": "隱藏處理程序趨勢",
+    "toggleOff": "顯示處理程序趨勢",
+    "legend": {
+      "used": "已用",
+      "process": "處理程序佔用",
+      "threshold": "提醒閾值"
+    }
+  },
+  "release": {
+    "button": "安全釋放",
+    "tip": "對高顯存且非關鍵的處理程序修剪工作集，並比較釋放前後的顯存佔用。",
+    "none": "沒有符合安全釋放條件的處理程序。",
+    "running": "正在釋放 {done}/{total}…",
+    "done": "已修剪 {count} 個處理程序，回收工作集 {ws}，顯存釋放 {freed}。"
+  },
+  "alert": {
+    "label": "壓力提醒",
+    "off": "關閉",
+    "banner": "顯存佔用 {percent}% 已達到 {threshold}% 提醒閾值。佔用最高：{top}",
+    "notifyTitle": "顯存壓力",
+    "notifyBody": "已用 {percent}%（{used} / {total}）。佔用最高：{top}"
+  },
+  "featured": {
+    "title": "關注處理程序顯存",
+    "hint": "在下方處理程序上按右鍵選擇「加入關注處理程序」。",
+    "notRunning": "未執行",
+    "name": "處理程序",
+    "current": "目前",
+    "peak": "峰值",
+    "total": "合計"
+  }
+}

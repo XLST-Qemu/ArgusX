@@ -1,16 +1,4 @@
 {
-  "treemap": {
-    "unattributed": "未歸屬",
-    "idle": "閒置",
-    "mode": {
-      "cpu": "CPU",
-      "memory": "記憶體",
-      "sideBySide": "左右",
-      "stacked": "上下"
-    },
-    "other": "其他",
-    "filtered": "未匹配"
-  },
   "identityPending": "正在確認處理程序身分，請稍後重試。",
   "countersPending": "正在讀取該處理程序的資源計數。",
   "refreshPending": "正在更新處理程序資料，目前顯示最近一次成功讀取的數值。",
@@ -142,15 +130,15 @@
     },
     "power": {
       "label": "電源使用量",
-      "title": "依 CPU、GPU 與磁碟活動估算的目前耗電程度。"
+      "title": "依 CPU、GPU 與磁碟活動估算的目前耗電程度；群組顯示成員合計。"
     },
     "powerTrend": {
       "label": "電源使用量趨勢",
-      "title": "最近約兩分鐘的估算平均耗電程度。"
+      "title": "最近約兩分鐘的平均耗電程度，依 CPU、GPU 與磁碟活動估算；群組顯示成員合計。"
     },
     "cpuTime": {
       "label": "CPU 時間",
-      "title": "累計使用者模式與核心模式 CPU 時間。"
+      "title": "累計使用者模式與核心模式 CPU 時間；群組顯示成員合計。"
     },
     "cpuUserTime": {
       "label": "使用者 CPU 時間",
@@ -166,11 +154,11 @@
     },
     "workingSet": {
       "label": "工作集",
-      "title": "目前駐留的實體記憶體（含共用頁面）。"
+      "title": "目前駐留的實體記憶體，含共用頁面；群組為成員工作集總和。"
     },
     "peakWorkingSet": {
       "label": "工作集尖峰",
-      "title": "處理程序自啟動以來的工作集尖峰。"
+      "title": "單一處理程序自啟動以來的工作集尖峰；展開應用程式群組可檢視各處理程序。"
     },
     "commit": {
       "label": "認可大小",
@@ -230,71 +218,71 @@
     },
     "gpuDedicated": {
       "label": "專用 GPU 記憶體",
-      "title": "處理程序目前的專用顯示記憶體駐留量。"
+      "title": "處理程序目前的專用顯示記憶體駐留讀數；群組顯示成員計數合計。"
     },
     "gpuShared": {
       "label": "共用 GPU 記憶體",
-      "title": "處理程序目前的共用 GPU 記憶體駐留量。"
+      "title": "處理程序目前的共用 GPU 記憶體駐留讀數；群組顯示成員計數合計。"
     },
     "peakThreads": {
       "label": "執行緒尖峰",
-      "title": "處理程序自啟動以來同時存在的最多執行緒數。"
+      "title": "單一處理程序自啟動以來同時存在的最多執行緒數；展開應用程式群組可檢視各處理程序。"
     },
     "children": {
       "label": "子處理程序",
-      "title": "由該處理程序啟動且仍在執行的子處理程序數。"
+      "title": "由該處理程序啟動且仍在執行的處理程序數；展開應用程式群組可檢視各處理程序。"
     },
     "runtime": {
       "label": "已執行時間",
-      "title": "處理程序自啟動以來經過的時間。"
+      "title": "單一處理程序自啟動以來經過的時間；展開應用程式群組可檢視各處理程序。"
     },
     "cpuKernel": {
       "label": "核心 CPU",
-      "title": "CPU 使用率中的核心模式部分。"
+      "title": "CPU 使用率中核心模式的部分，依本次重新整理間隔的核心模式與使用者模式 CPU 時間比例拆分；群組顯示成員合計。"
     },
     "cpuUser": {
       "label": "使用者 CPU",
-      "title": "CPU 使用率中的使用者模式部分。"
+      "title": "CPU 使用率中使用者模式的部分，依本次重新整理間隔的核心模式與使用者模式 CPU 時間比例拆分；群組顯示成員合計。"
     },
     "contextSwitchRate": {
       "label": "每秒內容切換",
-      "title": "處理程序各執行緒每秒的內容切換次數。"
+      "title": "處理程序各執行緒每秒的內容切換次數；群組顯示成員合計。"
     },
     "contextSwitches": {
       "label": "內容切換次數",
-      "title": "處理程序現有執行緒累計的內容切換次數。"
+      "title": "處理程序現有執行緒累計的內容切換次數，不含已結束的執行緒；群組顯示成員合計。"
     },
     "sharedWs": {
       "label": "共用工作集",
-      "title": "工作集中可與其他處理程序共用的部分。"
+      "title": "工作集中可與其他處理程序共用的部分，即工作集減去專用工作集；群組為成員總和。"
     },
     "peakCommit": {
       "label": "認可大小尖峰",
-      "title": "處理程序自啟動以來專用已認可記憶體的尖峰。"
+      "title": "單一處理程序自啟動以來專用已認可記憶體的尖峰；展開應用程式群組可檢視各處理程序。"
     },
     "peakVirtualSize": {
       "label": "虛擬位址空間尖峰",
-      "title": "處理程序自啟動以來虛擬位址空間的尖峰。"
+      "title": "單一處理程序自啟動以來保留與已認可虛擬位址範圍的尖峰；展開應用程式群組可檢視各處理程序。"
     },
     "pagedPool": {
       "label": "分頁集區",
-      "title": "計入該處理程序的核心分頁集區記憶體。"
+      "title": "計入該處理程序的核心分頁集區記憶體；群組顯示成員合計。"
     },
     "nonPagedPool": {
       "label": "非分頁集區",
-      "title": "計入該處理程序的核心非分頁集區記憶體（常駐實體記憶體）。"
+      "title": "計入該處理程序的核心非分頁集區記憶體，一律駐留實體記憶體；群組顯示成員合計。"
     },
     "pageFaultRate": {
       "label": "每秒分頁錯誤次數",
-      "title": "每秒分頁錯誤次數（含軟性與硬性）。"
+      "title": "每秒分頁錯誤次數，包含軟性分頁錯誤與硬性分頁錯誤；群組顯示成員合計。"
     },
     "hardFaults": {
       "label": "硬性分頁錯誤次數",
-      "title": "累計硬性分頁錯誤次數（需從磁碟讀入頁面）。"
+      "title": "累計硬性分頁錯誤次數，即需從磁碟讀入頁面的分頁錯誤；群組顯示成員合計。"
     },
     "hardFaultRate": {
       "label": "每秒硬性分頁錯誤次數",
-      "title": "每秒硬性分頁錯誤次數，持續偏高通常表示實體記憶體不足。"
+      "title": "每秒需從磁碟讀入頁面的分頁錯誤次數，持續偏高通常表示實體記憶體不足；群組顯示成員合計。"
     },
     "diskReadOps": {
       "label": "每秒磁碟讀取次數",
@@ -343,14 +331,6 @@
     "ioOtherOpsTotal": {
       "label": "累計其他 I/O 次數",
       "title": "處理程序生命週期內累計的其他 I/O 操作數。"
-    },
-    "type": {
-      "label": "類型",
-      "title": "系統工作管理員的分類：應用程式、背景處理程序或 Windows 處理程序。"
-    },
-    "signature": {
-      "label": "數位簽章",
-      "title": "程式檔案的簽署者；未簽署或簽章未通過驗證時標明。"
     }
   },
   "noMatch": "沒有與「{query}」相符的處理程序",
@@ -371,10 +351,10 @@
       "action": "登出",
       "title": "登出 {name}？",
       "body": "該使用者執行的所有程式將被關閉，未儲存的資料可能遺失。",
-      "bodyCurrent": "目前帳戶執行的所有程式將被關閉，Argus 也隨之結束。未儲存的資料可能遺失。",
+      "bodyCurrent": "目前帳戶執行的所有程式將被關閉，ArgusX 也隨之結束。未儲存的資料可能遺失。",
       "needsAdmin": "需要系統管理員權限",
       "done": "已登出 {name}",
-      "denied": "沒有權限登出 {name}，以系統管理員身分執行 Argus 後可重試。",
+      "denied": "沒有權限登出 {name}，以系統管理員身分執行 ArgusX 後可重試。",
       "gone": "{name} 已不在登入狀態。",
       "failed": "無法登出 {name}：{error}"
     }
@@ -404,12 +384,6 @@
     "belowNormal": "低於正常",
     "normal": "正常"
   },
-  "cpuSets": {
-    "all": "全部核心",
-    "performance": "僅效能核心",
-    "efficient": "僅效率核心",
-    "custom": "自訂"
-  },
   "power": {
     "veryLow": "非常低",
     "low": "低",
@@ -420,13 +394,10 @@
   "menu": {
     "endAll": "結束全部 {count} 個處理程序",
     "setPriority": "設定優先順序",
-    "priorityAndCores": "優先順序與核心",
     "ioPriority": "I/O 優先順序",
     "memoryPriority": "記憶體優先順序",
-    "cpuSets": "CPU 核心",
     "suspend": "暫停處理程序",
     "resume": "繼續處理程序",
-    "advanced": "進階",
     "addRule": "新增規則",
     "debug": "偵錯",
     "createDump": "建立記憶體傾印檔案",
@@ -435,7 +406,16 @@
     "copyPidWhat": " PID",
     "copyColumn": "複製「{column}」",
     "columnWhat": "「{column}」",
-    "details": "詳細資料"
+    "details": "詳細資料",
+    "scheduling": "處理器排程…",
+    "threads": "執行緒管理…",
+    "suspendTree": "暫停處理程序樹",
+    "resumeTree": "恢復處理程序樹",
+    "addRuleOrdinary": "一般排程規則…",
+    "addRuleGamemode": "場景模式規則…",
+    "trimMemory": "修剪工作集記憶體",
+    "modulesMemory": "模組與記憶體…",
+    "waitChain": "分析等待鏈…"
   },
   "tree": {
     "expandAll": "全部展開",
@@ -468,7 +448,6 @@
     "hide": "隱藏「{name}」欄",
     "description": "拖曳右側清單項目或欄標題即可調整欄位順序。",
     "networkUnavailable": "已選取的網路欄將在擷取可用時顯示。",
-    "networkSlotsFull": "Windows 的事件追蹤工作階段名額已滿，暫時無法統計各處理程序的網路流量。Argus 會自動重試；其他程式遺留的工作階段也會佔用名額，重新啟動電腦即可釋放。",
     "gpuUnavailable": "未偵測到 GPU，已選取的 GPU 欄暫不顯示。",
     "category": {
       "general": "基本資訊",
@@ -559,36 +538,36 @@
     "restore": "還原",
     "minimize": "最小化",
     "maximize": "最大化",
-    "close": "關閉視窗",
-    "copyTitle": "複製標題"
+    "topmost": "視窗置頂",
+    "untopmost": "取消視窗置頂",
+    "center": "拉回螢幕置中"
   },
-  "type": {
-    "apps": "應用程式",
-    "background": "背景處理程序",
-    "windows": "Windows 處理程序"
+  "windowOnly": {
+    "toggle": "僅顯示有視窗的處理程序",
+    "show": "顯示全部處理程序",
+    "hint": "僅顯示擁有可見桌面視窗的處理程序（含工作列應用程式）；背景服務與僅有隱藏視窗的處理程序會被隱藏。僅影響清單顯示。"
   },
-  "appMark": {
-    "windows": "應用程式：有 {count} 個工作列視窗",
-    "suspended": "應用程式：已被 Windows 暫停"
+  "marks": {
+    "invalid": "簽章無效",
+    "unsigned": "未簽署",
+    "invalidHint": "此程式的數位簽章無效或已損壞。",
+    "unsignedHint": "此程式沒有數位簽章。"
   },
   "featured": {
-    "title": "關注的處理程序",
-    "description": "逐項新增需要關注的程式。處理程序的檔案名稱包含所填文字即視為關注，不區分大小寫，例如 argus 包括 argus.exe 與 argus-helper.exe。",
-    "entryHint": "程式檔案名稱或其中一部分，多項以 | 分隔，例如 argus|code.exe",
-    "addEntry": "新增",
-    "removeEntry": "移除「{name}」",
-    "emptyList": "尚無關注的處理程序",
-    "notRunning": "未執行",
-    "duplicate": "此項目已在清單中。",
-    "full": "最多可關注 100 項。",
-    "done": "完成",
-    "showOnly": "僅顯示關注的處理程序",
-    "showAll": "顯示所有處理程序",
-    "manage": "管理關注處理程序…",
-    "manageHint": "可在「更多動作」選單中管理關注的處理程序。",
-    "addProcess": "加入關注",
-    "removeProcess": "取消關注",
-    "none": "關注的處理程序均未執行。"
+    "add": "加入關注處理程序",
+    "remove": "從關注處理程序移除",
+    "toggle": "僅顯示關注處理程序",
+    "emptyHint": "請先在處理程序上按右鍵選擇「加入關注處理程序」。",
+    "full": "關注處理程序最多保留 {limit} 項。"
+  },
+  "treemap": {
+    "cpu": "CPU",
+    "memory": "記憶體",
+    "filtered": "已篩選隱藏",
+    "unattributed": "其他佔用",
+    "idle": "閒置",
+    "other": "其他處理程序（{count}）",
+    "empty": "暫無可顯示的處理程序"
   },
   "subprocess": {
     "more": "{title}（+{count}）",
@@ -597,23 +576,5 @@
       "media": "媒體服務",
       "plugin": "外掛程式處理程序"
     }
-  },
-  "marks": {
-    "hung": "沒有回應",
-    "hungFor": "視窗沒有回應，已持續約 {span}",
-    "hungMember": "{name} 的視窗沒有回應，已持續約 {span}",
-    "hungCount": "{count} 個處理程序的視窗沒有回應，最久已持續約 {span}",
-    "x86": "32 位元",
-    "x86Hint": "32 位元程式",
-    "x86Count": "{count} 個處理程序為 32 位元程式",
-    "elevated": "以系統管理員身分執行",
-    "elevatedCount": "{count} 個處理程序以系統管理員身分執行",
-    "invalid": "簽章無效",
-    "invalidHint": "數位簽章未通過驗證",
-    "invalidReason": "數位簽章未通過驗證：{reason}",
-    "invalidCount": "{count} 個處理程序的數位簽章未通過驗證",
-    "unsigned": "未簽署",
-    "unsignedHint": "程式檔案沒有數位簽章，無法確認發行者",
-    "unsignedCount": "{count} 個處理程序的程式檔案沒有數位簽章"
   }
 }

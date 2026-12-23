@@ -1,6 +1,6 @@
 # 帧跟踪与资源计数
 
-本页说明测量结果的格式、帧跟踪与各诊断事件的字段，用于定位帧率损失与渲染开销。全部诊断与渲染开关的取值及作用见[环境变量](../environment.md#渲染与帧诊断)，正式对照的开关要求见[测量条件](../performance.md#测量条件)。
+本页说明测量结果的格式、帧跟踪与各诊断事件的字段，以及在同一程序上对照用的开关，用于定位帧率损失与渲染开销。
 
 ## 结果格式
 
@@ -12,7 +12,9 @@
 
 ## 帧跟踪记录
 
-定位帧率损失时，设置 `ARGUS_GPUI_FRAME_TRACE=1` 记录显示同步、绘制、提交、纹理上传与文字排版的时间点及完整绘制各阶段耗时（不包含界面内容）。`ARGUS_GPUI_VIEW_TRACE=1` 另输出详细视图耗时分析。显示队列可能舍弃已提交的帧，实际呈现仍以窗口捕获为准。
+定位帧率损失时，设置 `ARGUS_GPUI_FRAME_TRACE=1`，记录显示同步、绘制、提交、纹理上传和文字排版的时间点，以及完整绘制各阶段的耗时。该记录不包含界面内容。
+
+`ARGUS_GPUI_VIEW_TRACE=1` 另外启用详细的视图分析，用于定位调用路径；正式 A/B 时关闭分析器，以消除其额外开销。显示队列可能舍弃已提交的帧，实际呈现仍以窗口捕获为准。
 
 帧跟踪输出以下记录：
 
@@ -55,25 +57,22 @@
 | 15 | 曲线范围之外的背景更新像素数 |
 | 16 | 在 `WM_NCCALCSIZE` 中预先绘制的客户区尺寸 |
 | 17 | `WM_SIZE` |
-| 18 | 渲染器开始变更尺寸，附加值为宽度左移 16 位后加高度 |
-| 19、20 | 交换链 `ResizeBuffers` 的开始、结束 |
-| 21 | 渲染目标视图重建完毕，附加值为 1 表示采用无显示输出显卡的缩放策略 |
 
 同步记录的附加值为等待微秒数乘二，最低位表示是否使用休眠回退。
 
 ## 显示同步与窗口表面
 
-`gpu-frame-clock` 记录实际的同步源：Windows 11 默认使用 `compositor`，Windows 10 使用 `dwm-flush`。合成器时钟因连续等待超时回退时，会再次输出 `source: "dwm-flush"` 与 `reason: "compositor-timeout"`。对照与超时回退验证可用 `ARGUS_GPUI_USE_DWM_FLUSH` 与 `ARGUS_GPUI_TEST_STALL_COMPOSITOR_CLOCK`（见[环境变量](../environment.md#渲染与帧诊断)）。
+`gpu-frame-clock` 记录实际的同步源：Windows 11 默认使用 `compositor`，Windows 10 使用 `dwm-flush`。诊断时可设置 `ARGUS_GPUI_USE_DWM_FLUSH=1`，在同一 EXE 上对照旧同步源的呈现节拍。
 
 逐秒的 GPU 波动可用[场景文件](../performance.md#场景文件)中的 `probe: "mark tick"` 与一秒等待取样，再按相邻的 QPC 时间和累计引擎时间计算；同时保留显卡频率和 DWM 计数。
 
-`gpu-window-surface` 记录实际创建的交换链类型、格式和 Alpha 模式。窗口尺寸变化后，`gpu-flip-buffers` 记录客户区的设备像素宽高和交换链的实际缓冲区数。
+`gpu-window-surface` 记录实际创建的交换链类型、格式和 Alpha 模式。
 
 ## 图表合成图层
 
-检查 Windows 图表合成时，可用 `ARGUS_GPUI_DISABLE_CHART_LAYERS=1` 切回交换链路径对照。开启诊断后，`gpu-chart-policy` 记录设备能力查询的结果与活动 HAGS 状态，`gpu-chart-layers` 记录已提交的曲线和图层数量。
+检查 Windows 图表合成时，在同一发行构建上设置 `ARGUS_GPUI_DISABLE_CHART_LAYERS=1`，可测量交换链路径。开启诊断后，`gpu-chart-policy` 记录设备能力查询的结果与活动 HAGS 状态，`gpu-chart-layers` 记录已提交的曲线和图层数量。
 
-在支持的 SDR 环境中，可用 `scripts/ui-smoke.mjs` 的 `--retained --require-chart-layers` 参数逐场景确认图层启用并核对实际画面。
+在支持的 SDR 环境中，可用 `scripts/ui-smoke.mjs` 的 `--retained --require-chart-layers` 参数核对图层路径的实际画面。`--require-chart-layers` 会逐场景确认图层实际启用。正式资源测量关闭诊断，分别记录应用 GPU 引擎、DWM、显卡时钟和窗口实际呈现帧率。
 
 在具备 HAGS 能力的 Windows 11 设备上，两种调度模式默认均启用曲线合成缓存，并检查 SDR 输出和显存预算。驱动的实际分配量由探针的进程专用显存计数记录。
 
@@ -94,19 +93,6 @@
 
 ## 前景与表面回收
 
-`gpu-chart-overlay-patch` 记录前景局部更新。面积以设备像素计。
-
-| 字段 | 内容 |
-| --- | --- |
-| `readoutDots` | 由合成器移动的读数圆点数 |
-| `foregroundPixels` | 前景重画面积 |
-| `bakedPixels` | 重画区域中，在图表裁剪区外重新混合到背景的面积 |
-| `backdropPixels` | 直接从静态背景复制的面积 |
-
-`ARGUS_GPUI_CHART_DECISIONS=1` 和完整渲染器诊断均输出 `gpu-chart-admission`。状态变化时，`reason` 给出运动检测、滚动、前缀准备、背景扫描、预算拒绝或成功安装等结果。`installed` 和 `tree-budget` 附整树估算与设备预算（字节）。`gpu-chart-charge` 按阶段记录适配器节点 0 上本进程的 DXGI 本地与非本地用量（字节）。
-
-完整诊断中的 `gpu-chart-scan-rows` 给出复杂背景行的纵向范围与水平列变化数。`gpu-chart-row-bands` 给出实际采用的分带数量和图面字节数。`gpu-chart-window-copy` 的 `stage` 区分换入图层与交还完整帧，`full` 标记整窗复制，`pixels` 为背景更新像素数。
-
 `gpu-chart-static-island` 的 `rect` 是从完整帧复制到背景的静态前景矩形（客户区设备像素），`revision` 对应同帧的图层记录。
 
 硬件渲染比较两种前景布局时，`gpu-chart-foreground-cost` 记录条带内合成的整树估算 `inlineBytes`、单独前景图层的估算 `overlayBytes`、预算 `budget` 和选择 `preferOverlay`。在隔离测试实例上设置 `ARGUS_GPUI_TEST_MAX_CHART_BUDGET=1` 可用 256 MiB 预算复测两种布局均能容纳的场景。
@@ -117,7 +103,13 @@
 
 ## 曲线合成的诊断开关
 
-同一 EXE 对照曲线背景合成与纹理采样，可使用 `ARGUS_GPUI_DISABLE_PREFIX_COMPOSITION`、`ARGUS_GPUI_DISABLE_LINEAR_AREA` 与 `ARGUS_GPUI_DIAGNOSTICS`。其中后者通过 `gpu-composition-reject` 记录回退原因，各开关定义见[环境变量](../environment.md#渲染与帧诊断)。
+同一 EXE 的诊断对照可设置以下开关。这些开关仅用于定位；正式的跨版本对照应记录开关状态，并使用默认配置。
+
+| 开关 | 作用 |
+| --- | --- |
+| `ARGUS_GPUI_DISABLE_PREFIX_COMPOSITION=1` | 关闭曲线背景合成 |
+| `ARGUS_GPUI_DISABLE_LINEAR_AREA=1` | 将预乘曲线纹理切换到逐纹素面积采样，用于对照硬件线性采样的开销与像素结果 |
+| `ARGUS_GPUI_DIAGNOSTICS=1` | 由 `gpu-composition-reject` 记录合成回退的原因 |
 
 ## GPU 时间戳
 
@@ -140,9 +132,11 @@
 
 每组时间戳均使用该组查询的 `Frequency` 换算。时间戳与 [TIMESTAMP_DISJOINT](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ns-d3d11-d3d11_query_data_timestamp_disjoint) 配合使用，结果与呈现 FPS 分别解读。
 
-渲染样本还记录实际绘制、背景复制、清屏的调用数与像素量，以及实例和纹理上传字节数、脏区面积与缓存分支。纹理计数是相邻渲染调用之间的增量，包含该帧之前准备的资源；纹理上传独立抽样。
+渲染样本还记录实际绘制、背景复制、清屏、MSAA 解析的调用数与像素量，以及实例和纹理上传字节数、脏区面积与缓存分支。纹理计数是相邻渲染调用之间的增量，包含该帧之前准备的资源；纹理上传独立抽样。
 
 首段包含渲染目标与管线状态的准备。时间戳间隔会包含 GPU 队列停顿和资源依赖等待，需结合实际命令数量与引擎忙碌时间分析。例如零复制、零清屏时首段的长间隔，应继续检查交换链和调度等待。
+
+诊断结束后关闭 `ARGUS_GPUI_GPU_TIMING`，再做正式资源对照。
 
 ## 绘制路径与局部重绘
 
@@ -151,7 +145,7 @@
 - `whole`：用于没有动画后缀的页面，与上一帧比较全部图元，只清除并重绘变化的矩形。
 - `cached`：用于含曲线或动画柱条的页面，静态前缀缓存在纹理中，并局部修补。
 
-两者都补画该帧交换链缓冲区自上次绘制以来错过的变化；对照完整静态绘制或关闭缓存见[环境变量](../environment.md#渲染与帧诊断)中的 `ARGUS_GPUI_DISABLE_PREFIX_REPAIR` 与 `ARGUS_GPUI_DISABLE_SCENE_CACHE`。
+两者都补画该帧交换链缓冲区自上次绘制以来错过的变化。设置 `ARGUS_GPUI_DISABLE_PREFIX_REPAIR=1` 可在同一构建上对照完整的静态绘制，`ARGUS_GPUI_DISABLE_SCENE_CACHE=1` 同时关闭缓存与局部绘制。
 
 进程选择切换、鼠标持续移过列表／顶部／详情栏、详情滚动和曲线量程过渡分别测量。固定快照通过 `sample.set` 更新读数时，保留一秒的采样节拍。量程测试包含过渡结束后的稳定段，核对合成图层恢复、实际呈现帧率与内存。
 

@@ -17,7 +17,7 @@
     "start": "Observar proceso",
     "stop": "Detener registro",
     "delete": "Eliminar registro",
-    "note": "Los registros se conservan hasta 7 días; tras reiniciar Argus es necesario volver a iniciar la observación.",
+    "note": "Cada ejecución desde la misma ruta se registra por separado. Los datos se conservan hasta 7 días. Si se alcanza el límite de almacenamiento, se borran antes los más antiguos. Detener la grabación conserva los datos. Eliminarla finaliza la observación y borra el registro. Tras reiniciar ArgusX, se debe iniciar otra observación.",
     "metric": {
       "memory": "Conjunto de trabajo privado",
       "commit": "Memoria privada comprometida"
@@ -70,7 +70,6 @@
     "customMenu": "Personalizado…"
   },
   "now": "Ahora",
-  "withOffset": "{time} ({offset})",
   "live": {
     "on": "En directo",
     "onTitle": "Pausar el seguimiento de las últimas lecturas",
@@ -122,13 +121,13 @@
       "memCompressed": "Memoria comprimida",
       "pagedPool": "Bloque paginado",
       "nonpagedPool": "Bloque no paginado",
-      "memoryTemp": "Temperatura de la memoria",
       "batteryRate": "Potencia de carga y descarga de la batería",
       "batteryVoltage": "Voltaje de la batería",
       "batteryTemp": "Temperatura de la batería",
       "processes": "Procesos",
       "threads": "Subprocesos",
-      "handles": "Identificadores"
+      "handles": "Identificadores",
+      "vramUsed": "Uso de VRAM"
     },
     "short": {
       "cpuKernel": "Tiempo del núcleo",
@@ -141,10 +140,10 @@
       "memCompressed": "Comprimida",
       "pagedPool": "Bloque paginado",
       "nonpagedPool": "Bloque no paginado",
-      "memoryTemp": "Temp. memoria",
       "batteryRate": "Potencia batería",
       "batteryVoltage": "Voltaje batería",
-      "batteryTemp": "Temp. batería"
+      "batteryTemp": "Temp. batería",
+      "vramUsed": "VRAM"
     }
   },
   "device": {
@@ -159,8 +158,6 @@
     "gpuShared": "Memoria compartida de GPU de {name}",
     "gpuPower": "Potencia de {name}",
     "gpuClock": "Velocidad de {name}",
-    "gpuHotspot": "Temperatura del punto caliente de {name}",
-    "gpuMemoryTemp": "Temperatura de VRAM de {name}",
     "gpuFan": "Ventilador de {name}"
   },
   "part": {
@@ -172,7 +169,7 @@
   "gap": {
     "sleep": "Suspensión",
     "shutdown": "Apagado o reinicio",
-    "notRunning": "Argus no estaba en ejecución",
+    "notRunning": "ArgusX no estaba en ejecución",
     "off": "Registro desactivado",
     "unknown": "Sin registros",
     "tip": "Sin registros: {reason}",
@@ -218,15 +215,14 @@
     "serviceHint": "El registro comienza en la siguiente muestra tras activar el servicio. Los intervalos anteriores quedan en blanco.",
     "install": "Instalar el servicio privilegiado…",
     "sensorsState": "Sensores del kernel: {state}",
-    "sensorsOff": "Los sensores del kernel están desactivados"
+    "sensorsOff": "Los sensores del kernel están desactivados",
+    "permissions": "Ir a Permisos"
   },
   "tip": {
     "second": "Lectura por segundo",
     "every": "Lectura cada {seconds} s",
     "frame": "Registro de 5 segundos",
     "average": "Promedio",
-    "allGpus": "Uso en todas las GPU (no registrado por GPU)",
-    "gpuMemoryPeaks": "Todas las GPU · Suma de picos de VRAM por proceso",
     "hint": "Clic para fijar · Clic derecho para lo último · Esc para borrar",
     "otherPrograms": {
       "one": "{count} programa más",
@@ -244,7 +240,6 @@
     "moment": "Procesos a las {time}",
     "range": "Procesos de {range}",
     "pid": "PID {pid}",
-    "lastSeen": "La última vez que Argus lo vio en ejecución: {mark}",
     "loading": "Leyendo…",
     "modeMoment": "Momento",
     "modeRange": "Intervalo",
@@ -315,7 +310,6 @@
   },
   "error": {
     "directory": "Elija una carpeta con permiso de escritura indicada con su ruta completa; la ubicación nueva y la actual no pueden contenerse entre sí.",
-    "standardRights": "Argus no puede escribir en esta carpeta cuando se ejecuta con permisos estándar, por lo que el historial no se guardaría al iniciarlo con permisos estándar. Elija otra carpeta.",
     "move": "No se pudo mover el historial. Compruebe si el destino tiene archivos con el mismo nombre y los permisos de acceso de ambas carpetas.",
     "save": "No se pudo guardar la configuración del historial.",
     "open": "No se pudo abrir la carpeta del historial en el Explorador de archivos.",
@@ -405,17 +399,9 @@
     "gpuShared": "Memoria compartida de GPU",
     "gpuPower": "Potencia",
     "gpuClock": "Velocidad",
-    "gpuHotspot": "Temperatura del punto caliente",
-    "gpuMemoryTemp": "Temperatura de VRAM",
     "gpuFan": "Ventilador"
   },
   "page": {
     "system": "Historial del sistema"
-  },
-  "notSaved": {
-    "denied": "El historial no se está guardando: Argus no puede escribir en la carpeta del historial.",
-    "full": "El historial no se está guardando: la unidad de la carpeta del historial está llena.",
-    "other": "El historial no se está guardando: no se pudo escribir en la carpeta del historial. Consulte el registro de diagnóstico para obtener más detalles.",
-    "locate": "Cambiar ubicación"
   }
 }

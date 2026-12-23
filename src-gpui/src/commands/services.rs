@@ -7,6 +7,7 @@ use argus_core::startup::StartupItem;
 use super::{HostShellPort, ServicePrivilegeRouter};
 use crate::AppState;
 use crate::app_command::HostActionError;
+use crate::native_runtime::Host;
 
 pub fn list_services(state: &AppState) -> Result<Vec<ServiceInfo>, HostActionError> {
     app_commands::list_services(&state.services).map_err(Into::into)
@@ -29,14 +30,16 @@ pub fn control_service(
 }
 
 pub fn set_service_start_type(
-    state: &AppState,
+    host: &Host,
     name: String,
     start_type: StartType,
 ) -> Result<(), HostActionError> {
+    let state = host.app();
     app_commands::set_service_start_type(
         state.elevated,
         &ServicePrivilegeRouter,
         &state.services,
+        host.settings(),
         name,
         start_type,
     )
@@ -44,14 +47,16 @@ pub fn set_service_start_type(
 }
 
 pub fn delete_service(
-    state: &AppState,
+    host: &Host,
     name: String,
 ) -> Result<app_commands::ServiceDeletion, HostActionError> {
+    let state = host.app();
     app_commands::delete_service(
         state.elevated,
         &state.sampler,
         &ServicePrivilegeRouter,
         &state.services,
+        host.settings(),
         name,
     )
     .map_err(Into::into)
@@ -60,14 +65,16 @@ pub fn delete_service(
 /// Writes the start type of a packaged service to the registry, after the SCM
 /// refused it and the user agreed.
 pub fn set_service_start_type_registry(
-    state: &AppState,
+    host: &Host,
     name: String,
     start_type: StartType,
 ) -> Result<(), HostActionError> {
+    let state = host.app();
     app_commands::set_service_start_type_registry(
         state.elevated,
         &ServicePrivilegeRouter,
         &state.services,
+        host.settings(),
         name,
         start_type,
     )
@@ -79,16 +86,27 @@ pub fn open_services_console() -> Result<(), String> {
     app_commands::open_services_console(&HostShellPort(None))
 }
 
-pub fn list_startup(state: &AppState) -> Vec<StartupItem> {
-    app_commands::list_startup(&state.meta)
+pub fn list_startup(host: &Host) -> Vec<StartupItem> {
+    let state = host.app();
+    app_commands::list_startup(&state.meta, &state.services, host.settings())
 }
 
-pub fn set_startup_enabled(id: String, enabled: bool) -> Result<(), HostActionError> {
-    app_commands::set_startup_enabled(id, enabled).map_err(Into::into)
+pub fn set_startup_enabled(host: &Host, id: String, enabled: bool) -> Result<(), HostActionError> {
+    let state = host.app();
+    app_commands::set_startup_enabled(
+        state.elevated,
+        &ServicePrivilegeRouter,
+        &state.services,
+        host.settings(),
+        id,
+        enabled,
+    )
+    .map_err(Into::into)
 }
 
-pub fn delete_startup_item(id: String) -> Result<(), HostActionError> {
-    app_commands::delete_startup_item(id).map_err(Into::into)
+pub fn delete_startup_item(state: &AppState, id: String) -> Result<(), HostActionError> {
+    app_commands::delete_startup_item(state.elevated, &ServicePrivilegeRouter, id)
+        .map_err(Into::into)
 }
 
 pub fn list_connections() -> Vec<Connection> {

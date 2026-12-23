@@ -11,22 +11,40 @@
     "services": "Services",
     "startup": "Démarrage",
     "network": "Connexions",
+    "vram": "VRAM",
     "history": "Historique",
-    "components": "Composants",
+    "dpc": "Latence DPC",
+    "governor": "Régulateur",
+    "memoryTiming": "Timings mémoire",
     "settings": "Paramètres",
-    "about": "À propos"
+    "about": "À propos",
+    "memory": "Mémoire"
   },
   "pageTitle": "{page} (Ctrl+{key})",
   "elevation": {
     "admin": "Administrateur",
+    "adminHint": "ArgusX s’exécute en tant qu’administrateur et peut afficher et terminer presque tous les processus",
     "service": "Service privilégié",
-    "standard": "Utilisateur standard"
+    "serviceHint": "ArgusX s’exécute en tant qu’utilisateur standard ; le service privilégié effectue ce qui nécessite des droits d’administrateur",
+    "standard": "Utilisateur standard",
+    "standardHint": "Certains processus système nécessitent des droits d’administrateur pour lire ou terminer"
   },
   "interval": {
     "label": "Fréquence d’actualisation",
     "option": "Toutes les {seconds} s"
   },
   "background": {
+    "confirm": {
+      "minimized": {
+        "title": "Actualiser plus souvent en mode réduit ?",
+        "body": "Tandis que sa fenêtre est réduite, ArgusX échantillonnera chaque processus et capteur toutes les {seconds} s. Les intervalles inférieurs à 5 secondes augmentent sensiblement l’utilisation et la consommation d’énergie du CPU, en particulier sur batterie. L’historique et les règles fonctionnent correctement avec la durée par défaut de 5 secondes."
+      },
+      "tray": {
+        "title": "Actualiser plus souvent dans la zone de notification ?",
+        "body": "Lorsqu’il est masqué dans la zone de notification, ArgusX collecte les données de tous les processus et du matériel toutes les {seconds} s. Un intervalle inférieur à 5 secondes augmente nettement l’utilisation du CPU et la consommation d’énergie, surtout sur batterie. L’historique et les règles fonctionnent avec l’intervalle par défaut de 5 secondes."
+      },
+      "accept": "Utiliser {seconds} s quand même"
+    },
     "notice": {
       "minimized": "Lorsque la fenêtre est réduite, l’intervalle passe de {from} s à {to} s pour limiter la consommation en arrière-plan.",
       "tray": "Dans la zone de notification, l’intervalle passe de {from} s à {to} s pour limiter la consommation en arrière-plan.",
@@ -67,7 +85,6 @@
   },
   "search": {
     "processes": "Rechercher un nom, PID, un chemin ou un service",
-    "short": "Rechercher",
     "clear": "Effacer la recherche"
   },
   "viewMode": {
@@ -79,9 +96,6 @@
     },
     "list": {
       "label": "Liste"
-    },
-    "treemap": {
-      "label": "Répartition"
     }
   },
   "status": {
@@ -96,21 +110,7 @@
     "holdHint": "Maintenez Ctrl enfoncée sur les pages Processus et Performances pour suspendre brièvement",
     "interval": "Actualisation toutes les {seconds} s",
     "version": "v{version}",
-    "versionHint": "Argus {version} · {build}\nCliquez pour voir les nouveautés de cette version ; faites un clic droit pour copier le numéro de version"
-  },
-  "star": {
-    "title": "Attribuer une étoile à Argus sur GitHub",
-    "body": "Argus est gratuit et open source. Une étoile sur GitHub aide d’autres personnes à le découvrir et encourage son développement.",
-    "open": "Ajouter une étoile sur GitHub",
-    "quiet": "Ne plus rappeler",
-    "off": "Le rappel d’étoile est désactivé. Il peut être réactivé dans les paramètres.",
-    "settings": "Ouvrir les paramètres"
-  },
-  "portable": {
-    "title": "Vous utilisez la version portable",
-    "body": "La version portable n’offre ni mises à jour intégrées, ni raccourci Démarrer, ni entrée de désinstallation Windows. Si vous activez le service privilégié, le démarrage administrateur ou le remplacement du Gestionnaire des tâches, nettoyez-les dans les paramètres avant de supprimer l’exécutable ; la version installée est recommandée au quotidien (réglages et historique conservés).",
-    "website": "Télécharger depuis le site Web",
-    "github": "Télécharger depuis GitHub"
+    "versionHint": "ArgusX {version} · {build}\nCliquez pour voir les nouveautés de cette version ; faites un clic droit pour copier le numéro de version"
   },
   "pickWindow": {
     "label": "Trouver le processus d’une fenêtre",

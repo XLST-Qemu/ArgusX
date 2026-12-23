@@ -1,0 +1,473 @@
+{
+  "common": {
+    "unavailable": "無法使用",
+    "loading": "載入中…",
+    "enabled": "已開啟",
+    "disabled": "已關閉"
+  },
+  "page": {
+    "loading": "正在載入處理程序排程設定…"
+  },
+  "profile": {
+    "slot": "設定檔 {index}",
+    "renamePlaceholder": "自訂設定檔名稱，留空顯示預設編號",
+    "saveName": "儲存名稱",
+    "import": "匯入設定",
+    "export": "匯出設定",
+    "importConfirmTitle": "覆寫目前設定檔？",
+    "importConfirmBody": "目前設定檔已有規則或遮罩預設，匯入檔案將取代目前設定檔中的全部內容。",
+    "importConfirm": "匯入並覆寫",
+    "imported": "已匯入排程設定。",
+    "exported": "已匯出排程設定。",
+    "jsonFilter": "設定檔"
+  },
+  "gamemode": {
+    "on": "場景模式：開",
+    "off": "場景模式：關",
+    "statusOn": "目前處於場景模式",
+    "statusOff": "目前處於一般規則模式",
+    "hotkey": "場景模式快速鍵",
+    "hotkeyDesc": "輸入組合鍵後按一下儲存，例如 Ctrl+Alt+G；右側開關控制是否啟用",
+    "saveHotkey": "儲存",
+    "title": "場景模式",
+    "desc": "開啟後切換為場景模式規則並執行啟用程式；關閉後自動恢復一般規則與原處理程序狀態",
+    "enabled": "場景模式已開啟：場景模式規則生效",
+    "enabledWithPrograms": "場景模式已開啟：場景模式規則生效，已啟動 {count} 個程式",
+    "disabled": "場景模式已關閉：已恢復一般規則",
+    "disabledWithPrograms": "場景模式已關閉：已恢復一般規則，已啟動 {count} 個程式",
+    "launchFailed": "啟動程式失敗：{error}",
+    "launches": "啟停伴隨程式",
+    "launchesSummary": "開啟時執行 {on_enable} 個程式，關閉時執行 {on_disable} 個程式",
+    "launchesTitle": "編輯場景模式啟停程式",
+    "onEnable": "開啟場景模式時執行",
+    "onDisable": "關閉場景模式時執行",
+    "addAction": "新增程式"
+  },
+  "rules": {
+    "ordinary": "一般規則",
+    "ordinaryDesc": "常規狀態下自動比對並套用的處理程序與執行緒排程規則",
+    "game": "場景模式規則",
+    "gameDesc": "僅在場景模式開啟期間生效的專屬排程規則",
+    "add": "新增規則",
+    "empty": "尚無規則",
+    "emptyDesc": "新增一條規則以在符合處理程序出現時自動套用排程屬性",
+    "unnamed": "未命名規則",
+    "serviceMatch": "服務：{service}",
+    "edit": "編輯",
+    "delete": "刪除",
+    "deleteTitle": "刪除規則？",
+    "deleteBody": "確定要刪除規則「{name}」嗎？已受該規則排程的處理程序將自動恢復原有狀態。",
+    "enabled": "啟用",
+    "noActions": "無排程動作",
+    "affinitySet": "親和性 {mask}",
+    "cpuSetsSet": "已設 CPU Sets",
+    "ioPrioritySet": "I/O：{priority}",
+    "memoryPrioritySet": "記憶體：{priority}",
+    "boostOn": "動態提升：開",
+    "boostOff": "動態提升：關",
+    "idealSet": "已設理想核心",
+    "threadsCount": "{count} 條執行緒規則",
+    "launchSet": "伴隨啟動",
+    "efficiencyOn": "效率模式：開",
+    "efficiencyOff": "效率模式：關",
+    "statsApplied": "已套用 {count}",
+    "statsLaunched": "已啟動 {count}",
+    "statsDenied": "權限不足 {count}",
+    "configurePrivilege": "設定權限",
+    "namePlaceholder": "可執行檔名稱，例如 chrome.exe 或 msedge*",
+    "servicePlaceholder": "服務名稱（選填），例如 Audiosrv",
+    "affinityPlaceholder": "十六進位遮罩，例如 0xFF",
+    "cpuSetsPlaceholder": "處理器編號，逗號分隔",
+    "idealCustomPlaceholder": "核心編號",
+    "launchProgram": "程式路徑",
+    "launchArgs": "命令列引數",
+    "launchCommand": "命令列",
+    "nameHint": "依可執行檔名稱比對（支援 * 與 ? 萬用字元）；若填寫服務名稱則改為依服務比對",
+    "serviceHint": "適用於 svchost.exe 等共用宿主處理程序；填寫後依宿主服務名稱比對（支援 * 與 ?）",
+    "affinityHint": "十六進位第 0 組遮罩；可點選預設或勾選核心，取消全部勾選即恢復為不設定",
+    "cpuSetsHint": "逗號分隔的 CPU Sets 編號；全部勾選或留空表示允許全部核心",
+    "launchProgramHint": "符合處理程序啟動時伴隨執行的程式路徑，例如 C:\\Tools\\helper.exe",
+    "launchArgsHint": "傳給伴隨程式的引數（選填）",
+    "launchCommandHint": "程式路徑留空時執行的命令列",
+    "priorityLabel": "處理程序優先順序",
+    "efficiency": "效率模式",
+    "ioPriority": "I/O 優先順序",
+    "memoryPriority": "記憶體優先順序",
+    "unset": "不設定",
+    "boostEnabled": "開啟",
+    "boostDisabled": "關閉",
+    "editTitle": "編輯排程規則",
+    "name": "處理程序名稱",
+    "service": "宿主服務",
+    "launch": "伴隨啟動程式",
+    "threadRules": "執行緒子規則",
+    "threadRulesHint": "依執行緒描述或起始模組名稱（支援 * 與 ? 萬用字元）自動調整符合執行緒",
+    "addThreadRule": "新增執行緒規則",
+    "threadDescPlaceholder": "執行緒描述萬用字元，留空符合全部",
+    "threadModulePlaceholder": "模組名稱萬用字元，例如 *render.dll",
+    "priority": {
+      "realtime": "即時",
+      "high": "高",
+      "aboveNormal": "高於標準",
+      "normal": "標準",
+      "belowNormal": "低於標準",
+      "idle": "閒置"
+    },
+    "ideal": {
+      "pCore": "效能核心 (P)",
+      "eCore": "效率核心 (E)",
+      "lpECore": "低功耗核心 (LP E)",
+      "custom": "指定核心"
+    },
+    "cpuCapSet": "CPU 上限 {value}%",
+    "memoryCapSet": "記憶體上限 {value} MB",
+    "whenCpuSummary": "CPU > {value}%",
+    "whenMemSummary": "記憶體 > {value} MB",
+    "whenForSecsSummary": "觸發：{cond} 持續 {secs}s",
+    "whenInstantSummary": "觸發：{cond}",
+    "when": {
+      "label": "條件觸發（留空則處理程序出現即生效）",
+      "cpuAbove": "CPU 高於 (%)",
+      "memoryAbove": "工作集高於 (MB)",
+      "forSecs": "持續時間 (秒)",
+      "invalid": "觸發條件無效：CPU 須在 0.1–100 之間，記憶體須在 1–1048576 MB 之間，持續時間不超過 86400 秒。"
+    },
+    "jobQuota": {
+      "label": "Job 硬性資源配額（留空則不限制）"
+    },
+    "coreRule": "核心規則",
+    "coreRuleHint": "前台：該處理程序存活期間把其他一般處理程序收進隔離區；後台：僅將該處理程序放入隔離區。需先在下方「核心隔離」中選擇隔離區核心；與明確親和性/CPU Sets 同時設定時以明確設定為準。",
+    "timeSliceSet": "時間片：{value}",
+    "coreRuleSet": "核心規則：{rule}"
+  },
+  "masks": {
+    "add": "新增遮罩",
+    "title": "遮罩預設",
+    "desc": "儲存常用核心組合，供規則編輯器與處理程序排程對話方塊一鍵選用",
+    "empty": "尚無遮罩預設",
+    "emptyDesc": "新增遮罩預設以便在規則與即時排程中重複使用",
+    "custom": "自訂遮罩 {index}",
+    "summary": "遮罩 {mask} · CPU Sets：{sets}",
+    "deleteTitle": "刪除遮罩預設？",
+    "deleteBody": "確定要刪除遮罩預設「{name}」嗎？",
+    "editTitle": "編輯遮罩預設",
+    "selectHint": "勾選該預設要包含的邏輯處理器",
+    "cpus": "處理器核心",
+    "current": "目前遮罩：{mask}",
+    "name": "預設名稱"
+  },
+  "dialog": {
+    "close": "關閉",
+    "apply": "套用",
+    "process": "{name}（PID {pid}）"
+  },
+  "topology": {
+    "all": "全部",
+    "pCores": "效能核心 (P)",
+    "eCores": "效率核心 (E)",
+    "lpECores": "低功耗核心 (LP E)",
+    "withoutSmt": "不含超執行緒",
+    "cluster": "快取叢集 {index}",
+    "noPresets": "尚無預設",
+    "unavailable": "CPU 拓撲無法使用"
+  },
+  "scheduling": {
+    "priorities": "I/O 與記憶體優先順序",
+    "affinity": {
+      "label": "處理器親和性",
+      "placeholder": "輸入十六進位遮罩，例如 0xFF",
+      "invalid": "遮罩無效，請輸入非零的 64 位元十六進位整數"
+    },
+    "cpuSets": {
+      "label": "CPU Sets",
+      "all": "全部核心",
+      "placeholder": "輸入 CPU Sets 編號，逗號分隔",
+      "invalid": "CPU Sets 格式無效",
+      "unknown": "未知的處理器編號：{id}"
+    },
+    "ideal": {
+      "label": "理想處理器",
+      "any": "任意",
+      "placeholder": "輸入處理器編號",
+      "cpuSet": "核心 {id}",
+      "invalid": "理想處理器編號無效",
+      "unknown": "未知的處理器編號：{id}"
+    },
+    "ioPriority": {
+      "label": "I/O 優先順序",
+      "veryLow": "非常低",
+      "low": "低",
+      "normal": "標準",
+      "high": "高",
+      "critical": "關鍵（核心保留）"
+    },
+    "memoryPriority": {
+      "label": "記憶體優先順序",
+      "veryLow": "非常低",
+      "low": "低",
+      "medium": "中",
+      "belowNormal": "低於標準",
+      "normal": "標準"
+    },
+    "priorityBoost": {
+      "label": "動態優先順序提升"
+    },
+    "xlstBoundTitle": "XLST-ACE 正在接管此處理程序",
+    "xlstBoundBody": "目前命中規則：{summary}。自動規則已讓權，手動修改可能會在下次排程週期被 XLST-ACE 覆蓋。",
+    "jobQuota": {
+      "label": "Job 硬性資源限額",
+      "none": "未設硬限額",
+      "cpuReadout": "CPU 上限 {value}%",
+      "memReadout": "認可上限 {value} MB",
+      "cpuCap": "CPU 硬上限 (%)",
+      "cpuPlaceholder": "0.5–100，留空不限",
+      "memoryCap": "認可記憶體上限 (MB)",
+      "memoryPlaceholder": "至少 16 MB，留空不限",
+      "clear": "解除限額",
+      "hint": "透過核心 Job Object 強制限制處理程序處理器週期與私有認可記憶體峰值，並允許子處理程序自動脫離。",
+      "invalidCpu": "CPU 硬上限無效，請輸入 0.5–100 之間的數值",
+      "invalidMemory": "認可記憶體上限無效，請輸入 16–1048576 MB 之間的整數"
+    },
+    "timeSlice": {
+      "label": "時間片（Job 排程等級）",
+      "hint": "透過 Job Object SchedulingClass 調整被排程處理程序的執行緒時間片長度（0–9 級，標準為 5）；只改每次排程允許連續執行的時間，不改優先順序。高於「標準」的等級需要管理員權限。",
+      "longest": "極長",
+      "veryLong": "很長",
+      "mediumLong": "中長",
+      "slightlyLong": "略長",
+      "standard": "標準",
+      "slightlyShort": "略短",
+      "mediumShort": "中短",
+      "shorter": "較短",
+      "veryShort": "很短",
+      "shortest": "極短"
+    }
+  },
+  "threads": {
+    "searchPlaceholder": "搜尋 TID、模組或執行緒描述",
+    "refresh": "重新整理",
+    "empty": "沒有執行緒",
+    "noMatch": "沒有符合的執行緒",
+    "noDescription": "無描述",
+    "select": "按一下上方任意執行緒以檢視並調整其優先順序、理想核心與 CPU Sets",
+    "gone": "所選執行緒已結束",
+    "columns": {
+      "tid": "TID",
+      "module": "起始模組 / 位址",
+      "description": "執行緒描述",
+      "state": "狀態",
+      "priority": "優先順序",
+      "switches": "內容切換"
+    },
+    "priority": "執行緒優先順序",
+    "priorityLevels": {
+      "idle": "閒置 (-15)",
+      "lowest": "最低 (-2)",
+      "belowNormal": "低於標準 (-1)",
+      "normal": "標準 (0)",
+      "aboveNormal": "高於標準 (+1)",
+      "highest": "最高 (+2)",
+      "timeCritical": "時間關鍵 (+15)"
+    },
+    "boost": "動態優先順序提升",
+    "controls": "執行緒排程控制",
+    "resume": "恢復",
+    "suspend": "暫停",
+    "selected": "目前選取執行緒 {tid}（動態 {dynamic} · 基準 {base}）",
+    "state": {
+      "suspended": "已暫停",
+      "initialized": "已初始化",
+      "ready": "就緒",
+      "running": "執行中",
+      "standby": "待命",
+      "waiting": "等待",
+      "terminated": "已終止",
+      "transition": "轉換中",
+      "deferredReady": "延遲就緒",
+      "unknown": "未知"
+    },
+    "terminate": {
+      "action": "結束",
+      "title": "結束執行緒？",
+      "confirm": "結束執行緒",
+      "body": "確定要結束 {name}（PID {pid}）的執行緒 {tid} 嗎？強制結束單一執行緒可能導致目標處理程序死結或當機。"
+    }
+  },
+  "dryRun": {
+    "toggle": "僅預演模式",
+    "bannerTitle": "僅預演模式已開啟",
+    "bannerDesc": "所有排程規則、記憶體衛士與 IFEO 程式攔截僅模擬並記錄至下方治理動作日誌，不會實際修改任何處理程序或登錄檔。"
+  },
+  "xlst": {
+    "title": "XLST-ACE 協同與防衝突",
+    "desc": "偵測到 XLST-ACE 執行或規則生效時，ArgusX 以 XLST-ACE 為主自動讓權，避免重複綁核、遊戲模式搶佔與記憶體雙重清理",
+    "stateNotInstalled": "未偵測到",
+    "notInstalledDesc": "目前系統未偵測到 XLST-ACE 設定工具；安裝或執行 XLST-ACE 後將自動啟用防衝突讓權與一鍵連動。",
+    "stateRunningDeluxe": "執行中 · 豪華版",
+    "stateRunningStd": "執行中 · 標準版",
+    "stateInstalledIdle": "已安裝 · 未執行",
+    "yieldedPill": "已自動讓權",
+    "rulesCount": "綁核規則 {count} 條",
+    "rulesBound": "綁核規則 {count} 條 · 接管中：{targets}",
+    "coreIsolationMask": "核心隔離：開啟（保留遮罩 {mask}）",
+    "coreIsolationOn": "核心隔離：開啟",
+    "coreIsolationOff": "核心隔離：關閉",
+    "gamemodeActive": "遊戲模式：接管 {target}",
+    "gamemodeWatch": "遊戲模式：自動監控中",
+    "gamemodeIdle": "遊戲模式：待命",
+    "autoCleanOn": "自動清記憶體：開啟（閾值 {threshold}%）",
+    "autoCleanOff": "自動清記憶體：關閉",
+    "openMain": "開啟 XLST-ACE",
+    "openGamemode": "遊戲模式面板",
+    "cleanMemory": "連動深度清記憶體",
+    "cleanTriggered": "已通知 XLST-ACE 執行深度記憶體清理。"
+  },
+  "block": {
+    "title": "IFEO 零開銷程式攔截",
+    "desc": "透過系統映像劫持在目標程式建立初期立即結束，零背景輪詢開銷；僅管理 ArgusX 自建項目，絕不覆寫第三方偵錯工具",
+    "placeholder": "輸入程式名稱，例如 updater.exe",
+    "add": "新增攔截",
+    "empty": "目前未攔截任何程式",
+    "count": "已攔截 {count} 項",
+    "errorInvalid": "請輸入有效的不含路徑與萬用字元的 .exe 檔案名稱。",
+    "errorProtected": "{name} 屬於系統關鍵元件、工作管理員或協同工具，禁止攔截。"
+  },
+  "events": {
+    "title": "治理動作日誌",
+    "desc": "即時記錄最近 500 條規則命中、記憶體修剪與 XLST-ACE 防衝突讓權事件",
+    "count": "{count} 條記錄",
+    "searchPlaceholder": "篩選處理程序名稱、PID、動作類型或詳情…",
+    "clear": "清空日誌",
+    "dryRunTag": "預演",
+    "empty": "暫無治理動作記錄",
+    "noMatch": "沒有相符的治理記錄",
+    "kind": {
+      "ruleApplied": "規則生效",
+      "ruleRestored": "規則恢復",
+      "ruleLaunch": "伴隨啟動",
+      "memoryGuardTrim": "記憶體修剪",
+      "yieldedToXlst": "讓權 XLST"
+    }
+  },
+  "inspector": {
+    "title": "處理程序深度檢視",
+    "tab": {
+      "threads": "執行緒",
+      "modules": "模組",
+      "memoryMap": "記憶體映射",
+      "waitChain": "等待鏈",
+      "handles": "句柄",
+      "files": "檔案"
+    },
+    "modules": {
+      "searchPlaceholder": "搜尋模組名稱、基底位址、版本、發行者或路徑…",
+      "revealHint": "按一下任意列可在檔案總管中定位檔案",
+      "count": "顯示 {shown} / 共 {total} 個已載入模組",
+      "empty": "無法讀取模組清單或處理程序不含使用者模式模組",
+      "noMatch": "沒有相符的模組",
+      "col": {
+        "name": "模組名稱",
+        "base": "基底位址",
+        "size": "大小",
+        "version": "檔案版本",
+        "publisher": "發行者",
+        "path": "路徑"
+      }
+    },
+    "memoryMap": {
+      "searchPlaceholder": "搜尋基底位址、區域類型、保護屬性或映射檔案…",
+      "privateCommitted": "私有已認可",
+      "imageCommitted": "映像已認可",
+      "mappedCommitted": "映射已認可",
+      "shareableCommitted": "可共用已認可",
+      "totalReserved": "位址空間總保留",
+      "executable": "可執行",
+      "incomplete": "虛擬位址空間較大，已達取樣上限，僅展示部分區域。",
+      "truncated": "相符區域較多，僅繪製前 {shown} 項（共 {total} 項），請透過搜尋縮小範圍。",
+      "empty": "暫無可讀取的虛擬記憶體區域",
+      "noMatch": "沒有相符的記憶體區域",
+      "kind": {
+        "image": "映像",
+        "mapped": "映射檔案",
+        "shareable": "可共用",
+        "private": "私有"
+      },
+      "col": {
+        "base": "基底位址",
+        "kind": "類型",
+        "committed": "已認可",
+        "reserved": "已保留",
+        "protection": "保護屬性",
+        "mappedFile": "映射檔案 / 說明"
+      }
+    },
+    "waitChain": {
+      "searchPlaceholder": "搜尋執行緒編號、封鎖物件類型、名稱或跨處理程序持有者…",
+      "selfRefused": "為避免檢視器自鎖，不支援對 ArgusX 自身執行等待鏈巡覽。",
+      "summary": "共 {total} 個執行緒 · 已分析 {analyzed} 個 · 略過 {skipped} 個",
+      "deadlockDetected": "偵測到死結環",
+      "deadlockBadge": "死結",
+      "busyBadge": "探針繁忙",
+      "normalBadge": "無封鎖異常",
+      "untitledWindow": "未命名視窗",
+      "hungBannerTitle": "偵測到未回應頂層視窗",
+      "hungWindowItem": "執行緒 {tid}：{title}",
+      "threadHead": "執行緒 {tid}",
+      "busyNotice": "背景等待鏈探針正忙，請稍後按一下「重新整理」重試。",
+      "healthy": "所有已檢視執行緒均正常執行，未發現同步鎖等待鏈或跨處理程序封鎖。",
+      "noMatch": "沒有相符的等待鏈記錄",
+      "object": {
+        "criticalSection": "臨界區段",
+        "sendMessage": "視窗訊息",
+        "mutex": "互斥體",
+        "alpc": "本機程序呼叫",
+        "com": "元件呼叫",
+        "threadWait": "等待執行緒",
+        "processWait": "等待處理程序",
+        "comActivation": "元件啟用",
+        "socketIo": "網路通訊端",
+        "smbIo": "網路檔案",
+        "unknown": "同步物件"
+      }
+    },
+    "handles": {
+      "searchPlaceholder": "搜尋句柄值、類型、名稱或存取權限…",
+      "count": "顯示 {shown} / 共 {total} 個句柄",
+      "incomplete": "句柄表較大，已達安全上限，僅顯示部分項目。",
+      "empty": "暫無可讀取的句柄",
+      "noMatch": "沒有符合的句柄",
+      "col": {
+        "handle": "句柄",
+        "type": "類型",
+        "name": "名稱 / 路徑",
+        "access": "存取權限"
+      }
+    },
+    "files": {
+      "searchPlaceholder": "搜尋句柄值、存取權限或檔案路徑…",
+      "revealHint": "單擊任意列可在檔案總管中定位檔案",
+      "count": "顯示 {shown} / 共 {total} 個已開啟檔案",
+      "incomplete": "檔案句柄掃描已達安全上限，僅顯示部分項目。",
+      "empty": "沒有已開啟的磁碟檔案",
+      "noMatch": "沒有符合的檔案",
+      "col": {
+        "handle": "句柄",
+        "path": "路徑",
+        "access": "存取權限"
+      }
+    }
+  },
+  "coreRule": {
+    "foreground": "前台",
+    "background": "後台"
+  },
+  "coreIsolation": {
+    "title": "核心隔離",
+    "off": "未設定隔離區核心：核心規則不會生效。編輯並勾選隔離區核心後，前台規則處理程序使用前台區，其他一般處理程序會被收進隔離區。",
+    "summary": "隔離區核心：CPU {cpus}（遮罩 {mask}）；其餘核心為前台區。僅在規則選擇「前台/後台」核心規則時生效。",
+    "summaryNoCpus": "隔離區遮罩 {mask}（CPU 拓樸尚未載入，無法列出具體核心）",
+    "editTitle": "選擇隔離區核心",
+    "hint": "勾選作為隔離區的邏輯處理器；其餘第 0 組核心組成前台區。隔離區與前台區都不能為空。",
+    "clear": "關閉"
+  }
+}

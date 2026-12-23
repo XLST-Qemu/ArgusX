@@ -33,8 +33,7 @@ mod native {
     };
     use windows::Win32::Storage::FileSystem::{
         FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ,
-        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, MOVEFILE_REPLACE_EXISTING,
-        MOVEFILE_WRITE_THROUGH, MoveFileExW, READ_CONTROL, ReOpenFile, WRITE_DAC,
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, READ_CONTROL, ReOpenFile, WRITE_DAC,
     };
     use windows::Win32::System::Com::CoCreateGuid;
     use windows::Win32::System::RestartManager::{
@@ -182,7 +181,7 @@ mod native {
             let result = (|| {
                 let id = unsafe { CoCreateGuid() }
                     .map_err(|error| Failure::win("CoCreateGuid", error).code)?;
-                let path = std::env::temp_dir().join(format!("Argus-installer-{id:?}.log"));
+                let path = std::env::temp_dir().join(format!("ArgusX-installer-{id:?}.log"));
                 // CREATE_NEW never follows or overwrites an existing link/file,
                 // including when the installer runs with a different user's token.
                 let file = OpenOptions::new()
@@ -397,19 +396,10 @@ mod native {
         info.Process.dwProcessId != std::process::id()
             && target
                 .file_name()
-                .is_some_and(|name| name.eq_ignore_ascii_case("argus.exe"))
+                .is_some_and(|name| name.eq_ignore_ascii_case("argusx.exe"))
             && info.Process.ProcessStartTime != FILETIME::default()
             && ![RmService, RmCritical, RmExplorer].contains(&info.ApplicationType)
-            && image.is_some_and(|path| names_target(path, target))
-    }
-
-    /// Whether a process's image path names `target`, which `canonicalize`
-    /// resolved. A process started through a short (8.3) name reports its
-    /// image by it, as `C:\PROGRA~1\Argus\argus.exe`: resolved as the target
-    /// was, it names the installed file by its long names.
-    fn names_target(image: &Path, target: &Path) -> bool {
-        same_path(image, target)
-            || std::fs::canonicalize(image).is_ok_and(|image| same_path(&image, target))
+            && image.is_some_and(|path| same_path(path, target))
     }
 
     fn lockers(target: &Path, log: &mut Journal) -> Result<Vec<Locker>, Failure> {
@@ -520,9 +510,8 @@ mod native {
     }
 
     struct Blocked {
-        // A process holding the file open can prevent replacement even when
-        // opening a write handle succeeds. Keep that decision separate from
-        // native API failures.
+        // A read-only mapping can prevent replacement even when opening a write
+        // handle succeeds. Keep that decision separate from native API failures.
         failure: Option<Failure>,
         lockers: Vec<Locker>,
     }
@@ -613,9 +602,8 @@ mod native {
         };
         let mut failure = writable(target, log).err();
         if !current.iter().any(|locker| locker.ours) && failure.is_none() {
-            // Permissive readers are not asked to exit. The replacement below
-            // reports one that still holds the file, as well as locks acquired
-            // after this snapshot.
+            // Permissive readers need not exit. The copy below detects mapping-only
+            // locks as well as locks acquired after this snapshot.
             return Ok(());
         }
         if current.iter().any(|locker| locker.ours) {
@@ -627,57 +615,17 @@ mod native {
         })
     }
 
-    /// Where the new program is written, beside the installed one, until it is
-    /// complete. A file left there by an interrupted installer is replaced.
-    fn staged_path(target: &Path) -> PathBuf {
-        let mut name = target.file_name().unwrap_or_default().to_os_string();
-        name.push(".partial");
-        target.with_file_name(name)
-    }
-
-    /// Renames `from` over `to` in one step that reaches the disk before it
-    /// returns. A scanner that has just opened the new file, or the one it
-    /// replaces, may hold it for a moment: refused access is retried for up
-    /// to a second, as `argus_service::layout::rename` does.
-    fn replace(from: &Path, to: &Path) -> Result<(), u32> {
-        let wide =
-            |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain(Some(0)).collect() };
-        let (from, to) = (wide(from), wide(to));
-        let deadline = std::time::Instant::now() + Duration::from_secs(1);
-        loop {
-            let result = unsafe {
-                MoveFileExW(
-                    PCWSTR(from.as_ptr()),
-                    PCWSTR(to.as_ptr()),
-                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-                )
-            }
-            .map_err(|error| Failure::win("replace installed file", error).code);
-            match result {
-                Err(5 | 32) if std::time::Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                result => return result,
-            }
-        }
-    }
-
     fn copy_main(source: &Path, target: &Path, log: &mut Journal) -> Result<(), Blocked> {
         target_exists(target, log).map_err(|failure| Blocked {
             failure: Some(failure),
             lockers: Vec::new(),
         })?;
-        // A process can acquire the file after preflight. Capture the actual
+        // Mappings with a closed file handle can be absent from Restart // and a process can acquire the file after preflight. Capture the actual
         // replacement result too, inside the same diagnostic/retry operation.
         let io = |stage, error: std::io::Error| Failure {
             stage,
             code: error.raw_os_error().unwrap_or(1) as u32,
         };
-        // The new program is written in full beside the installed one and then
-        // renamed over it in one step: a copy that stops part way (a full disk,
-        // a cancelled or interrupted installer) leaves the installed program
-        // as it was.
-        let staged = staged_path(target);
         let result = (|| {
             let mut input = OpenOptions::new()
                 .read(true)
@@ -688,24 +636,15 @@ mod native {
                 .metadata()
                 .ok()
                 .and_then(|metadata| metadata.modified().ok());
-            // Deleting a link removes the link, and the new file is created
-            // without following one: nothing outside the folder is written.
-            match std::fs::remove_file(&staged) {
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    return Err(io("remove staged program file", error));
-                }
-                _ => {}
-            }
-            // A new file in the installation folder inherits its permissions,
-            // as NSIS's files there do; %TEMP%'s security resource properties
-            // or encryption are not copied to a per-machine install.
+            // Preserve NSIS's destination inheritance instead of copying %TEMP%'s
+            // security resource properties or encryption to a per-machine install.
             let mut output = OpenOptions::new()
                 .write(true)
-                .create_new(true)
+                .create(true)
+                .truncate(true)
                 .share_mode(FILE_SHARE_READ.0)
-                .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
-                .open(&staged)
-                .map_err(|error| io("create staged program file", error))?;
+                .open(target)
+                .map_err(|error| io("open installed file for replacement", error))?;
             let count = std::io::copy(&mut input, &mut output)
                 .map_err(|error| io("copy program bytes", error))?;
             output
@@ -720,11 +659,6 @@ mod native {
                     diagnostics::io(&error)
                 ));
             }
-            drop(output);
-            replace(&staged, target).map_err(|code| Failure {
-                stage: "replace installed file",
-                code,
-            })?;
             Ok::<_, Failure>(count)
         })();
         match result {
@@ -733,14 +667,6 @@ mod native {
                 Ok(())
             }
             Err(failure) => {
-                if let Err(error) = std::fs::remove_file(&staged)
-                    && error.kind() != std::io::ErrorKind::NotFound
-                {
-                    log.event(format!(
-                        "stage=remove staged program file; {}",
-                        diagnostics::io(&error)
-                    ));
-                }
                 log.event(format!(
                     "stage={}; {}; source={}; target={}",
                     failure.stage,
@@ -794,8 +720,7 @@ mod native {
                 Some(Failure {
                     stage:
                         "open installed file for writing"
-                        | "create staged program file"
-                        | "replace installed file"
+                        | "open installed file for replacement"
                         | "open update source",
                     code: 5,
                 }) => tr!("installer.accessDenied"),
@@ -808,9 +733,7 @@ mod native {
                         "copy program bytes"
                         | "FlushFileBuffers"
                         | "open update source"
-                        | "remove staged program file"
-                        | "create staged program file"
-                        | "replace installed file",
+                        | "open installed file for replacement",
                     ..
                 }) => tr!("installer.copyFailed"),
                 _ => tr!("installer.checkFailed"),
@@ -910,13 +833,13 @@ mod native {
         text.push_str(&tr!("installer.locationEffect"));
         let default = argus_service::folder::program_files()
             .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"))
-            .join("Argus");
+            .join("ArgusX");
         // The same name directly below this drive's root, unless that is it.
         let example = dir
             .to_str()
             .and_then(|path| path.get(..2))
             .filter(|drive| drive.ends_with(':') && found.root_protected())
-            .map(|drive| PathBuf::from(format!(r"{drive}\Argus")))
+            .map(|drive| PathBuf::from(format!(r"{drive}\ArgusX")))
             .filter(|example| !example.as_os_str().eq_ignore_ascii_case(dir.as_os_str()));
         text.push_str("\n\n");
         text.push_str(&match example {
@@ -1027,7 +950,7 @@ mod native {
         if !target.is_absolute()
             || !target
                 .file_name()
-                .is_some_and(|name| name.eq_ignore_ascii_case("argus.exe"))
+                .is_some_and(|name| name.eq_ignore_ascii_case("argusx.exe"))
         {
             return Some(87);
         }
@@ -1047,12 +970,6 @@ mod native {
             argus_core::privilege::is_elevated(),
             diagnostics::path(&target)
         ));
-        // Before the instances end: an AI client that starts its bridge again
-        // at once finds the file being replaced and the bridge exits.
-        let installing = crate::installing::hold(&target);
-        if installing.is_none() {
-            log.event("installing mutex unavailable");
-        }
         loop {
             // Argus instances running from the folder end first: replacing the
             // folder moves it aside, which a running program can prevent.
@@ -1100,7 +1017,6 @@ mod native {
         use std::os::windows::process::CommandExt;
         use std::process::{Child, Command, Stdio};
         use std::time::Instant;
-        use windows::Win32::Storage::FileSystem::GetShortPathNameW;
         use windows::Win32::System::Memory::{
             CreateFileMappingW, FILE_MAP_READ, MapViewOfFile, PAGE_READONLY, UnmapViewOfFile,
         };
@@ -1198,7 +1114,7 @@ mod native {
         }
 
         #[test]
-        fn read_only_mapping_no_longer_blocks_replacing_the_program() {
+        fn read_only_mapping_is_reported_even_when_a_write_handle_can_open() {
             check_external_locker(true);
         }
 
@@ -1208,7 +1124,7 @@ mod native {
                 unsafe { CoCreateGuid() }.unwrap()
             ));
             std::fs::create_dir(&directory).unwrap();
-            let target = directory.join("argus.exe");
+            let target = directory.join("argusx.exe");
             let source = directory.join("replacement.exe");
             std::fs::write(&source, b"replacement program").unwrap();
             std::fs::write(&target, b"unchanged program").unwrap();
@@ -1243,18 +1159,24 @@ mod native {
             }
             let mut log = Journal::new();
             if mapped {
-                // The new program takes the name in one rename; the mapping
-                // keeps the replaced file's data, so it no longer blocks.
                 assert!(writable(&target, &mut log).is_ok());
+            }
+            let attempt = if mapped {
                 assert!(prepare(&target, &mut log).is_ok());
-                assert!(copy_main(&source, &target, &mut log).is_ok());
-                assert_eq!(std::fs::read(&target).unwrap(), b"replacement program");
+                copy_main(&source, &target, &mut log)
             } else {
-                let Err(blocked) = prepare(&target, &mut log) else {
-                    panic!("file lock was ignored");
-                };
-                assert_eq!(blocked.failure.unwrap().code, 32);
-                assert_eq!(blocked.exit_code(), 32);
+                prepare(&target, &mut log)
+            };
+            let blocked = match attempt {
+                Ok(()) => panic!("file lock was ignored"),
+                Err(blocked) => blocked,
+            };
+            assert_eq!(
+                blocked.failure.unwrap().code,
+                if mapped { 1224 } else { 32 }
+            );
+            assert_eq!(blocked.exit_code(), if mapped { 1224 } else { 32 });
+            if !mapped {
                 assert!(
                     blocked
                         .lockers
@@ -1270,15 +1192,17 @@ mod native {
             std::fs::write(target.with_extension("release"), b"").unwrap();
             assert!(child.0.wait().unwrap().success());
             assert!(prepare(&target, &mut log).is_ok());
-            if !mapped {
-                assert_eq!(std::fs::read(&target).unwrap(), b"unchanged program");
+            assert_eq!(std::fs::read(&target).unwrap(), b"unchanged program");
+            if mapped {
+                assert!(copy_main(&source, &target, &mut log).is_ok());
+                assert_eq!(std::fs::read(&target).unwrap(), b"replacement program");
             }
             let path = log.path.clone().unwrap();
             drop(log);
             let recorded = std::fs::read_to_string(&path).unwrap();
             assert_eq!(recorded.contains("code=32 (0x00000020)"), !mapped);
             if mapped {
-                assert!(!recorded.contains("code=1224 (0x000004c8)"));
+                assert!(recorded.contains("code=1224 (0x000004c8)"));
             } else {
                 assert!(recorded.contains(&format!("locker: pid={}", child.0.id())));
             }
@@ -1295,120 +1219,20 @@ mod native {
             std::fs::remove_dir(directory).unwrap();
         }
 
-        fn scratch(prefix: &str) -> PathBuf {
-            let directory = std::env::temp_dir()
-                .join(format!("{prefix}-{:?}", unsafe { CoCreateGuid() }.unwrap()));
-            std::fs::create_dir(&directory).unwrap();
-            directory
-        }
-
-        fn names(directory: &Path) -> Vec<String> {
-            let mut names: Vec<_> = std::fs::read_dir(directory)
-                .unwrap()
-                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-                .collect();
-            names.sort();
-            names
-        }
-
-        #[test]
-        fn a_copy_that_fails_part_way_leaves_the_installed_program_whole() {
-            use windows::Win32::Storage::FileSystem::{
-                LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx,
-            };
-            use windows::Win32::System::IO::OVERLAPPED;
-            let directory = scratch("argus-installer-copy-test");
-            let target = directory.join("argus.exe");
-            let source = directory.join("replacement.exe");
-            let original = b"the installed program, which must stay whole".to_vec();
-            std::fs::write(&target, &original).unwrap();
-            let replacement: Vec<u8> = (0..1024 * 1024).map(|i| (i % 251) as u8).collect();
-            std::fs::write(&source, &replacement).unwrap();
-            // Reading the last 64 KiB fails, as a failing disk or a lost network
-            // drive would, once the rest has been copied.
-            let lock = File::open(&source).unwrap();
-            let mut overlapped = OVERLAPPED::default();
-            overlapped.Anonymous.Anonymous.Offset = (replacement.len() - 0x10000) as u32;
-            unsafe {
-                LockFileEx(
-                    HANDLE(lock.as_raw_handle()),
-                    LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
-                    None,
-                    0x10000,
-                    0,
-                    &mut overlapped,
-                )
-            }
-            .unwrap();
-            let mut log = Journal::new();
-            let Err(blocked) = copy_main(&source, &target, &mut log) else {
-                panic!("the copy read a locked range");
-            };
-            assert_eq!(blocked.failure.unwrap().stage, "copy program bytes");
-            assert_eq!(std::fs::read(&target).unwrap(), original);
-            assert_eq!(names(&directory), ["argus.exe", "replacement.exe"]);
-            drop(lock);
-            // What a power cut during an earlier copy leaves is replaced.
-            std::fs::write(directory.join("argus.exe.partial"), b"part of a program").unwrap();
-            assert!(copy_main(&source, &target, &mut log).is_ok());
-            assert_eq!(std::fs::read(&target).unwrap(), replacement);
-            assert_eq!(names(&directory), ["argus.exe", "replacement.exe"]);
-            let path = log.path.clone();
-            drop(log);
-            if let Some(path) = path {
-                std::fs::remove_file(path).unwrap();
-            }
-            std::fs::remove_dir_all(directory).unwrap();
-        }
-
-        #[test]
-        fn a_program_that_cannot_be_replaced_stays_and_the_copy_is_removed() {
-            let directory = scratch("argus-installer-replace-test");
-            let target = directory.join("argus.exe");
-            let source = directory.join("replacement.exe");
-            std::fs::write(&target, b"installed program").unwrap();
-            std::fs::write(&source, b"replacement program").unwrap();
-            // Any open handle, even one sharing everything, keeps a file from
-            // being replaced by a rename.
-            let held = File::open(&target).unwrap();
-            let mut log = Journal::new();
-            let Err(blocked) = copy_main(&source, &target, &mut log) else {
-                panic!("an open file was replaced");
-            };
-            assert_eq!(
-                blocked.failure,
-                Some(Failure {
-                    stage: "replace installed file",
-                    code: 5
-                })
-            );
-            assert_eq!(std::fs::read(&target).unwrap(), b"installed program");
-            assert_eq!(names(&directory), ["argus.exe", "replacement.exe"]);
-            drop(held);
-            assert!(copy_main(&source, &target, &mut log).is_ok());
-            assert_eq!(std::fs::read(&target).unwrap(), b"replacement program");
-            let path = log.path.clone();
-            drop(log);
-            if let Some(path) = path {
-                std::fs::remove_file(path).unwrap();
-            }
-            std::fs::remove_dir_all(directory).unwrap();
-        }
-
         #[test]
         fn shutdown_requires_the_exact_image_and_a_non_service_process() {
-            let target = Path::new(r"C:\Program Files\Argus\argus.exe");
+            let target = Path::new(r"C:\Program Files\ArgusX\argusx.exe");
             let mut info = RM_PROCESS_INFO::default();
             info.Process.dwProcessId = 10;
             info.Process.ProcessStartTime.dwLowDateTime = 42;
             assert!(may_close(
                 &info,
-                Some(Path::new(r"\\?\C:\PROGRAM FILES\Argus\argus.exe")),
+                Some(Path::new(r"\\?\C:\PROGRAM FILES\ArgusX\argusx.exe")),
                 target
             ));
             for image in [
                 None,
-                Some(Path::new(r"C:\Other\argus.exe")),
+                Some(Path::new(r"C:\Other\argusx.exe")),
                 Some(Path::new(r"C:\Guard\SGuard64.exe")),
             ] {
                 assert!(!may_close(&info, image, target));
@@ -1420,91 +1244,14 @@ mod native {
         }
 
         #[test]
-        #[ignore = "subprocess fixture, run by a parent test"]
-        fn running_instance_fixture() {
-            // The running program holds its own image, as an Argus in the
-            // tray holds the installed argus.exe.
-            let directory = PathBuf::from(std::env::var_os("ARGUS_INSTALLER_TEST_DIR").unwrap());
-            std::fs::write(directory.join("ready"), b"").unwrap();
-            std::thread::sleep(Duration::from_secs(60));
-        }
-
-        /// The short (8.3) name of `path`, where the volume made one.
-        fn short_name(path: &Path) -> Option<PathBuf> {
-            let long: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-            let mut buffer = vec![0u16; 32768];
-            let size =
-                unsafe { GetShortPathNameW(PCWSTR(long.as_ptr()), Some(&mut buffer)) } as usize;
-            (size > 0 && size < buffer.len())
-                .then(|| PathBuf::from(OsString::from_wide(&buffer[..size])))
-                .filter(|short| short.as_path() != path)
-        }
-
-        #[test]
-        fn an_instance_started_through_a_short_name_is_closed() {
-            // Started through a short name, a process reports its image by
-            // it, as `C:\PROGRA~1\Argus\argus.exe`: it is still the installed
-            // program. A folder name with spaces has a short name.
-            let directory = scratch("argus installer short name test");
-            let target = directory.join("argus.exe");
-            std::fs::copy(std::env::current_exe().unwrap(), &target).unwrap();
-            let Some(short) = short_name(&target) else {
-                eprintln!("skipped: this volume makes no short names");
-                std::fs::remove_dir_all(directory).unwrap();
-                return;
-            };
-            let mut child = Fixture(
-                Command::new(&short)
-                    .args([
-                        "--exact",
-                        &format!(
-                            "{}::running_instance_fixture",
-                            module_path!().split_once("::").unwrap().1
-                        ),
-                        "--ignored",
-                        "--nocapture",
-                    ])
-                    .env("ARGUS_INSTALLER_TEST_DIR", &directory)
-                    .creation_flags(0x08000000)
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn()
-                    .unwrap(),
-            );
-            let until = Instant::now() + Duration::from_secs(15);
-            while !directory.join("ready").exists() {
-                assert!(Instant::now() < until, "the instance did not start");
-                assert!(child.0.try_wait().unwrap().is_none());
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            let mut log = Journal::new();
-            let result = prepare(&target, &mut log);
-            let path = log.path.clone().unwrap();
-            drop(log);
-            let recorded = std::fs::read_to_string(&path).unwrap();
-            assert!(result.is_ok(), "the instance was left running:\n{recorded}");
-            assert!(recorded.contains("close_allowed=true"));
-            assert!(recorded.contains("stage=RmShutdown(Argus processes only); success"));
-            let until = Instant::now() + Duration::from_secs(5);
-            while child.0.try_wait().unwrap().is_none() {
-                assert!(Instant::now() < until, "the instance did not exit");
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            drop(child);
-            std::fs::remove_file(path).unwrap();
-            std::fs::remove_dir_all(directory).unwrap();
-        }
-
-        #[test]
         fn path_identity_preserves_windows_unicode_and_unc_names() {
             assert!(same_path(
-                Path::new(r"\\?\UNC\server\share\argus.exe"),
-                Path::new(r"\\SERVER\share\ARGUS.EXE")
+                Path::new(r"\\?\UNC\server\share\argusx.exe"),
+                Path::new(r"\\SERVER\share\ARGUSX.EXE")
             ));
             let mut left: Vec<u16> = r"C:\".encode_utf16().collect();
             left.push(0xd800);
-            left.extend(r"\argus.exe".encode_utf16());
+            left.extend(r"\argusx.exe".encode_utf16());
             let mut right = left.clone();
             right[3] = 0xd801;
             assert!(!same_path(
@@ -1520,7 +1267,7 @@ mod native {
                 unsafe { CoCreateGuid() }.unwrap()
             ));
             std::fs::create_dir(&directory).unwrap();
-            let target = directory.join("argus.exe");
+            let target = directory.join("argusx.exe");
             let original = b"installer preflight must not change this file";
             std::fs::write(&target, original).unwrap();
             let mut log = Journal::new();

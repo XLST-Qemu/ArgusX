@@ -1,6 +1,5 @@
 "use client";
 
-import { useTreePath } from "fumadocs-ui/contexts/tree";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 
@@ -9,31 +8,25 @@ import { useEffect } from "react";
 // After every change of page this opens the folders that lead to the page,
 // outermost first; the sidebar then scrolls the page's entry into view itself.
 
+/** The names of the folders that lead to each page, by URL without the trailing slash. */
+export type SidebarTrails = Record<string, string[]>;
+
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 // The folder named `name` in the sidebar: its root carries data-open or
 // data-closed, its first child is the trigger (a button, or the link of a
-// folder with a page of its own). Uses textContent to avoid forcing layout.
+// folder with a page of its own).
 function findFolder(name: string) {
   for (const root of document.querySelectorAll("#nd-sidebar [data-open], #nd-sidebar [data-closed]")) {
     const trigger = root.firstElementChild;
-    if (trigger instanceof HTMLElement && trigger.textContent?.trim() === name) return { root, trigger };
+    if (trigger instanceof HTMLElement && trigger.innerText.trim() === name) return { root, trigger };
   }
 }
 
-export function SidebarFollow() {
-  // Every change of page, not only of folder: a folder closed while reading one
-  // of its pages opens again for the next page in it.
+export function SidebarFollow({ trails }: { trails: SidebarTrails }) {
   const pathname = usePathname();
-  const path = useTreePath();
-  const namesKey = path
-    .filter((node) => node.type === "folder" && !node.root && typeof node.name === "string")
-    .map((node) => node.name as string)
-    .join("\0");
-
   useEffect(() => {
-    if (!namesKey) return;
-    const names = namesKey.split("\0");
+    const names = trails[pathname.replace(/\/$/, "")] ?? [];
     let cancelled = false;
     (async () => {
       for (const name of names) {
@@ -54,6 +47,6 @@ export function SidebarFollow() {
     return () => {
       cancelled = true;
     };
-  }, [pathname, namesKey]);
+  }, [pathname, trails]);
   return null;
 }

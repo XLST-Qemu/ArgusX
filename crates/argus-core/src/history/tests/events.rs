@@ -1,7 +1,3 @@
-//! Events read from the days: threshold runs with their duration, peak and top processes,
-//! gaps between markers, runs joined at midnight, and damaged blocks that end a run without
-//! losing the rest.
-
 use super::*;
 use serde_json::{Value, json};
 
@@ -37,7 +33,7 @@ struct Day {
 }
 impl Day {
     fn new(number: i64) -> Self {
-        let mut main = V3_MAGIC.to_vec();
+        let mut main = MAGIC.to_vec();
         for (i, key) in [
             "cpu",
             "cpuPeak",
@@ -413,25 +409,21 @@ fn damaged_process_blocks_preserve_events_and_damaged_system_minutes_break_runs(
     fs::write(side, &day.proc).unwrap();
     minute::merge(&dir, DAY, 0).unwrap();
     let sealed = fs::read(&path).unwrap();
-    assert!(sealed.starts_with(MINUTE_MAGIC));
     let mut damaged = sealed.clone();
-    let mut at = 5usize;
-    while let Some((tag, p, hdr_total)) = v5::next_v5_packet(&sealed[at..]) {
-        if tag == minute_v6::V6_BLOCK {
-            let (start_ms, _, sys_len, proc_len) = minute_v6::parse_v6_block_header(p).unwrap();
-            let sys_off = at + hdr_total;
-            let proc_off = sys_off + sys_len as usize;
-            let block_ts = BASE + i64::from(start_ms);
-            if block_ts >= BASE + 5 * M {
-                damaged[proc_off] ^= 0xff;
-            } else {
-                damaged[sys_off] ^= 0xff;
+    packets(&sealed, 5, |offset, tag, p| {
+        if tag == minute::MINUTE {
+            let ts = i64::from_le_bytes(field(p, 0).unwrap());
+            let cover = usize::from(u16::from_le_bytes(field(p, 8).unwrap())) * 4;
+            let system_len = u32::from_le_bytes(field(p, 10).unwrap()) as usize;
+            let start = offset + 5 + 14 + cover;
+            if ts >= BASE + 7 * M {
+                damaged[start + system_len] ^= 0xff;
+            } else if ts == BASE + M {
+                damaged[start] ^= 0xff;
             }
-            at = proc_off + proc_len as usize;
-        } else {
-            at += hdr_total;
         }
-    }
+        true
+    });
     fs::write(&path, damaged).unwrap();
     let sealed = cpu();
     assert_eq!(sealed.len(), 1);
@@ -489,65 +481,4 @@ fn cold_and_cached_dense_days_preserve_order_and_midnight_runs() {
     }
     assert_eq!(query(&dir, BASE, BASE + 4 * DAY_MS), cold);
     fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn events_read_back_as_they_are_told() {
-    let told = HistoryEvents {
-        events: vec![
-            HistoryEvent::Resource {
-                kind: ResourceKind::Temp,
-                from: BASE,
-                to: BASE + 3 * M,
-                peak: 96.5,
-                peak_at: BASE + M,
-                top: Some(HistoryTop {
-                    name: "x.exe".into(),
-                    share: 0.5,
-                    mean: 40.,
-                }),
-            },
-            HistoryEvent::Resource {
-                kind: ResourceKind::Net,
-                from: BASE,
-                to: BASE + M,
-                peak: 1.,
-                peak_at: BASE,
-                top: None,
-            },
-            HistoryEvent::Gap {
-                kind: "gap",
-                gap: Gap {
-                    from: BASE,
-                    to: BASE + 10 * M,
-                    reason: "sleep",
-                },
-            },
-        ],
-        truncated: true,
-    };
-    let json = serde_json::to_value(&told).unwrap();
-    assert_eq!(serde_json::from_value::<HistoryEvents>(json).unwrap(), told);
-    for reason in [
-        "off",
-        "unknown",
-        "shutdown",
-        "sleep",
-        "notRunning",
-        "missing",
-    ] {
-        let gap: Gap =
-            serde_json::from_value(json!({"from": 1, "to": 2, "reason": reason})).unwrap();
-        assert_eq!(gap.reason, reason);
-    }
-    // A reason or a kind nothing is told with is no gap and no event.
-    assert!(
-        serde_json::from_value::<Gap>(json!({"from": 1, "to": 2, "reason": "asleep"})).is_err()
-    );
-    assert!(
-        serde_json::from_value::<HistoryEvent>(
-            json!({"kind": "pause", "from": 1, "to": 2, "reason": "sleep"})
-        )
-        .is_err()
-    );
 }

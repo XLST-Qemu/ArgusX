@@ -1,11 +1,7 @@
 use super::*;
-mod close_quit;
 mod file_lock;
 mod frame;
-pub(in crate::frontend) mod hide_tray;
-pub(in crate::frontend) mod inspector;
 mod outcomes;
-pub(in crate::frontend) mod portable_cleanup;
 mod presence;
 mod process_actions;
 mod run_task;
@@ -22,7 +18,7 @@ pub(super) use scrim::{Scrim, ScrimState};
 
 pub(super) use gpui_kit::component::WindowExt;
 use gpui_kit::component::dialog::Dialog;
-use widgets::{ButtonExt, Tone};
+use widgets::{ButtonExt, Field, Tone};
 pub(super) use widgets::{Handler, ToastKind};
 
 /// The preference that asks before ending a process (on by default); off,
@@ -37,7 +33,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         // Rows picked together: the action takes all of them.
-        if self.nav.page == Page::Processes && self.picking() {
+        if self.nav.page == "processes" && self.picking() {
             let args = Self::selection_args(&self.picked_rows());
             self.open_dialog(kind, args, window, cx);
             return;
@@ -47,8 +43,7 @@ impl Desktop {
             .selected
             .get(&self.nav.page)
             .and_then(|key| self.process.rows.iter().find(|r| &r.key == key))
-            // A window row stands for no process.
-            .filter(|r| r.section.is_none() && r.member_count() > 0)
+            .filter(|r| r.section.is_none())
         {
             let members: Vec<_> = row.members().collect();
             self.open_dialog(
@@ -92,22 +87,6 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.ask_with_alt(title, body, confirm, danger, then, None, window, cx);
-    }
-
-    /// Asks before `then`, with an optional leading secondary action `alt`.
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::frontend) fn ask_with_alt(
-        &mut self,
-        title: String,
-        body: String,
-        confirm: String,
-        danger: bool,
-        then: impl Fn(&mut Desktop, &mut Window, &mut Context<Desktop>) + 'static,
-        alt: Option<(String, widgets::Handler)>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
         let args = json!({});
         self.present(
             Modal {
@@ -121,7 +100,6 @@ impl Desktop {
                     label: confirm,
                     danger,
                     then: Rc::new(then),
-                    alt,
                 }),
                 shell: None,
             },
@@ -139,11 +117,6 @@ impl Desktop {
     ) {
         self.close_menu(window, cx);
         self.close_select();
-        if self.held.settings.unread && matches!(kind, "onboarding" | "whatsnew") {
-            self.notify_toast(ToastKind::Info, label("app.settingsUnread"));
-            cx.notify();
-            return;
-        }
         if kind == "columns" {
             args = json!({"draft":columns::Preferences::load(&self.prefs),"category":"all","query":""});
             // The order list is laid out anew: nothing glides in from last time.
@@ -160,7 +133,7 @@ impl Desktop {
                 self.process_batch("priority", &args, window, cx);
                 return;
             }
-            "efficiency" | "ioPriority" | "memoryPriority" | "cpuSets" => {
+            "efficiency" | "ioPriority" | "memoryPriority" => {
                 self.process_batch(kind, &args, window, cx);
                 return;
             }
@@ -169,8 +142,40 @@ impl Desktop {
                 self.process_batch("suspend", &args, window, cx);
                 return;
             }
-            "ruleScope" => {
-                self.add_rule_for(&name, window, cx);
+            "suspendTree" if boolean(&args, "resume") => {
+                let target_pid = first["pid"]
+                    .as_u64()
+                    .or_else(|| args["pid"].as_u64())
+                    .unwrap_or(0) as u32;
+                let target_ct = first["createTime"]
+                    .as_i64()
+                    .or_else(|| args["createTime"].as_i64())
+                    .unwrap_or(0);
+                if self.options.fixture.is_none() && target_pid > 0 {
+                    self.request(
+                        crate::app_command::AppCommand::SuspendProcess {
+                            pid: target_pid,
+                            create_time: target_ct,
+                            resume: true,
+                            tree: true,
+                        },
+                        None,
+                        crate::app_command::RequestMeta {
+                            target_name: Some(name),
+                            create_time: Some(target_ct),
+                            resume: true,
+                            tree: true,
+                            ..Default::default()
+                        },
+                        window,
+                        cx,
+                    );
+                }
+                return;
+            }
+            "ruleScope" | "ruleOrdinary" | "ruleGamemode" => {
+                let gm = kind == "ruleGamemode" || boolean(&args, "gameMode");
+                self.add_rule_for(&name, gm, window, cx);
                 return;
             }
             // Task Manager writes a dump without asking.
@@ -184,7 +189,7 @@ impl Desktop {
                 return;
             }
             "rule" => {
-                self.set_settings_section("rules", window, cx);
+                self.act(FrontendAction::Page("governor".into()), window, cx);
                 return;
             }
             "proxy" => {
@@ -286,6 +291,35 @@ impl Desktop {
                 },
                 Some((label("actions.suspend.confirm"), true)),
             ),
+            "suspendTree" => {
+                let target_pid = first["pid"]
+                    .as_u64()
+                    .or_else(|| args["pid"].as_u64())
+                    .unwrap_or(0) as u32;
+                let target_ct = first["createTime"]
+                    .as_i64()
+                    .or_else(|| args["createTime"].as_i64())
+                    .unwrap_or(0);
+                let pid_text = if pid == "null" || pid.is_empty() {
+                    target_pid.to_string()
+                } else {
+                    pid.clone()
+                };
+                let descendants = self.descendants(target_pid, target_ct);
+                (
+                    tr!("actions.suspendTree.title", name = name),
+                    if descendants > 0 {
+                        tr!(
+                            "actions.suspendTree.body",
+                            pid = pid_text,
+                            count = descendants
+                        )
+                    } else {
+                        tr!("actions.suspendTree.bodyAlone", pid = pid_text)
+                    },
+                    Some((label("actions.suspendTree.confirm"), true)),
+                )
+            }
             "restartExplorer" => (
                 label("tasks.explorer.title"),
                 label("tasks.explorer.confirm"),
@@ -310,18 +344,17 @@ impl Desktop {
                 }),
                 Some((label("processes.user.signOut.action"), true)),
             ),
-            "closeConnection" => {
-                // The two ends as a failure's notice names them
-                // (`connections.close.failed`).
-                let (local, remote) = crate::app_command::RequestMeta::from_json(&args)
-                    .connection
-                    .unwrap_or_default();
-                (
-                    label("connections.menu.close"),
-                    format!("{local} → {remote}"),
-                    Some((label("connections.menu.close"), true)),
-                )
-            }
+            "closeConnection" => (
+                label("connections.menu.close"),
+                format!(
+                    "{}:{} → {}:{}",
+                    text(&args, "localAddress"),
+                    args["localPort"],
+                    text(&args, "remoteAddress"),
+                    args["remotePort"]
+                ),
+                Some((label("connections.menu.close"), true)),
+            ),
             "deleteService" => {
                 let title = text(&args, "title");
                 let mut body = tr!("services.delete.body", service = name);
@@ -354,7 +387,7 @@ impl Desktop {
                         tr!("startup.delete.file", location = place, entry = entry)
                     } else if location.ends_with("Folder") {
                         tr!("startup.delete.program", location = place, entry = entry)
-                    } else if location.ends_with("Task") {
+                    } else if location.ends_with("Task") || location == "task" {
                         tr!("startup.delete.task", entry = entry)
                     } else {
                         tr!("startup.delete.registry", location = place, entry = entry)
@@ -365,10 +398,8 @@ impl Desktop {
             "task" => (label("tasks.title"), label("tasks.description"), None),
             "taskDanger" => (label("tasks.danger.title"), String::new(), None),
             "filelock" => (label("fileLock.title"), label("fileLock.intro"), None),
-            "inspector" => (label("details.inspector.title"), String::new(), None),
             "columns" => (label("processes.columns.choose"), String::new(), None),
             "visibility" => (label("processes.visibility.edit"), String::new(), None),
-            "featured" => (label("processes.featured.title"), String::new(), None),
             "note" => (label("common.marks.note"), name.clone(), None),
             "update" => (String::new(), String::new(), None),
             "license" => (
@@ -382,33 +413,7 @@ impl Desktop {
                 None,
             ),
             "shortcuts" => (label("settings.shortcuts.title"), String::new(), None),
-            "fonts" => (
-                label(match args["role"].as_str() {
-                    Some("taskbar") => "components.taskbar.font.title",
-                    Some(role) if role == argus_view_logic::fonts::FontRole::Mono.as_str() => {
-                        "settings.appearance.monoTitle"
-                    }
-                    _ => "settings.appearance.familyTitle",
-                }),
-                String::new(),
-                None,
-            ),
             "historyRange" => (label("history.picker.title"), String::new(), None),
-            "hideTray" => (
-                label("components.tray.hide.title"),
-                label("components.tray.hide.body"),
-                Some((label("components.tray.hide.confirm"), false)),
-            ),
-            "closeQuit" => (
-                label("components.tray.closeQuit.title"),
-                label(close_quit::body_key(&args)),
-                Some((label("components.tray.closeQuit.keep"), false)),
-            ),
-            "portableCleanup" => (
-                label("settings.portableCleanup.dialogTitle"),
-                String::new(),
-                None,
-            ),
             "onboarding" => (
                 label("settings.about.onboarding.title"),
                 String::new(),
@@ -422,6 +427,36 @@ impl Desktop {
                 String::new(),
                 None,
             ),
+            "governorRule" => (label("governor.rules.editTitle"), String::new(), None),
+            "governorMask" => (label("governor.masks.editTitle"), String::new(), None),
+            "governorGamemode" => (
+                label("governor.gamemode.launchesTitle"),
+                String::new(),
+                None,
+            ),
+            "scheduling" => (
+                label("processes.menu.scheduling")
+                    .trim_end_matches('…')
+                    .trim_end_matches("...")
+                    .to_owned(),
+                String::new(),
+                None,
+            ),
+            "threads" | "modules" | "memoryMap" | "waitChain" | "inspector" => {
+                let initial_tab = match kind {
+                    "modules" => Some("modules"),
+                    "memoryMap" => Some("memoryMap"),
+                    "waitChain" => Some("waitChain"),
+                    "threads" => Some("threads"),
+                    _ => None,
+                };
+                if let Some(tab) = initial_tab
+                    && args.get("tab").and_then(Value::as_str).is_none()
+                {
+                    args["tab"] = json!(tab);
+                }
+                (label("governor.inspector.title"), String::new(), None)
+            }
             _ => return,
         };
         let Some(modal_kind) = ModalKind::parse(kind) else {
@@ -448,12 +483,19 @@ impl Desktop {
                 return;
             }
             self.close_all_modals(window, cx);
-            self.overlay.forms.clear();
+            self.overlay
+                .forms
+                .retain(|key, _| key.starts_with("governor-"));
             match modal_kind {
                 ModalKind::Visibility => {
                     self.visibility_forms(&visibility::Rules::load(&self.prefs), window, cx);
                 }
-                ModalKind::Featured => self.featured_forms(window, cx),
+                ModalKind::GovernorRule | ModalKind::GovernorMask | ModalKind::GovernorGamemode => {
+                    self.init_governor_dialog(modal_kind, &args, window, cx);
+                }
+                ModalKind::Scheduling | ModalKind::Threads => {
+                    self.init_scheduling_dialog(modal_kind, &mut args, window, cx);
+                }
                 ModalKind::Columns => {
                     self.form("columnsSearch", "", window, cx);
                     let input = self.overlay.forms.get("columnsSearch").unwrap().clone();
@@ -476,7 +518,6 @@ impl Desktop {
                     ));
                 }
                 ModalKind::Task => self.init_task_forms(&mut args, window, cx),
-                ModalKind::Fonts => self.init_font_dialog(&mut args, window, cx),
                 ModalKind::Note => self.form(
                     "value",
                     text(&self.marks()[text(&args, "key")], "note"),
@@ -485,7 +526,7 @@ impl Desktop {
                 ),
                 ModalKind::FileLock => {
                     // Stale results never survive a reopening.
-                    self.held.forget(&Answer::Lockers);
+                    self.data.remove("lockers");
                 }
                 _ => {}
             }
@@ -495,9 +536,6 @@ impl Desktop {
             .filter_map(Value::as_str)
             .map(str::to_owned)
             .collect::<Vec<_>>();
-        // Ending a process without asking, where the setting allows it (issue
-        // #414): the dialog opens and confirms at once, as Shift+Delete does.
-        let at_once = matches!(kind, "end" | "endTree") && !self.prefs.get(CONFIRM_END, true);
         let id = self.present(
             Modal {
                 id: 0,
@@ -514,35 +552,36 @@ impl Desktop {
                             this.confirm_dialog(window, cx)
                         },
                     ),
-                    alt: None,
                 }),
                 shell: None,
             },
             window,
             cx,
         );
-        if at_once {
+        // Ending a process without asking, where the preference allows it
+        // (issue #414): the dialog opens and confirms at once, as Shift+Delete does.
+        if matches!(kind, "end" | "endTree") && !self.prefs.get(CONFIRM_END, true) {
             self.confirm_dialog(window, cx);
             return;
         }
         if kind == "onboarding" {
             self.request(
                 crate::app_command::AppCommand::PrivilegedServiceStatus,
-                Some(Answer::Privilege),
+                Some("privilege"),
                 crate::app_command::RequestMeta::default(),
                 window,
                 cx,
             );
             self.request(
                 crate::app_command::AppCommand::TaskManagerStatus,
-                Some(Answer::Taskmgr),
+                Some("taskmgr"),
                 crate::app_command::RequestMeta::default(),
                 window,
                 cx,
             );
             self.request(
                 crate::app_command::AppCommand::AdministratorStatus,
-                Some(Answer::Administrator),
+                Some("administrator"),
                 crate::app_command::RequestMeta::default(),
                 window,
                 cx,
@@ -552,19 +591,11 @@ impl Desktop {
             self.search_lockers(paths, window, cx);
         }
         let _ = id;
-        if kind == "inspector" {
-            self.read_inspector(argus_core::inspector::Kind::Handles, window, cx);
-        }
         if let Some(input) = self.overlay.forms.get("value").filter(|_| !stacking) {
             input.update(cx, |state, cx| state.focus(window, cx));
         }
         if kind == "columns"
             && let Some(input) = self.overlay.forms.get("columnsSearch")
-        {
-            input.update(cx, |state, cx| state.focus(window, cx));
-        }
-        if kind == "fonts"
-            && let Some(input) = self.overlay.forms.get(appearance::FONT_SEARCH)
         {
             input.update(cx, |state, cx| state.focus(window, cx));
         }
@@ -582,7 +613,6 @@ impl Desktop {
             .map(|a| a.label.clone())
             .unwrap_or_else(|| label("common.close"));
         let danger = ask.as_ref().is_some_and(|a| a.danger);
-        let alt = ask.as_ref().and_then(|a| a.alt.clone());
         dialog
             .child(
                 self.dialog_body(id).child(
@@ -595,6 +625,7 @@ impl Desktop {
                         .gap(px(10.))
                         .child(self.dialog_title(modal.title.clone()))
                         .child(
+                            // `.dialog-text`, in the body's line height.
                             div()
                                 .text_size(theme::font(13.))
                                 .text_color(p.muted)
@@ -613,24 +644,6 @@ impl Desktop {
             .footer(
                 self.measure(id, 1).child(
                     self.dialog_footer()
-                        .flex_wrap()
-                        .when_some(alt, |d, (alt_label, alt_then)| {
-                            d.child(
-                                self.btn(
-                                    format!("modal-{id}-alt"),
-                                    alt_label,
-                                    Some("ExternalIcon"),
-                                    Tone::Plain,
-                                )
-                                .on_click(cx.listener(
-                                    move |this, _, window, cx| {
-                                        this.close_overlay(window, cx);
-                                        alt_then(this, window, cx);
-                                    },
-                                )),
-                            )
-                            .child(div().flex_1())
-                        })
                         .child(
                             self.btn(
                                 format!("modal-{id}-confirm"),
@@ -717,8 +730,13 @@ impl Desktop {
             | ModalKind::Shortcuts
             | ModalKind::WhatsNew => self.close_overlay(window, cx),
             ModalKind::HistoryRange => self.history_picker_apply(window, cx),
-            ModalKind::Fonts => self.apply_font_pick(window, cx),
-            ModalKind::FileLock | ModalKind::Update | ModalKind::Inspector => {}
+            ModalKind::Scheduling | ModalKind::Threads => {
+                self.confirm_scheduling_dialog(window, cx);
+            }
+            ModalKind::GovernorRule | ModalKind::GovernorMask | ModalKind::GovernorGamemode => {
+                self.confirm_dialog(window, cx)
+            }
+            ModalKind::FileLock | ModalKind::Update => {}
             _ => self.act(FrontendAction::Confirm, window, cx),
         }
     }
@@ -743,8 +761,61 @@ impl Desktop {
                 self.save_visibility(window, cx);
                 return;
             }
-            ModalKind::Featured => {
-                self.add_featured_entry(window, cx);
+            ModalKind::GovernorRule => {
+                self.save_governor_rule(&modal, window, cx);
+                return;
+            }
+            ModalKind::GovernorMask => {
+                if text(&modal.args, "role") == "coreIsolation" {
+                    self.save_governor_core_isolation(&modal, window, cx);
+                } else {
+                    self.save_governor_mask(&modal, window, cx);
+                }
+                return;
+            }
+            ModalKind::GovernorGamemode => {
+                self.save_governor_gamemode(&modal, window, cx);
+                return;
+            }
+            ModalKind::Scheduling | ModalKind::Threads => {
+                self.confirm_scheduling_dialog(window, cx);
+                return;
+            }
+            ModalKind::SuspendTree => {
+                self.close_overlay(window, cx);
+                let first = values(&args["members"])
+                    .first()
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                let target_pid = first["pid"]
+                    .as_u64()
+                    .or_else(|| args["pid"].as_u64())
+                    .unwrap_or(0) as u32;
+                let target_ct = first["createTime"]
+                    .as_i64()
+                    .or_else(|| args["createTime"].as_i64())
+                    .unwrap_or(0);
+                let resume = boolean(args, "resume");
+                if self.options.fixture.is_none() && target_pid > 0 {
+                    self.request(
+                        crate::app_command::AppCommand::SuspendProcess {
+                            pid: target_pid,
+                            create_time: target_ct,
+                            resume,
+                            tree: true,
+                        },
+                        None,
+                        crate::app_command::RequestMeta {
+                            target_name: Some(text(args, "name").to_owned()),
+                            create_time: Some(target_ct),
+                            resume,
+                            tree: true,
+                            ..Default::default()
+                        },
+                        window,
+                        cx,
+                    );
+                }
                 return;
             }
             ModalKind::Confirm => {
@@ -758,10 +829,6 @@ impl Desktop {
                 self.apply_process_columns(window, cx);
                 return;
             }
-            ModalKind::Fonts => {
-                self.apply_font_pick(window, cx);
-                return;
-            }
             ModalKind::RestartExplorer => {
                 self.close_overlay(window, cx);
                 self.restart_explorer(args.clone(), window, cx);
@@ -770,25 +837,6 @@ impl Desktop {
             ModalKind::SignOut => {
                 self.close_overlay(window, cx);
                 self.sign_out_user(args.clone(), window, cx);
-                return;
-            }
-            ModalKind::CloseQuit => {
-                self.close_overlay(window, cx);
-                self.keep_running(window, cx);
-                return;
-            }
-            ModalKind::HideTray => {
-                self.close_overlay(window, cx);
-                self.request(
-                    crate::app_command::AppCommand::SetTray(crate::settings::TrayPatch {
-                        visible: Some(false),
-                        ..Default::default()
-                    }),
-                    Some(Answer::Settings),
-                    crate::app_command::RequestMeta::default(),
-                    window,
-                    cx,
-                );
                 return;
             }
             ModalKind::Debug => {
@@ -830,10 +878,7 @@ impl Desktop {
                     remote_port: args["remotePort"].as_u64().unwrap_or(0) as u16,
                 },
                 None,
-                crate::app_command::RequestMeta {
-                    connection: crate::app_command::RequestMeta::from_json(args).connection,
-                    ..Default::default()
-                },
+                crate::app_command::RequestMeta::default(),
                 window,
                 cx,
             ),
@@ -856,10 +901,10 @@ impl Desktop {
                     id: text(args, "id").to_owned(),
                 },
                 None,
-                crate::app_command::RequestMeta::startup(
-                    text(args, "id"),
-                    Some(text(args, "name").to_owned()),
-                ),
+                crate::app_command::RequestMeta {
+                    target_name: Some(text(args, "name").to_owned()),
+                    ..Default::default()
+                },
                 window,
                 cx,
             ),
@@ -907,8 +952,8 @@ impl Desktop {
                         .flex_col()
                         .child(self.dialog_title(modal.title.clone()))
                         .child(
-                            // Target subtitle: one line, 6 px below the title
-                            // and 16 px above the field.
+                            // `.note-target`: one line, 4 px into the title's
+                            // 10 px margin and 16 px above the field.
                             div()
                                 .mt(px(6.))
                                 .mb(px(16.))
@@ -921,6 +966,7 @@ impl Desktop {
                             d.child(self.text_field(
                                 input,
                                 widgets::input(input),
+                                Field::Boxed,
                                 label("common.marks.placeholder").into(),
                                 true,
                                 window,
@@ -984,13 +1030,13 @@ impl Desktop {
                                 .max_h(px(560.))
                                 .overflow_y_scroll()
                                 .p(px(12.))
-                                // Always reserve `scrollbar::SIZE` on the right.
+                                // The gutter is kept (`scrollbar-gutter: stable`).
                                 .pr(px(12. + scrollbar::SIZE))
                                 .border_1()
                                 .border_color(p.stroke)
                                 .rounded(px(6.))
                                 .bg(p.layer)
-                                .font_family(theme::mono_font())
+                                .font_family(theme::MONO_FONT)
                                 .text_size(theme::font(12.))
                                 .line_height(relative(1.5))
                                 .text_color(p.muted)

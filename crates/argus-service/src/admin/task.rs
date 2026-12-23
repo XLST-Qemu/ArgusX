@@ -9,8 +9,6 @@ use windows::Win32::System::TaskScheduler::*;
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::{BSTR, Interface};
 
-mod principal;
-
 pub(super) struct Scheduler {
     pub folder: ITaskFolder,
     service: ITaskService,
@@ -114,7 +112,7 @@ impl Scheduler {
         let mut owners = Vec::new();
         for index in 1..=unsafe { tasks.Count() }.map_err(win)? {
             let task = unsafe { tasks.get_Item(&VARIANT::from(index)) }.map_err(win)?;
-            let name = unsafe { task.Name() }.map_err(win)?.display().to_string();
+            let name = unsafe { task.Name() }.map_err(win)?.to_string();
             if let Some(sid) = task_owner(&name, id) {
                 owners.push(sid.to_owned());
             }
@@ -209,10 +207,10 @@ fn registration_facts(
     )
 }
 fn name(id: &str, sid: &str) -> String {
-    format!("Argus.{id}.{sid}")
+    format!("ArgusX.{id}.{sid}")
 }
 fn task_owner<'a>(name: &'a str, id: &str) -> Option<&'a str> {
-    let sid = name.strip_prefix(&format!("Argus.{id}."))?;
+    let sid = name.strip_prefix(&format!("ArgusX.{id}."))?;
     security::validate_sid(sid).ok()?;
     Some(sid)
 }
@@ -229,7 +227,7 @@ fn xml(sid: &str, image: &Path) -> String {
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
 <Principals><Principal id="Owner"><UserId>{sid}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
-<Settings><MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>false</AllowHardTerminate><StartWhenAvailable>false</StartWhenAvailable><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable><IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>false</Hidden><RunOnlyIfIdle>false</RunOnlyIfIdle><WakeToRun>false</WakeToRun><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>1</Priority></Settings>
+<Settings><MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>false</AllowHardTerminate><StartWhenAvailable>false</StartWhenAvailable><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable><IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>false</Hidden><RunOnlyIfIdle>false</RunOnlyIfIdle><WakeToRun>false</WakeToRun><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>
 <Actions Context="Owner"><Exec><Command>{image}</Command><Arguments>{RUN} $(Arg0)</Arguments><WorkingDirectory>{directory}</WorkingDirectory></Exec></Actions></Task>"#,
         image = escape(&image.to_string_lossy()),
         directory = escape(&image.parent().unwrap().to_string_lossy())
@@ -249,7 +247,7 @@ pub(super) fn checked(id: &str, sid: &str, image: &Path) -> Result<Checked> {
     let enabled = util::stage("administrator task enabled query", unsafe {
         task.Enabled().map_err(win)
     })?;
-    validate_definition(&definition, enabled.as_bool(), sid, image, Some(&task))?;
+    validate_definition(&definition, enabled.as_bool(), sid, image)?;
     Ok(Checked {
         task,
         _scheduler: scheduler,
@@ -267,7 +265,6 @@ fn validate_definition(
     enabled: bool,
     sid: &str,
     image: &Path,
-    registered: Option<&IRegisteredTask>,
 ) -> Result<()> {
     unsafe {
         let principal = util::stage(
@@ -301,7 +298,7 @@ fn validate_definition(
         require("administrator task enabled validation", enabled)?;
         let owner = util::stage(
             "administrator task principal SID resolution",
-            principal::resolve(&user, || registered?.Xml().ok()),
+            security::account_sid(&user.to_string()),
         )?;
         require("administrator task principal validation", owner == sid)?;
         require(
@@ -332,8 +329,7 @@ fn validate_definition(
         )?;
         require(
             "administrator task action path validation",
-            path.display()
-                .to_string()
+            path.to_string()
                 .eq_ignore_ascii_case(&image.to_string_lossy()),
         )?;
         require(
@@ -398,15 +394,15 @@ mod tests {
         let service: ITaskService =
             unsafe { CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER) }.unwrap();
         let sid = "S-1-5-21-1-2-3-1001";
-        let image = Path::new(r"C:\Private & Unicode 目录\argus.exe");
+        let image = Path::new(r"C:\Private & Unicode 目录\argusx.exe");
         let xml = xml(sid, image);
         diagnostics::capture_helper_failures();
 
         // A failed registration names the protected program, whose folder is
-        // the account SID: `Argus Runtime\<id>\<SID>\argus-admin-<guid>.exe`.
-        let runtime = Path::new(r"C:\Program Files\Argus Runtime\dev.argus.taskmanager")
+        // the account SID: `Argus Runtime\<id>\<SID>\argusx-admin-<guid>.exe`.
+        let runtime = Path::new(r"C:\Program Files\Argus Runtime\dev.argusx.taskmanager")
             .join(sid)
-            .join("argus-admin-12345678-1234-1234-1234-123456789abc.exe");
+            .join("argusx-admin-12345678-1234-1234-1234-123456789abc.exe");
         diagnostics::warn(
             "administrator task registration context",
             registration_facts(
@@ -425,7 +421,7 @@ mod tests {
             .find(|entry| entry.message.contains("registration context"))
             .expect("registration context");
         assert!(registration.message.contains(
-            r"Argus Runtime\\dev.argus.taskmanager\\<SID>\\argus-admin-12345678-1234-1234-1234-123456789abc.exe"
+            r"Argus Runtime\\dev.argusx.taskmanager\\<SID>\\argusx-admin-12345678-1234-1234-1234-123456789abc.exe"
         ));
 
         for field in [
@@ -440,10 +436,7 @@ mod tests {
         ] {
             let definition = unsafe { service.NewTask(0) }.unwrap();
             unsafe { definition.SetXmlText(&BSTR::from(xml.as_str())) }.unwrap();
-            assert_eq!(
-                validate_definition(&definition, true, sid, image, None),
-                Ok(())
-            );
+            assert_eq!(validate_definition(&definition, true, sid, image), Ok(()));
             // Windows paths are case insensitive; escaping and Unicode do not
             // make an otherwise matching action invalid.
             assert_eq!(
@@ -451,8 +444,7 @@ mod tests {
                     &definition,
                     true,
                     sid,
-                    Path::new(&image.to_string_lossy().to_uppercase()),
-                    None,
+                    Path::new(&image.to_string_lossy().to_uppercase())
                 ),
                 Ok(())
             );
@@ -499,7 +491,7 @@ mod tests {
                 (format!("administrator task {field} validation:"), 13)
             };
             assert_eq!(
-                validate_definition(&definition, field != "enabled", sid, image, None),
+                validate_definition(&definition, field != "enabled", sid, image),
                 Err(code)
             );
             let failures = diagnostics::captured_failures();
@@ -529,11 +521,11 @@ mod tests {
 
     #[test]
     fn removal_names_are_scoped_to_the_exact_application_and_a_user_sid() {
-        let id = "dev.argus.taskmanager";
+        let id = "dev.argusx.taskmanager";
         let sid = "S-1-5-21-1-2-3-1001";
         assert_eq!(task_owner(&name(id, sid), id), Some(sid));
         for other in [
-            name("dev.argus.taskmanager.test", sid),
+            name("dev.argusx.taskmanager.test", sid),
             name(id, "S-1-5-18"),
             name(id, "S-1-5-32-544"),
             format!("{}-extra", name(id, sid)),
@@ -549,7 +541,7 @@ mod tests {
         assert!(!argus_core::privilege::is_elevated());
         let scheduler = Scheduler::new().unwrap();
         let sid = security::current_sid().unwrap();
-        let id = format!("dev.argus.taskmanager.test.revoke-{}", guid().unwrap());
+        let id = format!("dev.argusx.taskmanager.test.revoke-{}", guid().unwrap());
         let other = format!("{id}-other");
         struct Tasks<'a>(&'a Scheduler, String, String, String);
         impl Drop for Tasks<'_> {
@@ -629,7 +621,7 @@ mod tests {
                 _apartment: Apartment(true),
             }
         };
-        let id = format!("dev.argus.taskmanager.test.com-{}", std::process::id());
+        let id = format!("dev.argusx.taskmanager.test.com-{}", std::process::id());
         let image = std::env::current_exe().unwrap();
         let registered = scheduler.register(&id, &sid, &image);
         println!("registration mode={mode}; result={registered:?}");
@@ -719,7 +711,7 @@ mod tests {
         let computer = std::env::var("COMPUTERNAME").unwrap();
         assert!(account.eq_ignore_ascii_case(&computer));
         let sid = security::account_sid(&format!("{computer}\\{account}")).unwrap();
-        let id = "dev.argus.taskmanager.test.account";
+        let id = "dev.argusx.taskmanager.test.account";
         let image = std::env::current_exe().unwrap();
         let scheduler = Scheduler::new().unwrap();
         scheduler.register(id, &sid, &image).unwrap();

@@ -48,10 +48,10 @@ fn registry_string(
 }
 pub(super) fn original(id: &str, current: &Path) -> PathBuf {
     use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
-    if id != "dev.argus.taskmanager" || !crate::taskmgr::is_interface_copy(current) {
+    if id != "dev.argusx.taskmanager" || !crate::taskmgr::is_interface_copy(current) {
         return current.into();
     }
-    let key = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Argus";
+    let key = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\ArgusX";
     let found = (|| {
         let folder = registry_string(HKEY_LOCAL_MACHINE, key, "InstallLocation")?;
         let binary = registry_string(HKEY_LOCAL_MACHINE, key, "MainBinaryName")?;
@@ -110,7 +110,7 @@ fn properties(store: &IPropertyStore, id: &str, launcher: &Path, icon: &Path) ->
         (&APP_ID, id.to_owned()),
         (&RELAUNCH, command(id, launcher)),
         (&RELAUNCH_ICON, format!("{},0", icon.display())),
-        (&RELAUNCH_NAME, "Argus".into()),
+        (&RELAUNCH_NAME, "ArgusX".into()),
     ] {
         unsafe { store.SetValue(key, &PROPVARIANT::from(value.as_str())) }.map_err(win)?;
     }
@@ -118,13 +118,13 @@ fn properties(store: &IPropertyStore, id: &str, launcher: &Path, icon: &Path) ->
 }
 pub fn window_relaunch(id: &str, hwnd: HWND) {
     let Some(path) =
-        launcher(id).filter(|p| p.file_name().is_some_and(|f| f == "argus-launcher.exe"))
+        launcher(id).filter(|p| p.file_name().is_some_and(|f| f == "argusx-launcher.exe"))
     else {
         return;
     };
     let result = (|| {
         let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(hwnd) }.map_err(win)?;
-        properties(&store, id, &path, &path.with_file_name("argus.ico"))
+        properties(&store, id, &path, &path.with_file_name("argusx.ico"))
     })();
     let _ = util::stage("administrator window relaunch properties", result);
 }
@@ -284,7 +284,8 @@ fn wanted(targets: &Targets, target: &Path, args: &str) -> bool {
     args.is_empty()
         && (same_path(target, source)
             || is_copy(target, targets.id)
-            || (targets.id == "dev.argus.taskmanager" && crate::taskmgr::is_interface_copy(target)))
+            || (targets.id == "dev.argusx.taskmanager"
+                && crate::taskmgr::is_interface_copy(target)))
 }
 /// The path and arguments of a loaded shortcut.
 unsafe fn read_link(link: &IShellLinkW) -> Result<(PathBuf, String)> {
@@ -339,7 +340,7 @@ fn rewrite(path: &Path, targets: &Targets) -> Result<()> {
         link.SetArguments(PCWSTR(wide(&format!("--argus-launch {id}")).as_ptr()))
             .map_err(win)?;
         link.SetIconLocation(
-            PCWSTR(wide(&launcher.with_file_name("argus.ico").to_string_lossy()).as_ptr()),
+            PCWSTR(wide(&launcher.with_file_name("argusx.ico").to_string_lossy()).as_ptr()),
             0,
         )
         .map_err(win)?;
@@ -348,7 +349,7 @@ fn rewrite(path: &Path, targets: &Targets) -> Result<()> {
             .SetFlags(flags.GetFlags().map_err(win)? & !SLDF_RUNAS_USER.0 as u32)
             .map_err(win)?;
         let store: IPropertyStore = link.cast().map_err(win)?;
-        properties(&store, id, launcher, &launcher.with_file_name("argus.ico"))?;
+        properties(&store, id, launcher, &launcher.with_file_name("argusx.ico"))?;
         file.Save(PCWSTR(wide(&path.to_string_lossy()).as_ptr()), true)
             .map_err(win)
     }
@@ -466,10 +467,10 @@ mod tests {
 
     #[test]
     fn only_what_starts_the_moved_launcher_follows_it() {
-        let id = "dev.argus.taskmanager";
-        let account = r"dev.argus.taskmanager\S-1-5-21-1-2-3-1001\argus-launcher.exe";
+        let id = "dev.argusx.taskmanager";
+        let account = r"dev.argusx.taskmanager\S-1-5-21-1-2-3-1001\argusx-launcher.exe";
         let moved = PathBuf::from(r"C:\Program Files\Argus Runtime").join(account);
-        let launcher = PathBuf::from(r"C:\Program Files\Argus Privileged\runtime").join(account);
+        let launcher = PathBuf::from(r"C:\Program Files\ArgusX Privileged\runtime").join(account);
         let entry =
             |program: &Path| format!("\"{}\" --argus-launch {id} --hidden", program.display());
         assert_eq!(
@@ -483,14 +484,14 @@ mod tests {
         );
         for other in [
             entry(&launcher),
-            entry(Path::new(r"C:\Program Files\Argus\argus.exe")),
+            entry(Path::new(r"C:\Program Files\ArgusX\argusx.exe")),
             format!("{} --argus-launch {id}", moved.display()),
             String::new(),
         ] {
             assert_eq!(moved_command(&other, &moved, &launcher), None, "{other}");
         }
 
-        let installed = Path::new(r"C:\Program Files\Argus\argus.exe");
+        let installed = Path::new(r"C:\Program Files\ArgusX\argusx.exe");
         let follow = Targets {
             id,
             source: None,
@@ -503,7 +504,7 @@ mod tests {
             "",
             "--hidden",
             "--argus-launch other",
-            "--argus-launch dev.argus.taskmanager --x",
+            "--argus-launch dev.argusx.taskmanager --x",
         ] {
             assert!(!wanted(&follow, &moved, args), "{args}");
         }

@@ -85,10 +85,11 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> gpui_kit::component::dialog::Dialog {
         let p = self.nav.palette;
-        let settings = &self.held.settings;
-        let hotkey = settings.hotkey.as_str();
-        let global =
-            settings.hotkey_enabled && !hotkey.is_empty() && settings.hotkey_error.is_none();
+        let settings = &self.data["settings"];
+        let hotkey = text(settings, "hotkey").to_owned();
+        let global = boolean(settings, "hotkeyEnabled")
+            && !hotkey.is_empty()
+            && settings["hotkeyError"].is_null();
         let open = self
             .overlay
             .modal
@@ -185,7 +186,7 @@ impl Desktop {
                     .child(label("settings.shortcuts.disabled"))
                     .into_any_element()
             } else {
-                self.shortcut_keys(&recorder::shortcut_keys(hotkey).join("+"))
+                self.shortcut_keys(&recorder::shortcut_keys(&hotkey).join("+"))
             },
             label(if global {
                 "settings.shortcuts.globalHint"
@@ -203,28 +204,37 @@ impl Desktop {
             }
             rows = rows.child(row);
         }
-        let pages = div()
-            .flex()
-            .flex_wrap()
-            .gap_y(px(8.))
-            .children(PAGES.iter().enumerate().map(|(index, (page, glyph))| {
-                div()
-                    .w(relative(0.25))
-                    .pr(px(14.))
-                    .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .min_w_0()
-                    .child(icon(glyph, p.muted).size(px(15.)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(label(&format!("shell.page.{page}"))),
-                    )
-                    .child(self.shortcut_keys(&format!("Ctrl+{}", index + 1)))
-            }));
+        let pages =
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_y(px(8.))
+                .children(
+                    PAGES
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, (page, glyph))| {
+                            let digit = page_shortcut_digit(index)?;
+                            Some(
+                                div()
+                                    .w(relative(0.25))
+                                    .pr(px(14.))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(7.))
+                                    .min_w_0()
+                                    .child(icon(glyph, p.muted).size(px(15.)))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(label(&format!("shell.page.{page}"))),
+                                    )
+                                    .child(self.shortcut_keys(&format!("Ctrl+{digit}"))),
+                            )
+                        }),
+                );
         type Group<'a> = (&'a str, &'a str, &'a str, &'a [(&'a str, &'a str)]);
         let groups: [Group; 3] = [
             (
@@ -351,7 +361,11 @@ impl Desktop {
                             .font_weight(theme::LABEL_WEIGHT)
                             .child(label("settings.shortcuts.navigation")),
                     )
-                    .child(self.shortcut_keys(&format!("Ctrl+1–{}", PAGES.len()))),
+                    .child(self.shortcut_keys(&if PAGES.len() >= 10 {
+                        "Ctrl+1–9 / Ctrl+0".into()
+                    } else {
+                        format!("Ctrl+1–{}", PAGES.len())
+                    })),
             )
             .child(div().mb(px(12.)).child(pages))
             .child(

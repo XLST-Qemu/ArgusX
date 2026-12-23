@@ -159,19 +159,9 @@ impl Desktop {
             };
             place(nudge, mark, a, 0.)
         };
-        // Gaps the line breaks for: hatched, named where there is room. While
-        // the window glides they go into the curve's texture with the clock
-        // lines (`gaps`): laid out here, they moved over the curve on every
-        // frame, and the renderer rebuilt its composition each time. On a
+        // Gaps the line breaks for: hatched, named where there is room. On a
         // range switch those of the window before it fade out with its curves.
-        let (hatch, named) = clock_lines
-            .and(points)
-            .map(|points| gaps::gap_hatch(points, span, plot_width, p.faint, window, cx))
-            .map_or((None, Vec::new()), |(hatch, named)| {
-                (Some(Arc::new(hatch)), named)
-            });
         let hatched = points
-            .filter(|_| hatch.is_none())
             .map(|points| (points, fade.map_or(1., |(_, _, alpha)| alpha)))
             .into_iter()
             .chain(fade.map(|(old, leaving, _)| (old, leaving.alpha)));
@@ -182,18 +172,14 @@ impl Desktop {
                 if b - a <= 0. {
                     continue;
                 }
-                let wide = (b - a) * plot_width > gaps::NAMED_WIDTH;
+                let wide = (b - a) * plot_width > 58.;
                 plot = plot.child(band(
                     div()
                         .absolute()
                         .top_0()
                         .bottom_0()
                         .when(alpha < 1., |d| d.opacity(alpha))
-                        .bg(gpui_kit::gpui::pattern_slash(
-                            p.faint.opacity(gaps::HATCH_ALPHA),
-                            1.,
-                            6.,
-                        ))
+                        .bg(gpui_kit::gpui::pattern_slash(p.faint.opacity(0.22), 1., 6.))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -201,7 +187,7 @@ impl Desktop {
                         .when(wide, |d| {
                             d.child(
                                 div()
-                                    .text_size(theme::font(gaps::NAME_SIZE))
+                                    .text_size(theme::font(11.))
                                     .text_color(p.faint)
                                     .whitespace_nowrap()
                                     .child(label(gap.reason.key())),
@@ -211,35 +197,6 @@ impl Desktop {
                     b,
                 ));
             }
-        }
-        // The names drawn into the texture, for assistive technology.
-        if !named.is_empty() {
-            plot = plot.child(
-                canvas(
-                    move |bounds, window, _| {
-                        for name in &named {
-                            let x = ((name.at - from) / span) as f32 * plot_width - name.width / 2.;
-                            if x + name.width <= 0. || x >= plot_width {
-                                continue;
-                            }
-                            let line = px(name.line);
-                            window.report_a11y_text(
-                                &name.text,
-                                Bounds {
-                                    origin: point(
-                                        bounds.left() + px(x),
-                                        bounds.center().y - line / 2.,
-                                    ),
-                                    size: gpui_kit::gpui::size(px(name.width), line),
-                                },
-                            );
-                        }
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .inset_0(),
-            );
         }
         let recorded = reading.as_ref().is_some_and(|r| r.recorded);
         let generation = self.perf.history.drawn_generation();
@@ -258,7 +215,6 @@ impl Desktop {
                 &leaving.axes,
                 (from, to),
                 (leaving.window.0, Some(leaving.window.1 - leaving.window.0)),
-                None,
                 None,
             );
             plot = plot.child(
@@ -296,7 +252,6 @@ impl Desktop {
                         .map_or((from, None), |(lanes, _)| lanes.raster()),
                 },
                 clock_lines.cloned(),
-                hatch,
             );
             if let Some((_, _, alpha)) = fade {
                 plot = plot.child(div().absolute().inset_0().opacity(alpha).child(curve));
@@ -652,26 +607,11 @@ impl Desktop {
                 if dy == 0. && dx == 0. {
                     return;
                 }
-                // Over the plots the wheel zooms, and with Shift pans; a
-                // touchpad's sideways swipe pans, the plot under the fingers.
+                // Over the plots the wheel zooms, and with Shift pans.
                 cx.stop_propagation();
                 let was_following = this.perf.history.follow;
                 let before_moment = this.history_moment();
-                let swipe = matches!(event.delta, ScrollDelta::Pixels(_)) && dx.abs() > dy.abs();
-                if swipe {
-                    let width = this.perf.history.geometry.borrow().plot_x();
-                    let Some((_, width)) = width else {
-                        return;
-                    };
-                    let dt = gestures::swipe_pan(dx, width, this.perf.history.span());
-                    if !this
-                        .perf
-                        .history
-                        .pan_if_moved(dt, std::time::Duration::ZERO)
-                    {
-                        return;
-                    }
-                } else if event.modifiers.shift {
+                if event.modifiers.shift {
                     let span = this.perf.history.span();
                     let step = if dx != 0. { dx } else { dy };
                     this.perf
@@ -689,28 +629,23 @@ impl Desktop {
                         this.history_toast("history.toast.paused");
                     }
                 }
-                this.history_reframed(was_following, before_moment, window, cx);
-            }))
-            // A touchpad's pinch zooms about its centre, following the fingers.
-            .on_pinch(cx.listener(move |this, event: &PinchEvent, window, cx| {
-                if event.delta == 0. {
-                    return;
-                }
-                cx.stop_propagation();
-                let Some(at) = this.history_time_at(event.position.x, true) else {
-                    return;
-                };
-                let was_following = this.perf.history.follow;
-                let before_moment = this.history_moment();
-                if this.perf.history.zoom_at(
-                    gestures::pinch_factor(event.delta),
-                    at,
-                    std::time::Duration::ZERO,
-                ) && was_following
+                this.load_history(window, cx);
+                if was_following == this.perf.history.follow
+                    && this.has_region(regions::RegionKind::Page)
                 {
-                    this.history_toast("history.toast.paused");
+                    // When already paused, toolbar/navigation and moment-mode
+                    // table rows stay unchanged until query answers arrive.
+                    this.redraw_region(regions::RegionKind::Page, window);
+                    this.refresh_region(regions::RegionKind::HistoryChart, cx);
+                    if this.perf.history.mode == state::TableMode::Range
+                        || this.history_moment() != before_moment
+                    {
+                        this.refresh_region(regions::RegionKind::HistoryTable, cx);
+                    }
+                    window.request_view_redraw(cx.entity_id());
+                } else {
+                    cx.notify();
                 }
-                this.history_reframed(was_following, before_moment, window, cx);
             }));
         // The axes' labels either side.
         let label_column = |marks: &[Mark], reading: Option<&Reading>, color: Hsla, right: bool| {
@@ -813,9 +748,7 @@ impl Desktop {
                 .inset_0(),
             )
             .child(header)
-            // The plot keeps its time axis left to right in any interface,
-            // and its axes on the sides the axis names say.
-            .child(physical(
+            .child(
                 div()
                     .flex_1()
                     .min_h_0()
@@ -825,7 +758,7 @@ impl Desktop {
                     .child(left_labels)
                     .child(plot)
                     .child(right_labels),
-            ))
+            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
@@ -836,32 +769,6 @@ impl Desktop {
                 }),
             )
             .into_any_element()
-    }
-
-    /// After the wheel, a swipe or a pinch moved the window: loads what it
-    /// now shows and redraws what changed with it.
-    fn history_reframed(
-        &mut self,
-        was_following: bool,
-        before_moment: i64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.load_history(window, cx);
-        if was_following == self.perf.history.follow && self.has_region(regions::RegionKind::Page) {
-            // When already paused, toolbar/navigation and moment-mode
-            // table rows stay unchanged until query answers arrive.
-            self.redraw_region(regions::RegionKind::Page, window);
-            self.refresh_region(regions::RegionKind::HistoryChart, cx);
-            if self.perf.history.mode == state::TableMode::Range
-                || self.history_moment() != before_moment
-            {
-                self.refresh_region(regions::RegionKind::HistoryTable, cx);
-            }
-            window.request_view_redraw(cx.entity_id());
-        } else {
-            cx.notify();
-        }
     }
 
     /// A reading not recorded: why, and what records it.
@@ -880,9 +787,7 @@ impl Desktop {
                 label("history.unrecorded.hint"),
             )
         };
-        let button = reading
-            .service
-            .then(|| (label("history.unrecorded.install"), "privilegedService"));
+        let button = reading.service.then(|| label("history.unrecorded.install"));
         self.history_notice(reading.service, title, detail, button, cx)
     }
 
@@ -913,31 +818,11 @@ impl Desktop {
         }
         sensors_down(
             self.kernel_sensors_supported(),
-            self.held.settings.kernel_sensors,
+            boolean(&self.data["settings"], "kernelSensors"),
             self.snapshot
                 .as_ref()
                 .and_then(|s| s.hardware.cpu_sensors.as_ref().map(|c| c.state.as_str())),
         )
-        .or_else(|| {
-            if !self.kernel_sensors_supported() || !self.held.settings.kernel_sensors {
-                return None;
-            }
-            let hardware = &self.snapshot.as_ref()?.hardware;
-            let sensors = hardware.cpu_sensors.as_ref()?;
-            if sensors.state != argus_core::hardware::SensorState::Ready {
-                return None;
-            }
-            let available = match key.as_str() {
-                "cpuTemp" => sensors.history_celsius().is_some(),
-                "cpuVoltage" => sensors.history_voltage().is_some(),
-                "memoryTemp" => hardware
-                    .memory_sensors
-                    .as_deref()
-                    .is_some_and(|memory| memory.hottest_celsius().is_some()),
-                _ => true,
-            };
-            (!available).then_some(SensorsDown::ReadingUnavailable)
-        })
     }
 
     /// A kernel sensor reading with nothing in the window while the sensors
@@ -948,51 +833,30 @@ impl Desktop {
         down: SensorsDown,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if down == SensorsDown::ReadingUnavailable {
-            return self.history_notice(
-                false,
-                tr!("history.unrecorded.title", name = reading.long.clone()),
-                label("history.unrecorded.hint"),
-                None,
-                cx,
-            );
-        }
         let detail = match down {
             SensorsDown::Off => label("history.unrecorded.sensorsOff"),
             SensorsDown::State(state) => tr!(
                 "history.unrecorded.sensorsState",
                 state = label(&format!("performance.cpu.sensorState.{state}"))
             ),
-            SensorsDown::ReadingUnavailable => unreachable!(),
         };
-        // Turning them on, or mending what stands in the way, as the other
-        // pages offer it.
-        let button = self.sensor_gap().and_then(|gap| {
-            gap.remedy().map(|key| {
-                (
-                    label(key),
-                    crate::frontend::sensor_hint::sensor_card(Some(gap)),
-                )
-            })
-        });
         self.history_notice(
             true,
             tr!("history.unrecorded.title", name = reading.long.clone()),
             detail,
-            button,
+            Some(label("history.unrecorded.permissions")),
             cx,
         )
     }
 
     /// A note over an empty plot: a title, a line under it and, for what the
-    /// privileged service reads, a button to the card of the permission
-    /// settings that records it (`locate_setting`).
+    /// privileged service reads, a button to the permission settings.
     fn history_notice(
         &self,
         service: bool,
         title: String,
         detail: String,
-        button: Option<(String, &'static str)>,
+        button: Option<String>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = self.nav.palette;
@@ -1027,12 +891,16 @@ impl Desktop {
                     .child(title),
             )
             .child(div().text_color(p.faint).text_center().child(detail))
-            .when_some(button, |d, (button, card)| {
+            .when_some(button, |d, button| {
                 d.child(
                     self.btn_small("history-service", button, None, widgets::Tone::Plain)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.locate_setting("privilege", card, window, cx);
-                            cx.notify();
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.act(
+                                FrontendAction::SettingsSection("permissions".into()),
+                                window,
+                                cx,
+                            );
+                            this.act(FrontendAction::Page("settings".into()), window, cx);
                         })),
                 )
             })

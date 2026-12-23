@@ -1,14 +1,14 @@
 {
-  "updated": "Argusが{version}にアップデートされました。",
+  "updated": "ArgusXが{version}にアップデートされました。",
   "whatsNew": "更新内容を表示",
-  "readyToast": "Argus {version} の準備が整いました",
+  "readyToast": "ArgusX {version} の準備が整いました",
   "availableToast": "新しいバージョン {version} が見つかりました",
   "view": "表示",
   "openDialog": "更新内容を表示",
   "button": {
-    "title": "Argus {version} の準備が整いました。クリックして更新内容を確認し、インストールできます",
+    "title": "ArgusX {version} の準備が整いました。クリックして更新内容を確認し、インストールできます",
     "availableTitle": "新しいバージョン {version} が見つかりました。クリックして更新内容を確認できます",
-    "downloadingTitle": "Argus {version} をダウンロードしています。完了後にインストールできます。クリックして更新内容を確認できます"
+    "downloadingTitle": "ArgusX {version} をダウンロードしています。完了後にインストールできます。クリックして更新内容を確認できます"
   },
   "badge": {
     "ready": "{version} をインストール",
@@ -19,11 +19,11 @@
     "dismiss": "このバージョンでは今後通知しない"
   },
   "dialog": {
-    "ready": "Argus {version} の準備が整いました",
+    "ready": "ArgusX {version} の準備が整いました",
     "available": "新しいバージョン {version} が見つかりました",
-    "downloading": "Argus {version} をダウンロード中",
+    "downloading": "ArgusX {version} をダウンロード中",
     "installing": "インストーラーを起動中",
-    "installed": "Argus {version} の更新内容",
+    "installed": "ArgusX {version} の更新内容",
     "current": "現在のバージョン",
     "previous": "アップデート前",
     "next": "新バージョン",
@@ -41,10 +41,9 @@
     "earlier": "以前のバージョンの更新内容は GitHub で確認できます。",
     "empty": "ここに表示するリリース ノートはありません。GitHub のリリースを参照してください。",
     "language": "これらのリリース ノートの一部は中国語でのみ利用可能です。",
-    "hint": "インストールには管理者権限が必要です。Argus は一時的に閉じられ、インストールが完了すると同じページで再度開きます。",
+    "hint": "インストールには管理者権限が必要です。ArgusX は一時的に閉じられ、インストールが完了すると同じページで再度開きます。",
     "portable": "ポータブル版は自動更新に対応していません。リリース ページから新しいバージョンをダウンロードしてください。",
     "github": "GitHubで見る",
-    "website": "ウェブサイトですべての更新履歴を見る",
     "install": "再起動とアップデート",
     "starting": "起動中…",
     "download": "ダウンロード",
@@ -53,8 +52,8 @@
   },
   "service": {
     "title": "特権サービスを更新しますか？",
-    "body": "特権サービスはバージョン {serviceVersion} ですが、Argus {version} と一致しません。一部の機能が動作しない場合があります。更新には管理者の許可が必要です。",
-    "bodyOlder": "特権サービスのバージョンが古く、Argus {version} と互換性がありません。更新するまでサービス依存の操作やデータは利用できません。更新には管理者権限が必要です。",
+    "body": "特権サービスはバージョン {serviceVersion} ですが、ArgusX {version} と一致しません。一部の機能が動作しない場合があります。更新には管理者の許可が必要です。",
+    "bodyOlder": "特権サービスは古いバージョンであり、ArgusX {version} と互換性がありません。更新されるまでは、管理者権限が必要なアクション（管理者または他のアカウントのプロセスの終了、システム サービスの管理、ネットワーク接続の終了など） を完了できず、サービスが提供するデータ（プロセスごとのネットワーク トラフィックなど） は表示されません。更新には管理者の許可が必要です。",
     "confirm": "サービスを更新"
   },
   "notification": {

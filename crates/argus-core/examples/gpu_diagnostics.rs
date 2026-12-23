@@ -2,13 +2,16 @@
 //! cargo run -p argus-core --example gpu_diagnostics --release -- <pid> <samples>
 
 #[allow(dead_code)]
+#[path = "../src/hardware/nvml.rs"]
+mod nvml;
+#[allow(dead_code)]
 #[path = "../src/pdh.rs"]
 mod pdh;
 #[allow(dead_code)]
 #[path = "../src/util.rs"]
 mod util;
 
-use argus_core::{Collector, MetaStore};
+use argus_core::{Collector, MetaStore, diagnostics};
 use serde_json::json;
 use std::{
     collections::HashMap,
@@ -51,7 +54,7 @@ fn main() {
         .unwrap_or(10)
         .min(120);
     let mut collector = Collector::new(MetaStore::new());
-    let nvml = argus_core::hardware::startup_probe::nvidia_utilization();
+    let nvml = nvml::Nvml::load();
     let query = pdh::Query::open();
     let counter = query
         .as_ref()
@@ -107,7 +110,7 @@ fn main() {
             .is_ok();
             let driver = if pci_ok {
                 nvml.as_ref().and_then(|n| {
-                    n(
+                    n.utilization(
                         address.BusNumber,
                         address.DeviceNumber,
                         address.FunctionNumber,

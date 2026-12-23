@@ -52,48 +52,6 @@ pub(in crate::frontend) struct OpenSelect {
     /// An option that acts even while it is the selected one (one opening a
     /// dialog).
     pub again: Option<usize>,
-    /// The options are being listed again (`select_relisted`): none is
-    /// picked until they come and take the place of those shown (`relist`).
-    pub listing: bool,
-}
-
-impl OpenSelect {
-    fn activate(&mut self, index: usize) {
-        self.active = index;
-        self.scroll.scroll_to_item(index);
-    }
-
-    /// Takes the options listed again, with what picking each does, in
-    /// place of those shown; `listing` while more are still to come. The
-    /// active option stays where the options read the same.
-    pub(in crate::frontend) fn relist(
-        &mut self,
-        options: Vec<String>,
-        selected: Option<usize>,
-        pick: Pick,
-        listing: bool,
-    ) {
-        let same = options == self.options;
-        self.options = options;
-        self.selected = selected;
-        self.pick = pick;
-        self.listing = listing;
-        if !same {
-            self.activate(selected.unwrap_or(0));
-        }
-    }
-}
-
-impl super::state::OverlayModalState {
-    /// Drops the open drop-down, and one still rolling up, as its page goes
-    /// (`FrontendAction::Page`): its control is not on the page that comes,
-    /// where an option picked from it would make a choice out of view. What
-    /// is still being listed for it (`OpenSelect::listing`) then only
-    /// changes what the list shows the next time it opens.
-    pub(in crate::frontend) fn drop_select(&mut self) {
-        self.select = None;
-        self.select_leaving = None;
-    }
 }
 
 /// The show/hide hotkey card's recording session.
@@ -143,12 +101,12 @@ pub(in crate::frontend) struct NavMark {
     pub epoch: u64,
 }
 
-/// A number box's spin button held down.
+/// A number box's spin button held down (`::-webkit-inner-spin-button`).
 pub(in crate::frontend) struct Spin {
     /// The setting whose box it steps.
     pub setting: &'static appearance::Setting,
     /// The half under the pointer (up is `true`), `None` off the button:
-    /// while held it steps in that direction.
+    /// while held it steps that way, as Chromium's does.
     pub over: Option<bool>,
     /// Steps again while it stays held.
     pub repeat: Task<()>,
@@ -254,38 +212,35 @@ fn remember(
     }
 }
 
-/// The privileged service's state in a few words (also used by the
-/// onboarding); `None` while it is not known.
-pub(in crate::frontend) fn service_state(status: Option<&argus_service::ServiceStatus>) -> String {
-    use argus_service::ServiceState;
-    let Some(status) = status else {
+/// The privileged service's state in a few words (also used by the onboarding).
+pub(in crate::frontend) fn service_state(status: &Value) -> String {
+    if status.is_null() {
         return label("settings.privilege.state.unknown");
-    };
-    let key = match status.state {
-        ServiceState::NotInstalled => "notInstalled",
-        ServiceState::Running if service_connected(status) => {
+    }
+    let state = text(status, "state");
+    let key = match state {
+        "notInstalled" => "notInstalled",
+        "running" if boolean(status, "authorized") && status["error"].is_null() => {
             return tr!(
                 "settings.privilege.state.connected",
-                version = status.version.as_deref().unwrap_or_default()
+                version = text(status, "version")
             );
         }
-        ServiceState::Running if status.incompatible => "incompatible",
-        ServiceState::Running => "unreachable",
-        ServiceState::Stopped => "stopped",
-        ServiceState::StartPending => "startPending",
-        ServiceState::StopPending => "stopPending",
-        ServiceState::Broken => "broken",
-        ServiceState::DeletePending => "deletePending",
-        ServiceState::Unavailable => "unavailable",
+        "running" if boolean(status, "incompatible") => "incompatible",
+        "running" => "unreachable",
+        "stopped" => "stopped",
+        "startPending" => "startPending",
+        "stopPending" => "stopPending",
+        "broken" => "broken",
+        "deletePending" => "deletePending",
+        _ => "unavailable",
     };
     label(&format!("settings.privilege.state.{key}"))
 }
 
 /// The service runs, answers and is ours.
-pub(in crate::frontend) fn service_connected(status: &argus_service::ServiceStatus) -> bool {
-    status.state == argus_service::ServiceState::Running
-        && status.authorized
-        && status.error.is_none()
+pub(in crate::frontend) fn service_connected(status: &Value) -> bool {
+    text(status, "state") == "running" && boolean(status, "authorized") && status["error"].is_null()
 }
 
 /// The colour without its transparency (surfaces drawn without blur).
@@ -381,10 +336,10 @@ pub(in crate::frontend) fn control_edge(p: &Palette) -> Div {
         .bg(p.control_edge)
 }
 
-/// The accent bottom bar of a Fluent text box (`width` high in `color`,
-/// 2 px in `Palette::accent` while focused): drawn over the box's 1 px stroke
-/// and inside its bottom edge. A box paints its border over its children, so
-/// this goes on a `relative` wrapper without a border, laid over the box.
+/// The accent bottom of a Fluent text box (`border-bottom: <width> solid
+/// var(--accent)`, 2 px while focused): over the box's 1 px stroke and the
+/// rest inside it. A box paints its border over its children, so this goes on
+/// a `relative` wrapper without a border, laid over the box.
 pub(in crate::frontend) fn accent_edge(color: Hsla, width: Pixels) -> Div {
     div()
         .absolute()
@@ -395,8 +350,8 @@ pub(in crate::frontend) fn accent_edge(color: Hsla, width: Pixels) -> Div {
         .bg(color)
 }
 
-/// Focus ring around a keyboard-focused box: a 2 px outline 1 px outside
-/// its edge, around its 4 px corners. `border` is the box's own border
+/// The ring of a focused box (`:focus-visible`: a 2 px outline 1 px outside
+/// its edge, around its 4 px corners). `border` is the box's own border
 /// width, which absolutely placed children start inside of. The box must be
 /// `relative`.
 pub(in crate::frontend) fn focus_ring(color: Hsla, border: Pixels) -> Div {
@@ -412,59 +367,24 @@ pub(in crate::frontend) fn focus_ring(color: Hsla, border: Pixels) -> Div {
         .rounded(px(7.))
 }
 
-/// How much of the accent tints a selected row of a list on a page or in a
-/// dialog (`selection_mark`); the component tables' `table_active` too.
-pub(in crate::frontend) const SELECTED_TINT: f32 = 0.15;
-
-/// The mark at the start of a selected row, option or current item: a 3 by
-/// 16 px bar in `color` (the accent), centred on the row, as Fluent's list
-/// selection indicator. The mark is what sets the selection apart, at over
-/// 3:1 against the row and the surface in either theme; a tint or a raised
-/// face alone stays near 1:1 on the light theme's near-white surfaces. The row
-/// must be `relative`; callers may move the mark (`left`).
-pub(in crate::frontend) fn selection_mark(color: Hsla) -> Div {
-    div()
-        .absolute()
-        .left_0()
-        .top_0()
-        .bottom_0()
-        .flex()
-        .items_center()
-        .child(div().w(px(3.)).h(px(16.)).rounded(px(2.)).bg(color))
+/// How a single-line text box draws itself.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::frontend) enum Field {
+    /// `.input`: 32 px, the control face in a 1 px stroke with a stronger
+    /// bottom edge; focused, the bottom becomes a 2 px accent line.
+    Boxed,
+    /// The run dialog's command box (`.new-task-input > input`): 36 px with no
+    /// face of its own; focused, the 2 px accent ring of `:focus-visible`.
+    #[allow(dead_code)]
+    Bare,
 }
 
-/// The chosen option of a segmented control whose options do not slide (the
-/// tray monitor's tabs), drawn as `Desktop::segments` draws its pill: the
-/// raised face inside a 1 px `Palette::stroke` ring, with the light theme's
-/// shadow, so that it stands out of the track as that pill does rather than
-/// by a face all but as light as the track. Laid first in the option, which
-/// must be `relative` with 4 px corners; it leaves the option's size alone.
-pub(in crate::frontend) fn segment_face(p: Palette) -> Div {
-    div()
-        .absolute()
-        .inset_0()
-        .rounded(px(4.))
-        .border_1()
-        .border_color(p.stroke)
-        .child(div().size_full().rounded(px(3.)).bg(p.control_checked))
-        .when(p.control_checked.a >= 1., |face| {
-            face.shadow(vec![BoxShadow {
-                color: hsla(0., 0., 0., 0.08),
-                offset: point(px(0.), px(1.)),
-                blur_radius: px(2.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
-        })
-}
-
-/// A text box's placeholder: `Palette::faint` in the interface face at the
-/// 13 px base size, whatever the box's own font. The library's built-in
-/// placeholder takes the input's font and `Palette::muted`, so boxes leave
-/// theirs empty and draw this one under the text, where the caret stays
-/// visible. It takes the input's line height, so it sits on the line the text
-/// will. `left` and `right` are the box's padding, where its text starts and
-/// ends.
+/// A text box's placeholder (`::placeholder`): `--ink-3` in the interface
+/// face at the 13 px base size, whatever the box's own font. The library's
+/// placeholder takes the input's font and `--ink-2`, so boxes leave theirs
+/// empty and draw this one under the text, where the caret stays visible. It
+/// takes the input's line height, so it sits on the line the text will.
+/// `left` and `right` are the box's padding, where its text starts and ends.
 pub(in crate::frontend) fn placeholder(
     text: SharedString,
     left: Pixels,
@@ -544,7 +464,7 @@ pub(in crate::frontend) fn tooltip(
     cx: &mut App,
 ) -> AnyView {
     let view =
-        tooltip_text(gpui_kit::component::tooltip::Tooltip::new(text.into())).build(window, cx);
+        tooltip_text(gpui_kit::component::tooltip::Tooltip::new(text.into()), cx).build(window, cx);
     cx.new(|_| Hint(view)).into()
 }
 
@@ -554,8 +474,9 @@ pub(in crate::frontend) fn tooltip(
 /// Japanese Yu Gothic UI.
 fn tooltip_text(
     tooltip: gpui_kit::component::tooltip::Tooltip,
+    cx: &App,
 ) -> gpui_kit::component::tooltip::Tooltip {
-    let (family, fallbacks) = theme::tooltip_font();
+    let (family, fallbacks) = theme::tooltip_font(cx);
     let mut tooltip = tooltip
         // Keep hover surfaces shadow-free: 904bc43 / 77251a2 avoid the
         // screen-only halo reported on NVIDIA composition over Mica.
@@ -578,7 +499,7 @@ pub(in crate::frontend) fn wrapping_tooltip(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
-    let (family, fallbacks) = theme::tooltip_font();
+    let (family, fallbacks) = theme::tooltip_font(cx);
     let mut tooltip_font = font(family);
     tooltip_font.fallbacks = Some(fallbacks);
     tooltip_font.features = theme::tabular();
@@ -600,9 +521,12 @@ pub(in crate::frontend) fn wrapping_tooltip(
                 .width
         })
         .fold(px(0.), Pixels::max);
-    let view = tooltip_text(gpui_kit::component::tooltip::Tooltip::element(
-        move |_, _| div().when(natural > max, |d| d.w(max)).child(text.clone()),
-    ))
+    let view = tooltip_text(
+        gpui_kit::component::tooltip::Tooltip::element(move |_, _| {
+            div().when(natural > max, |d| d.w(max)).child(text.clone())
+        }),
+        cx,
+    )
     .build(window, cx);
     cx.new(|_| Hint(view)).into()
 }
@@ -616,10 +540,11 @@ pub(in crate::frontend) fn brighter(color: Hsla) -> Hsla {
 }
 
 pub(in crate::frontend) trait ButtonExt {
-    /// Disables the button while keeping its resting appearance unchanged.
+    /// Disables the button; it looks as before, as the interface's disabled
+    /// `.btn` (its styles do not change for `:disabled`).
     fn inert(self, disabled: bool) -> Self;
-    /// Disables the button and dims it to half opacity (matching disabled
-    /// drop-downs and hotkey controls while recording a key).
+    /// Disables the button and dims it to half, as it dims a
+    /// disabled `.select` and the hotkey controls while a key is recorded.
     fn inert_dimmed(self, disabled: bool) -> Self;
 }
 impl ButtonExt for gpui_kit::base::Button {
@@ -638,10 +563,10 @@ const SLIDE: Duration = Duration::from_millis(250);
 const SUPERSEDED_OPACITY: f32 = 0.5;
 
 impl Desktop {
-    /// A segmented control: a `Palette::layer` track with a 1 px stroke whose
-    /// raised selection pill slides to the chosen option. It glides only when
-    /// the choice changes in view; shown again on another page visit it is
-    /// already in place.
+    /// A segmented control (`.segmented`): a layer-coloured track with a
+    /// 1 px stroke, whose raised selection (`.seg-thumb`) slides to the chosen
+    /// option. Like the interface's Indicator it glides only when the choice
+    /// changes in view; shown again (another page visit) it is already there.
     pub(in crate::frontend) fn segments(
         &self,
         id: impl Into<SharedString>,
@@ -682,10 +607,10 @@ impl Desktop {
             } else if slide.selected != selected {
                 slide.selected = selected;
                 slide.live = None;
-                // Glide over `SLIDE` on `theme::ease_move`. Laid out at the
-                // new choice and drawn gliding there with a live transform
-                // (moved, and stretched without thickening its ring or
-                // changing its corners), so that the view around it replays
+                // The interface's Indicator: --t-slow on the move curve. Laid out
+                // at the new choice and drawn gliding there with a live
+                // transform (moved, and stretched without thickening its ring
+                // or changing its corners), so that the view around it replays
                 // its paint instead of rendering on every frame of the glide.
                 if let (Some((from_x, from_width)), Some((x, width))) = (slide.to, geometry)
                     && (from_x, from_width) != (x, width)
@@ -754,8 +679,8 @@ impl Desktop {
                 .inset_0()
             });
         if let Some((x, width)) = to {
-            // The option's box plus a 1 px `Palette::stroke` ring around it.
-            // The ring is a border of its own, with the face inside it: GPUI
+            // The option's box plus the interface's 1 px `--stroke` ring around
+            // it. The ring is a border of its own, with the face inside it: GPUI
             // paints a shadow, and a background, under the whole box, where they
             // would show through the translucent dark-theme face and ring.
             // Positions are inside the track's stroke, as the track is measured.
@@ -764,7 +689,7 @@ impl Desktop {
                 .absolute()
                 .top(px(1.))
                 .bottom(px(1.))
-                .left_at(px(x))
+                .left(px(x))
                 .w(px(width + 2.))
                 .rounded(px(5.))
                 .border_1()
@@ -793,15 +718,12 @@ impl Desktop {
         for (index, (name, glyph, action, _)) in choices.into_iter().enumerate() {
             let chosen = index == selected;
             let icon_only = name.is_empty();
-            // The views of the two lists share the names of their modes.
-            let mode = match &action {
-                FrontendAction::View(mode) => Some(mode.as_str()),
-                FrontendAction::ConnectionView(mode) => Some(mode.as_str()),
-                _ => None,
-            };
-            let accessible = match mode {
-                Some(mode) if icon_only => label(&format!("shell.viewMode.{mode}.label")),
-                _ => name.clone(),
+            let accessible = if icon_only
+                && let FrontendAction::View(mode) | FrontendAction::ConnectionView(mode) = &action
+            {
+                label(&format!("shell.viewMode.{mode}.label"))
+            } else {
+                name.clone()
             };
             let color = if chosen { p.ink } else { p.muted };
             let hover = p.hover;
@@ -858,16 +780,17 @@ impl Desktop {
         track.into_any_element()
     }
 
-    /// A single-line text box drawn as the interface's: 32 px high, the
-    /// control face in a 1 px stroke with a stronger bottom edge; focused, the
-    /// bottom becomes a 2 px accent line. Drawn around `input` (built by the
-    /// caller from `state` with the [`input`] function, with its own font or
-    /// read-only state). `enabled` is false while the box is disabled: the
-    /// appearance stays unchanged except for the focus ring.
+    /// A single-line text box drawn as the interface's (`field`), around
+    /// `input` (built by the caller from `state` with the [`input`] function,
+    /// with its own font or read-only state). `enabled` is false while the
+    /// box is disabled: the appearance stays unchanged except for the focus
+    /// ring.
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::frontend) fn text_field(
         &self,
         state: &Entity<InputState>,
         input: Input,
+        field: Field,
         placeholder_text: SharedString,
         enabled: bool,
         window: &Window,
@@ -877,18 +800,23 @@ impl Desktop {
         let state = state.read(cx);
         let focused = enabled && state.focus_handle(cx).is_focused(window);
         let empty = state.value().is_empty();
-        let (height, pad) = (px(32.), px(10.));
+        let (height, pad) = match field {
+            Field::Boxed => (px(32.), px(10.)),
+            Field::Bare => (px(36.), px(11.)),
+        };
         let face = div()
             .relative()
             .size_full()
             .px(pad)
             .flex()
             .items_center()
-            .border_1()
-            .border_color(p.stroke)
-            .rounded(px(4.))
-            .bg(p.control_face)
-            .when(!focused, |d| d.child(control_edge(&p)))
+            .when(field == Field::Boxed, |d| {
+                d.border_1()
+                    .border_color(p.stroke)
+                    .rounded(px(4.))
+                    .bg(p.control_face)
+                    .when(!focused, |d| d.child(control_edge(&p)))
+            })
             .when(empty, |d| {
                 d.child(placeholder(placeholder_text.clone(), pad, pad, &p))
             })
@@ -900,15 +828,16 @@ impl Desktop {
                     .text_size(theme::font(13.))
                     .aria_label(placeholder_text),
             );
-        div()
-            .relative()
-            .h(height)
-            .child(face)
-            .when(focused, |d| d.child(accent_edge(p.accent, px(2.))))
+        div().relative().h(height).child(face).when(focused, |d| {
+            d.child(match field {
+                Field::Boxed => accent_edge(p.accent, px(2.)),
+                Field::Bare => focus_ring(p.accent, px(0.)),
+            })
+        })
     }
 
-    /// A Fluent button: 32 px high, 1 px stroke with a stronger bottom edge,
-    /// 4 px radius. Callers add `on_click` and, for disabled, `inert`.
+    /// A Fluent button (`.btn`): 32 px, 1 px stroke with a stronger bottom
+    /// edge, 4 px radius. Callers add `on_click` and, for disabled, `inert`.
     pub(in crate::frontend) fn btn(
         &self,
         id: impl Into<SharedString>,
@@ -919,7 +848,7 @@ impl Desktop {
         self.button_face(id.into(), text.into(), glyph, tone, false, None)
     }
 
-    /// The small Fluent button variant: 24 px high, 8 px padding.
+    /// The small variant (`.btn.small`): 24 px high, 8 px padding.
     pub(in crate::frontend) fn btn_small(
         &self,
         id: impl Into<SharedString>,
@@ -930,9 +859,9 @@ impl Desktop {
         self.button_face(id.into(), text.into(), glyph, tone, true, None)
     }
 
-    /// A small button with a `size` px glyph. Without text it keeps the 8 px
-    /// horizontal padding of a small button rather than shrinking to a square
-    /// icon button.
+    /// A small button with a `size` px glyph (`.btn.small` holding an icon of
+    /// that size). Without text it keeps the 8 px padding, as a `.btn.small`
+    /// that is not also `.icon`.
     pub(in crate::frontend) fn btn_small_glyph(
         &self,
         id: impl Into<SharedString>,
@@ -1118,8 +1047,8 @@ impl Desktop {
             .into_any_element()
     }
 
-    /// Keycaps: one bordered key per part, dashed when `off`; `flash` (1 → 0)
-    /// lights them in `Palette::accent` after a change.
+    /// Keycaps (`.keycaps`): one bordered key per part, dashed when `off`;
+    /// `flash` (1 → 0) lights them in the accent after a change.
     pub(in crate::frontend) fn keycaps(
         &self,
         keys: &[String],
@@ -1134,7 +1063,7 @@ impl Desktop {
                 rest
             }
         };
-        let caps = div()
+        div()
             .flex()
             .items_center()
             .gap(px(4.))
@@ -1152,11 +1081,11 @@ impl Desktop {
                     .text_color(tint(if off { p.muted } else { p.ink }))
                     .whitespace_nowrap()
                     .child(key.clone())
-            }));
-        physical(caps).into_any_element()
+            }))
+            .into_any_element()
     }
 
-    /// Indeterminate progress ring: a faint track and an accent arc.
+    /// The indeterminate ring (`.spinner`): a faint track and an accent arc.
     pub(in crate::frontend) fn spinner(&self, size: f32, color: Hsla) -> AnyElement {
         let track = color.opacity(0.22);
         div()
@@ -1206,13 +1135,14 @@ impl Desktop {
             .into_any_element()
     }
 
-    /// A state pill: a raised capsule (`Palette::layer_strong`) with a
-    /// coloured dot, or a spinner while busy.
+    /// A state pill (`.state-pill`): a raised capsule with a coloured dot, or a
+    /// spinner while busy.
     pub(in crate::frontend) fn state_pill(&self, text: String, tone: &str) -> AnyElement {
         let p = self.nav.palette;
         let color = match tone {
             "ok" => p.network,
             "warn" => p.io,
+            "danger" => p.danger,
             "busy" => p.accent,
             _ => p.faint,
         };
@@ -1258,7 +1188,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.select_with(
-            id, name, options, selected, disabled, false, false, None, pick, cx,
+            id, name, options, selected, disabled, false, false, pick, cx,
         )
     }
 
@@ -1278,65 +1208,13 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.select_with(
-            id, name, options, selected, false, false, superseded, None, pick, cx,
+            id, name, options, selected, false, false, superseded, pick, cx,
         )
     }
 
-    /// Any other control of a setting that another one overrides for now,
-    /// as `select_superseded` draws a drop-down: faded while `superseded`,
-    /// at full strength under the pointer, and still taking a choice.
-    pub(in crate::frontend) fn superseded(
-        &self,
-        id: impl Into<SharedString>,
-        control: AnyElement,
-        superseded: bool,
-    ) -> AnyElement {
-        if !superseded {
-            return control;
-        }
-        let id: SharedString = id.into();
-        div()
-            .id(SharedString::from(format!("{id}-superseded")))
-            .opacity(SUPERSEDED_OPACITY)
-            .hover(|s| s.opacity(1.))
-            .child(control)
-            .into_any_element()
-    }
-
-    /// `select_superseded` for options that may change while the list is
-    /// closed: `opening` lists them again as it opens and holds it
-    /// (`OpenSelect::listing`) until they take the place of those shown
-    /// (`OpenSelect::relist`).
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::frontend) fn select_relisted(
-        &self,
-        id: impl Into<SharedString>,
-        name: impl Into<SharedString>,
-        options: Vec<String>,
-        selected: Option<usize>,
-        superseded: bool,
-        opening: impl Fn(&mut Desktop, &mut Window, &mut Context<Desktop>) + 'static,
-        pick: impl Fn(&mut Desktop, usize, &mut Window, &mut Context<Desktop>) + 'static,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let opening: Handler = Rc::new(opening);
-        self.select_with(
-            id,
-            name,
-            options,
-            selected,
-            false,
-            false,
-            superseded,
-            Some(opening),
-            pick,
-            cx,
-        )
-    }
-
-    /// A compact drop-down inside a chart label: the label's size and colour,
-    /// a face only on hover or while open, as wide as the current choice; the
-    /// same list opens under it.
+    /// A drop-down inside a chart label (`.select.compact`): the label's size
+    /// and colour, a face only on hover or while open, as wide as the current
+    /// choice; the same list opens under it.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::frontend) fn select_compact(
         &self,
@@ -1347,9 +1225,7 @@ impl Desktop {
         pick: impl Fn(&mut Desktop, usize, &mut Window, &mut Context<Desktop>) + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        self.select_with(
-            id, name, options, selected, false, true, false, None, pick, cx,
-        )
+        self.select_with(id, name, options, selected, false, true, false, pick, cx)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1362,7 +1238,6 @@ impl Desktop {
         disabled: bool,
         compact: bool,
         superseded: bool,
-        opening: Option<Handler>,
         pick: impl Fn(&mut Desktop, usize, &mut Window, &mut Context<Desktop>) + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1381,9 +1256,6 @@ impl Desktop {
                     this.close_select();
                 } else {
                     this.open_select(id.clone(), options.clone(), selected, None, pick.clone());
-                    if let Some(opening) = &opening {
-                        opening(this, window, cx);
-                    }
                 }
                 window.refresh();
                 cx.notify();
@@ -1397,7 +1269,7 @@ impl Desktop {
             |this: &mut Desktop, delta: isize, window: &mut Window, cx: &mut Context<Desktop>| {
                 if let Some(open) = &mut this.overlay.select {
                     let last = open.options.len().saturating_sub(1) as isize;
-                    open.activate((open.active as isize + delta).clamp(0, last) as usize);
+                    open.active = (open.active as isize + delta).clamp(0, last) as usize;
                     window.refresh();
                     cx.notify();
                 }
@@ -1552,8 +1424,8 @@ impl Desktop {
                     return;
                 };
                 match event.keystroke.key.as_str() {
-                    "home" => open.activate(0),
-                    "end" => open.activate(open.options.len().saturating_sub(1)),
+                    "home" => open.active = 0,
+                    "end" => open.active = open.options.len().saturating_sub(1),
                     "tab" => this.close_select(),
                     _ => return,
                 }
@@ -1582,20 +1454,17 @@ impl Desktop {
             .get(&id)
             .copied()
             .unwrap_or_default();
-        let mut open = OpenSelect {
+        self.overlay.select = Some(OpenSelect {
             id,
             options,
             selected,
-            active: 0,
+            active: selected.unwrap_or(0),
             anchor,
             pick,
             opened: Instant::now(),
             scroll: ScrollHandle::new(),
             again,
-            listing: false,
-        };
-        open.activate(selected.unwrap_or(0));
-        self.overlay.select = Some(open);
+        });
     }
 
     /// The keys of an open drop-down whose control does not hold the focus
@@ -1611,10 +1480,10 @@ impl Desktop {
         };
         let last = open.options.len().saturating_sub(1);
         match key {
-            "up" => open.activate(open.active.saturating_sub(1)),
-            "down" => open.activate((open.active + 1).min(last)),
-            "home" => open.activate(0),
-            "end" => open.activate(last),
+            "up" => open.active = open.active.saturating_sub(1),
+            "down" => open.active = (open.active + 1).min(last),
+            "home" => open.active = 0,
+            "end" => open.active = last,
             "enter" | "space" => {
                 self.pick_select(None, window, cx);
                 return true;
@@ -1644,11 +1513,6 @@ impl Desktop {
         let Some(open) = self.overlay.select.clone() else {
             return;
         };
-        // An option listed before the list opened may name what is gone
-        // since: the list stays open until those listed again take its place.
-        if open.listing {
-            return;
-        }
         self.close_select();
         let index = index.unwrap_or(open.active);
         let focus = self.nav.widget_focus.borrow().get(&open.id).cloned();
@@ -1724,8 +1588,8 @@ impl Desktop {
             .max_h(px(max_height))
             .overflow_y_scroll()
             .p(px(4.))
-            // Reserve the scrollbar gutter only when the list overflows; a
-            // list that fits needs no extra room on the right.
+            // The gutter is kept while the list scrolls (`scrollbar-gutter:
+            // stable`); one that fits leaves no room on the right.
             .pr(px(4. + if scrolls { scrollbar::SIZE } else { 0. }))
             .border_1()
             .border_color(p.stroke_strong)
@@ -1749,9 +1613,18 @@ impl Desktop {
                     .whitespace_nowrap()
                     .when(index == open.active, |d| d.bg(p.hover))
                     .active(move |s| s.bg(p.press))
-                    // A drop-down's fill follows the pointer and the keys; the
-                    // option chosen keeps the mark alone.
-                    .when(selected, |d| d.child(selection_mark(p.accent)))
+                    .when(selected, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top(px((ITEM - 16.) / 2.))
+                                .w(px(3.))
+                                .h(px(16.))
+                                .rounded(px(2.))
+                                .bg(p.accent),
+                        )
+                    })
                     .child(option.clone())
                     .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, window, cx| {
                         if let Some(open) = &mut this.overlay.select
@@ -1775,14 +1648,14 @@ impl Desktop {
             let hidden = if up { px(height) - clip } else { px(0.) };
             div()
                 .absolute()
-                .left_at(left)
+                .left(left)
                 .top(top + hidden)
                 .h(clip)
                 .overflow_hidden()
                 .child(list.mt(px(-f32::from(hidden))))
                 .into_any_element()
         } else {
-            list.absolute().left_at(left).top(top).into_any_element()
+            list.absolute().left(left).top(top).into_any_element()
         };
         Some(
             deferred(
@@ -1853,7 +1726,7 @@ impl Desktop {
         );
         window.request_animation_frame();
         let shift = (1. - progress) * self.nav.page_direction;
-        let offset = if self.navigation_at_top(window) {
+        let offset = if self.nav.nav_top {
             point(px(shift * 32.), px(0.))
         } else {
             point(px(0.), px(shift * 24.))
@@ -1895,8 +1768,8 @@ pub(in crate::frontend) const PAGE_ENTER: Duration = Duration::from_millis(250);
 /// the address of their state, which is never 1.
 const PAGE_MOTION: usize = 1;
 
-/// Drop shadow for modal dialogs; menus, drop-down lists, and toasts omit
-/// shadows (see `docs/design/window.md`).
+/// The shadow of dialogs (`--shadow-flyout`); the interface's menus, lists and
+/// toasts have none.
 pub(in crate::frontend) fn flyout_shadow(dark: bool) -> Vec<BoxShadow> {
     vec![
         BoxShadow {
@@ -1914,67 +1787,4 @@ pub(in crate::frontend) fn flyout_shadow(dark: bool) -> Vec<BoxShadow> {
             inset: false,
         },
     ]
-}
-
-#[cfg(test)]
-mod select_tests {
-    use super::OpenSelect;
-    use gpui_test::{
-        AppContext, Context, InteractiveElement, IntoElement, ParentElement, Render, ScrollHandle,
-        StatefulInteractiveElement, Styled, TestAppContext, Window, div, px,
-    };
-    use std::{rc::Rc, time::Instant};
-
-    struct Options(ScrollHandle);
-
-    impl Render for Options {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(
-                div()
-                    .id("options")
-                    .w(px(100.))
-                    .h(px(96.))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.0)
-                    .children((0..9).map(|_| div().h(px(32.)))),
-            )
-        }
-    }
-
-    #[test]
-    fn active_option_scrolls_into_view_on_open_and_keyboard_moves() {
-        let mut cx = TestAppContext::single();
-        let mut open = OpenSelect {
-            id: "select".into(),
-            options: (0..9).map(|i| i.to_string()).collect(),
-            selected: Some(8),
-            active: 0,
-            anchor: Default::default(),
-            pick: Rc::new(|_, _, _, _| {}),
-            opened: Instant::now(),
-            scroll: ScrollHandle::new(),
-            again: None,
-            listing: false,
-        };
-        open.activate(8);
-        let window = cx.add_window(|_, _| Options(open.scroll.clone()));
-        let mut check = |open: &OpenSelect| {
-            cx.update_window(window.into(), |_, window, cx| {
-                window.refresh();
-                window.draw(cx).clear(cx);
-            })
-            .unwrap();
-            let item = open.scroll.bounds_for_item(open.active).unwrap();
-            let view = open.scroll.bounds();
-            let offset = open.scroll.offset().y;
-            assert!(item.top() + offset >= view.top() && item.bottom() + offset <= view.bottom());
-        };
-        check(&open);
-        open.activate(0);
-        check(&open);
-        for i in 1..9 {
-            open.activate(i);
-            check(&open);
-        }
-    }
 }

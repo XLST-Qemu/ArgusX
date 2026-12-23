@@ -3,27 +3,40 @@
 use super::dialogs::Modal;
 use super::*;
 use argus_view_logic::visibility::normalize;
-pub(super) use argus_view_logic::visibility::{RULES, Rules, preference};
+pub(super) use argus_view_logic::visibility::{RULES, Rules, WINDOW_ONLY, preference};
 use gpui_kit::component::dialog::Dialog;
-use widgets::Tone;
+use widgets::{Field, Tone};
 
 impl Desktop {
-    pub(in crate::frontend) fn visibility_rules(&self, page: Page) -> Option<Rules> {
-        (matches!(page, Page::Processes | Page::Network) && self.prefs.get(preference(page), false))
-            .then(|| Rules::load(&self.prefs))
+    pub(in crate::frontend) fn visibility_rules(&self, page: &str) -> Option<Rules> {
+        let hide_system =
+            matches!(page, "processes" | "network") && self.prefs.get(preference(page), false);
+        let window_only = page == "processes" && self.prefs.get(WINDOW_ONLY, false);
+        (hide_system || window_only).then(|| {
+            let mut rules = Rules::load(&self.prefs);
+            rules.window_only = window_only;
+            rules
+        })
     }
 
     pub(in crate::frontend) fn visibility_controls(&self, cx: &Context<Self>) -> AnyElement {
-        let active = self.prefs.get(preference(self.nav.page), false);
-        let key = preference(self.nav.page);
+        let active = self.prefs.get(preference(&self.nav.page), false);
+        let key = preference(&self.nav.page);
+        let window_only = self.nav.page == "processes" && self.prefs.get(WINDOW_ONLY, false);
         let p = self.nav.palette;
         let title = label("processes.visibility.toggle");
         let hint = label(if active {
             "processes.visibility.show"
-        } else if self.nav.page == Page::Network {
+        } else if self.nav.page == "network" {
             "processes.visibility.networkHint"
         } else {
             "processes.visibility.processHint"
+        });
+        let window_title = label("processes.windowOnly.toggle");
+        let window_hint = label(if window_only {
+            "processes.windowOnly.show"
+        } else {
+            "processes.windowOnly.hint"
         });
         let anchors = self.nav.anchors.clone();
         div()
@@ -48,10 +61,9 @@ impl Desktop {
                         } else {
                             title
                         })
-                        // On: ringed in the accent itself, the tint alone
-                        // being near 1:1 on the light theme.
                         .when(active, |b| {
-                            b.bg(p.accent.opacity(0.14)).border_color(p.accent)
+                            b.bg(p.accent.opacity(0.14))
+                                .border_color(p.accent.opacity(0.5))
                         })
                         .tooltip(move |window, cx| {
                             widgets::wrapping_tooltip(hint.clone().into(), px(320.), window, cx)
@@ -68,6 +80,51 @@ impl Desktop {
                         .inset_0(),
                     ),
             )
+            .when(self.nav.page == "processes", |d| {
+                let anchors = self.nav.anchors.clone();
+                d.child(
+                    div()
+                        .relative()
+                        .child(
+                            self.tool_button(
+                                "window-only",
+                                "",
+                                Some("AppIcon"),
+                                FrontendAction::Preference(WINDOW_ONLY.into(), json!(!window_only)),
+                                window_only,
+                                cx,
+                            )
+                            .selected(window_only)
+                            .accessibility_label(if window_only {
+                                label("processes.windowOnly.show")
+                            } else {
+                                window_title
+                            })
+                            .when(window_only, |b| {
+                                b.bg(p.accent.opacity(0.14))
+                                    .border_color(p.accent.opacity(0.5))
+                            })
+                            .tooltip(move |window, cx| {
+                                widgets::wrapping_tooltip(
+                                    window_hint.clone().into(),
+                                    px(320.),
+                                    window,
+                                    cx,
+                                )
+                            }),
+                        )
+                        .child(
+                            canvas(
+                                move |bounds, _, _| {
+                                    anchors.borrow_mut().insert("window-only".into(), bounds);
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .inset_0(),
+                        ),
+                )
+            })
             .into_any_element()
     }
 
@@ -145,7 +202,14 @@ impl Desktop {
             cx.notify();
             return;
         };
-        self.prefs.set(RULES, Rules { keep, hide });
+        self.prefs.set(
+            RULES,
+            Rules {
+                keep,
+                hide,
+                window_only: false,
+            },
+        );
         self.rebuild_rows(false, cx);
         self.close_overlay(window, cx);
     }
@@ -191,6 +255,7 @@ impl Desktop {
                         .child(self.text_field(
                             input,
                             widgets::input(input),
+                            Field::Boxed,
                             label(label_key).into(),
                             true,
                             window,

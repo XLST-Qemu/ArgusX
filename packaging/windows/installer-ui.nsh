@@ -679,13 +679,7 @@ Function ArgusPageMain
   ; Bottom line: where it goes and, for a new install, a way to change it.
   IntOp $2 $ArgusHeight - 40
   IntOp $3 $ArgusWidth - 120
-  ; The line holds a path: in a right-to-left language it reads right to
-  ; left (WS_EX_RTLREADING), or the path and the words around it swap.
-  StrCpy $4 0
-  ${If} "$(^RTL)" == "1"
-    StrCpy $4 0x00002000
-  ${EndIf}
-  !insertmacro ArgusControl $ArgusLocationText dialog STATIC ${ARGUS_PATH} $4 24 $2 $3 20 "$(ArgusLocation)" $ArgusFontSmall
+  !insertmacro ArgusControl $ArgusLocationText dialog STATIC ${ARGUS_PATH} 0 24 $2 $3 20 "$(ArgusLocation)" $ArgusFontSmall
   !insertmacro ArgusPaint $ArgusLocationText ink3
   ${If} $ArgusCompare = 2
     IntOp $3 $ArgusWidth - 88
@@ -917,18 +911,7 @@ Function un.ArgusPageDone
   !insertmacro ArgusLogo $1 dialog 34 64
   !insertmacro ArgusText $1 dialog 110 36 "$(ArgusUninstalled)" $ArgusFontTitle ink
   !insertmacro ArgusText $1 dialog 150 22 "$(ArgusUninstalledText)" $ArgusFontBody ink2
-  ; Kernel sensors install PawnIO, a driver other hardware monitors share:
-  ; the uninstall removes only its setup leftovers (installer-hooks.nsh), so
-  ; say that the driver stays and where to remove it. Up to three lines; the
-  ; button moves down to make room.
-  ClearErrors
-  ReadRegStr $2 HKLM "SYSTEM\CurrentControlSet\Services\PawnIO" "ImagePath"
-  ${If} ${Errors}
-    !insertmacro ArgusButton $1 228 176 "$(ArgusClose)" 1
-  ${Else}
-    !insertmacro ArgusText $1 dialog 180 52 "$(ArgusPawnIOKept)" $ArgusFontSmall ink3
-    !insertmacro ArgusButton $1 248 176 "$(ArgusClose)" 1
-  ${EndIf}
+  !insertmacro ArgusButton $1 228 176 "$(ArgusClose)" 1
   ${NSD_OnClick} $1 un.ArgusNext
 
   Call un.ArgusHideButtons

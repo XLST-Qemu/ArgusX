@@ -2,62 +2,120 @@
 //! (`HostShellPort`, `ServicePrivilegeRouter`, `HostGraphicsPort`) and keeps
 //! host-only operations (hotkeys, autostart, updater, admin/taskmgr bridges).
 
-mod dispatch;
+mod dpc;
+mod governor;
 mod history;
+mod memory;
+mod memory_timing;
 mod process;
 mod services;
 mod settings;
 mod updates;
 
+use std::os::windows::process::CommandExt;
+
 use crate::native_runtime::Host;
-use crate::settings::{Settings, TaskbarMonitor, Theme};
+use crate::settings::{Settings, Theme};
 
 use argus_app::commands as app_commands;
+pub use argus_app::commands::{AppInfo, HistoryUsageView, ServiceDeletion};
 use argus_app::ports::{
     PrivilegeRouter, PrivilegedOperation, PrivilegedReply, PrivilegedRoute, ShellPort,
 };
 use argus_core::actions::ActionError;
 use argus_core::handles::HandleReport;
-use argus_core::{os_message, tr};
+use argus_core::tr;
 use argus_service::{Operation, Reply, Routed};
 
-pub use dispatch::{OnMain, execute, execute_on_main};
+pub use dpc::{
+    apply_dpc_tweaks, dpc_clear, dpc_modules, dpc_poll, dpc_set_window_active, dpc_start, dpc_stop,
+    dpc_tweaks_status, revert_dpc_tweaks, set_dpc_background, set_dpc_thresholds,
+};
+pub use governor::{
+    GamemodeToggleReply, clear_governance_events, cpu_topology, export_config,
+    export_governor_profile, governor_state, import_config, import_governor_profile,
+    process_files, process_handles, process_memory_map, process_modules, process_threads,
+    save_governor_profile, scheduling_state, set_gamemode, set_gamemode_actions,
+    set_gamemode_hotkey, set_gamemode_hotkey_enabled, set_governor_dry_run, set_governor_profile,
+    set_memory_guard, set_probalance, set_scheduling, suspend_process, sync_blocked_programs,
+    sync_blocked_programs_startup, thread_action, thread_cpu_sets, toggle_gamemode,
+    toggle_gamemode_from_hotkey, wait_chains, xlst_clean_memory, xlst_open_gamemode,
+    xlst_open_main,
+};
 pub use history::{
     clear_history, history_channels, history_events, history_frame, history_move, history_open_dir,
     history_points, history_range, history_reset_dir, history_table, history_usage,
     set_history_enabled, set_history_options, watch_points, watch_process,
 };
+pub use memory::{
+    clean_memory, clean_memory_from_hotkey, set_memory_cleaner_config, set_memory_hotkey,
+    set_memory_hotkey_enabled,
+};
+pub use memory_timing::memory_timing;
+pub(crate) use process::set_extra_counters;
 pub use process::{
     app_info, control_process_window, create_dump, debug_process, desktop_shell, disk_details,
     kill_process, kill_process_tree, manage_task_manager, open_native_task_manager,
     open_user_accounts, process_details, registered_debugger, restart_explorer, reveal_in_explorer,
-    run_task, set_cpu_sets, set_efficiency_mode, set_interval, set_io_priority,
-    set_memory_priority, set_paused, set_priority, set_suspended, sign_out_user,
-    task_manager_status,
+    run_task, set_efficiency_mode, set_interval, set_io_priority, set_memory_priority, set_paused,
+    set_priority, set_suspended, sign_out_user, task_manager_ready, task_manager_status,
+    trim_working_set,
 };
-pub(crate) use process::{check_signature, set_extra_counters, set_signature_checks};
 pub use services::{
     close_connection, control_service, delete_service, delete_startup_item, find_lockers,
     list_connections, list_services, list_startup, open_services_console, set_service_start_type,
     set_service_start_type_registry, set_startup_enabled,
 };
 pub use settings::{
-    administrator_status, ai_access_status, apply_administrator_mode, apply_imported_settings,
-    complete_onboarding, export_config, finish_config_import, finish_hotkey, get_settings,
-    manage_privileged_service, note_version_seen, privileged_service_status, read_config_import,
-    resume_hotkey, rule_stats, save_change, set_administrator_mode, set_ai_access, set_autostart,
-    set_background_intervals, set_close_to_tray, set_desktop_monitor, set_graphics_adapter,
-    set_hardware_acceleration, set_hotkey, set_hotkey_enabled, set_kernel_sensors, set_language,
-    set_rules, set_taskbar_monitor, set_theme, set_thresholds, set_tray, set_update_notify,
+    administrator_status, apply_administrator_mode, complete_onboarding, get_settings,
+    manage_privileged_service, note_version_seen, privileged_service_status, resume_hotkey,
+    rule_stats, set_administrator_mode, set_autostart, set_background_intervals, set_close_to_tray,
+    set_graphics_adapter, set_hardware_acceleration, set_hotkey, set_hotkey_enabled,
+    set_kernel_sensors, set_language, set_rules, set_theme, set_tray, set_update_notify,
     set_whats_new, suspend_hotkey,
 };
 pub use updates::{
-    check_update, install_update, open_channel, open_community, open_download_page, open_help,
-    open_homepage, open_latest_release, open_project_page, open_release_page, open_repository,
-    open_sensor_driver_page, set_update_settings, update_status,
+    check_update, install_update, open_latest_release, open_project_page, open_release_page,
+    open_repository, open_sensor_driver_page, open_upstream_repository, set_update_settings,
+    update_status,
 };
 
 use crate::shell;
+
+struct HwndOwner(std::num::NonZeroIsize);
+
+impl raw_window_handle::HasWindowHandle for HwndOwner {
+    fn window_handle(
+        &self,
+    ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+        let handle = raw_window_handle::Win32WindowHandle::new(self.0);
+        let raw = raw_window_handle::RawWindowHandle::Win32(handle);
+        Ok(unsafe { raw_window_handle::WindowHandle::borrow_raw(raw) })
+    }
+}
+
+impl raw_window_handle::HasDisplayHandle for HwndOwner {
+    fn display_handle(
+        &self,
+    ) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
+        let raw = raw_window_handle::RawDisplayHandle::Windows(
+            raw_window_handle::WindowsDisplayHandle::new(),
+        );
+        Ok(unsafe { raw_window_handle::DisplayHandle::borrow_raw(raw) })
+    }
+}
+
+pub(super) fn parented_file_dialog(host: Option<&Host>) -> rfd::FileDialog {
+    let dialog = rfd::FileDialog::new();
+    if let Some(nz) = host
+        .and_then(Host::hwnd)
+        .and_then(|hwnd| std::num::NonZeroIsize::new(hwnd.0 as isize))
+    {
+        dialog.set_parent(&HwndOwner(nz))
+    } else {
+        dialog
+    }
+}
 
 pub(super) struct HostShellPort<'a>(pub(super) Option<&'a Host>);
 
@@ -74,8 +132,13 @@ impl ShellPort for HostShellPort<'_> {
         if !std::path::Path::new(path).exists() {
             return Err(tr!("host.fileMissing"));
         }
-        // In the file manager that opens folders, File Explorer or a replacement.
-        argus_app::reveal::reveal(path).map_err(|e| os_message::io_error(&e))
+        // Windows paths cannot contain `"`, so quoting is safe; explorer needs the
+        // `/select,"path"` form verbatim, hence raw_arg.
+        std::process::Command::new("explorer.exe")
+            .raw_arg(format!("/select,\"{path}\""))
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 
     fn open_services_console(&self) -> Result<(), String> {
@@ -83,27 +146,23 @@ impl ShellPort for HostShellPort<'_> {
             .arg("services.msc")
             .spawn()
             .map(|_| ())
-            .map_err(|e| os_message::io_error(&e))
+            .map_err(|e| e.to_string())
     }
 
     fn pick_path(&self, folder: bool, task: Option<bool>) -> Option<String> {
-        let dialog = rfd::FileDialog::new().set_title(if folder {
+        let dialog = parented_file_dialog(self.0).set_title(if folder {
             tr!("host.pickFolder")
         } else if task.unwrap_or(false) {
             tr!("host.pickTask")
         } else {
             tr!("host.pickFile")
         });
-        use crate::platform::file_picker::{Pick, show};
-        let pick = if folder { Pick::Folder } else { Pick::File };
-        // Owned as the interface's other dialogs are, so that it stays
-        // above the main window.
-        let main = self
-            .0
-            .and_then(Host::hwnd)
-            .map_or(0, |hwnd| hwnd.0 as isize);
-        show(dialog, main, argus_core::privilege::is_elevated(), pick)
-            .map(|p| p.to_string_lossy().into_owned())
+        let picked = if folder {
+            dialog.pick_folder()
+        } else {
+            dialog.pick_file()
+        };
+        picked.map(|p| p.to_string_lossy().into_owned())
     }
 
     fn apply_language(&self) {
@@ -120,12 +179,6 @@ impl ShellPort for HostShellPort<'_> {
 
     fn apply_tray(&self, settings: &Settings) {
         shell::apply_tray(settings);
-    }
-
-    fn apply_taskbar_monitor(&self, monitor: &TaskbarMonitor) {
-        if let Some(app) = self.0 {
-            shell::apply_taskbar_monitor(app, monitor);
-        }
     }
 
     fn show_main(&self) {
@@ -189,15 +242,6 @@ fn to_service_operation(op: &PrivilegedOperation) -> Operation {
             create_time: *create_time,
             priority: *priority,
         },
-        PrivilegedOperation::CpuSets {
-            pid,
-            create_time,
-            sets,
-        } => Operation::CpuSets {
-            pid: *pid,
-            create_time: *create_time,
-            sets: *sets,
-        },
         PrivilegedOperation::Suspend {
             pid,
             create_time,
@@ -207,6 +251,99 @@ fn to_service_operation(op: &PrivilegedOperation) -> Operation {
             create_time: *create_time,
             suspend: *suspend,
         },
+        PrivilegedOperation::SchedulingState { pid, create_time } => Operation::SchedulingState {
+            pid: *pid,
+            create_time: *create_time,
+        },
+        PrivilegedOperation::SetScheduling {
+            pid,
+            create_time,
+            change,
+        } => Operation::SetScheduling {
+            pid: *pid,
+            create_time: *create_time,
+            change: change.clone(),
+        },
+        PrivilegedOperation::SuspendProcess {
+            pid,
+            create_time,
+            resume,
+            tree,
+        } => Operation::SuspendProcess {
+            pid: *pid,
+            create_time: *create_time,
+            resume: *resume,
+            tree: *tree,
+        },
+        PrivilegedOperation::ProcessThreads { pid, create_time } => Operation::ProcessThreads {
+            pid: *pid,
+            create_time: *create_time,
+        },
+        PrivilegedOperation::WaitChains { pid, create_time } => Operation::WaitChains {
+            pid: *pid,
+            create_time: *create_time,
+        },
+        PrivilegedOperation::ProcessModules { pid, create_time } => Operation::ProcessModules {
+            pid: *pid,
+            create_time: *create_time,
+        },
+        PrivilegedOperation::ProcessMemoryMap { pid, create_time } => Operation::ProcessMemoryMap {
+            pid: *pid,
+            create_time: *create_time,
+        },
+        PrivilegedOperation::TrimWorkingSet { pid, create_time } => Operation::TrimWorkingSet {
+            pid: *pid,
+            create_time: *create_time,
+        },
+        PrivilegedOperation::CleanMemory { preset, targets } => Operation::CleanMemory {
+            preset: *preset,
+            targets: *targets,
+        },
+        PrivilegedOperation::SyncBlockedPrograms { blocked, active } => {
+            Operation::SyncBlockedPrograms {
+                blocked: blocked.clone(),
+                active: *active,
+            }
+        }
+        PrivilegedOperation::ThreadCpuSets {
+            pid,
+            create_time,
+            tid,
+        } => Operation::ThreadCpuSets {
+            pid: *pid,
+            create_time: *create_time,
+            tid: *tid,
+        },
+        PrivilegedOperation::ThreadAction {
+            pid,
+            create_time,
+            tid,
+            action,
+        } => Operation::ThreadAction {
+            pid: *pid,
+            create_time: *create_time,
+            tid: *tid,
+            action: action.clone(),
+        },
+        PrivilegedOperation::DpcStart {
+            thresholds,
+            background,
+        } => Operation::DpcStart {
+            thresholds: *thresholds,
+            background: *background,
+        },
+        PrivilegedOperation::DpcStop => Operation::DpcStop,
+        PrivilegedOperation::DpcSetThresholds { thresholds } => Operation::DpcSetThresholds {
+            thresholds: *thresholds,
+        },
+        PrivilegedOperation::DpcClearEvents => Operation::DpcClearEvents,
+        PrivilegedOperation::DpcPoll => Operation::DpcPoll,
+        PrivilegedOperation::DpcModules => Operation::DpcModules,
+        PrivilegedOperation::DpcTweaksStatus => Operation::DpcTweaksStatus,
+        PrivilegedOperation::ApplyDpcTweaks { targets } => {
+            Operation::ApplyDpcTweaks { targets: *targets }
+        }
+        PrivilegedOperation::RevertDpcTweaks => Operation::RevertDpcTweaks,
         PrivilegedOperation::ControlService { name, action } => Operation::ControlService {
             name: name.clone(),
             action: *action,
@@ -235,6 +372,13 @@ fn to_service_operation(op: &PrivilegedOperation) -> Operation {
             remote_address: remote_address.clone(),
             remote_port: *remote_port,
         },
+        PrivilegedOperation::SetStartupEnabled { id, enabled } => Operation::SetStartupEnabled {
+            id: id.clone(),
+            enabled: *enabled,
+        },
+        PrivilegedOperation::DeleteStartupItem { id } => {
+            Operation::DeleteStartupItem { id: id.clone() }
+        }
     }
 }
 
@@ -256,24 +400,27 @@ impl PrivilegeRouter for ServicePrivilegeRouter {
             Routed::Replied(reply) => PrivilegedRoute::Replied(Box::new(match *reply {
                 Reply::Done => PrivilegedReply::Done,
                 Reply::Priority(p) => PrivilegedReply::Priority(p),
+                Reply::Scheduling(s) => PrivilegedReply::Scheduling(s),
+                Reply::Threads(rows) => PrivilegedReply::Threads(rows),
+                Reply::WaitChains(report) => PrivilegedReply::WaitChains(report),
+                Reply::ProcessModules(modules) => PrivilegedReply::ProcessModules(modules),
+                Reply::MemoryMap(report) => PrivilegedReply::MemoryMap(report),
+                Reply::ReclaimedBytes(bytes) => PrivilegedReply::ReclaimedBytes(bytes),
+                Reply::MemoryClean(report) => PrivilegedReply::MemoryClean(report),
+                Reply::CpuSets(sets) => PrivilegedReply::CpuSets(sets),
+                Reply::DpcSnapshot(snap) => PrivilegedReply::DpcSnapshot(snap),
+                Reply::DpcModules(modules) => PrivilegedReply::DpcModules(modules),
+                Reply::DpcTweaks(states) => PrivilegedReply::DpcTweaks(states),
+                Reply::DpcTweakReport(report) => PrivilegedReply::DpcTweakReport(report),
                 Reply::Error(e) => PrivilegedReply::Error(e),
-                _ => PrivilegedReply::Error(ActionError::UnexpectedReply),
+                _ => PrivilegedReply::Error(ActionError::Os(tr!("host.serviceReply"))),
             })),
         })
     }
 
-    fn ensure_kernel_sensors_ready(
-        &self,
-        replace: bool,
-    ) -> Result<(), argus_app::ports::KernelSensorError> {
-        argus_service::driver::ensure_ready(replace).map_err(|error| {
-            argus_app::ports::KernelSensorError {
-                message: crate::errors::format_driver_error(&error),
-                reboot_required: matches!(error, argus_service::driver::DriverError::Reboot { .. }),
-                replaceable: error.replaceable(),
-                help: crate::errors::driver_error_help(&error).map(crate::help::Help::name),
-            }
-        })
+    fn ensure_kernel_sensors_ready(&self) -> Result<(), String> {
+        argus_service::driver::ensure_ready()
+            .map_err(|error| crate::errors::format_driver_error(&error))
     }
 
     fn kernel_sensors_diagnostic_status(&self) -> String {
@@ -286,7 +433,7 @@ impl PrivilegeRouter for ServicePrivilegeRouter {
 }
 
 fn open_folder(dir: &std::path::Path) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| os_message::io_error(&e))?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let explorer = argus_app::explorer::system_explorer().map_err(|_| tr!("host.fileMissing"))?;
     let quote = argus_app::tasks::quote;
     let command = format!(
@@ -295,35 +442,31 @@ fn open_folder(dir: &std::path::Path) -> Result<(), String> {
         quote(dir.to_str().ok_or_else(|| tr!("host.fileMissing"))?)
     );
     argus_app::tasks::launch(0, command, false)
-        .map_err(|e| os_message::io_error(&std::io::Error::from_raw_os_error(e.code as i32)))
+        .map_err(|e| std::io::Error::from_raw_os_error(e.code as i32).to_string())
 }
 
 pub fn quit(app: &Host) {
     app_commands::quit(&HostShellPort(Some(app)));
 }
 
-/// Opens the folder with `argus.log`, for attaching to bug reports.
+/// Opens the folder with `argusx.log`, for attaching to bug reports.
 pub fn open_log_dir(app: &Host) -> Result<(), String> {
-    let dir = app
-        .path()
-        .app_log_dir()
-        .map_err(|_| tr!("host.noLogFolder"))?;
+    let dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
     app_commands::open_log_dir(&HostShellPort(None), &dir)
 }
 
-/// Native file or folder picker, kept above the main window
-/// (`platform::file_picker`).
-pub fn pick_path(app: &Host, folder: bool, task: Option<bool>) -> Option<String> {
-    app_commands::pick_path(&HostShellPort(Some(app)), folder, task)
+/// Native file or folder picker.
+pub fn pick_path(_app: &Host, folder: bool, task: Option<bool>) -> Option<String> {
+    app_commands::pick_path(&HostShellPort(None), folder, task)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app_command::{AppCommand, AppReply, HostActionError};
+    use crate::AppState;
+    use crate::app_command::{AppCommand, AppReply, HostActionError, execute};
     use crate::native_runtime::Host;
     use crate::settings::SettingsView;
-    use crate::{AppState, updater};
     use argus_core::history as core_history;
     use std::time::Duration;
 
@@ -346,9 +489,9 @@ mod tests {
         use serde_json::json;
         let base = 1_800_000_000_000i64;
         let dir =
-            std::env::temp_dir().join(format!("argus-history-dispatch-{}", std::process::id()));
+            std::env::temp_dir().join(format!("argusx-history-dispatch-{}", std::process::id()));
         core_history::prepare_directory(&dir, None).unwrap();
-        let host = Host::for_test("dev.argus.taskmanager.test.history-dispatch", &dir);
+        let host = Host::for_test("dev.argusx.taskmanager.test.history-dispatch", &dir);
         let mut rec = core_history::HistoryRecorder::new(dir.clone());
         for n in 0..10 {
             rec.record(&argus_core::Snapshot {
@@ -364,9 +507,7 @@ mod tests {
                 processes: Vec::new(),
                 sessions: Vec::new(),
                 leaks: Vec::new(),
-                windows: Vec::new(),
                 process_network: false,
-                local_network: Default::default(),
             });
         }
         let live = unwrap_series(
@@ -530,19 +671,21 @@ mod tests {
             }),
         ));
         let host = Host::for_test_with(
-            "dev.argus.taskmanager.test.history-options",
+            "dev.argusx.taskmanager.test.history-options",
             &root.join("settings.json"),
             &default,
             true,
             AppState {
                 meta,
+                signatures: argus_core::SignatureStore::inactive(),
                 rules,
                 sampler,
                 elevated: false,
                 task_manager_start: false,
-                signatures: argus_core::SignatureStore::inactive(),
-                signature_checks: false,
                 services: Default::default(),
+                dpc: argus_app::dpc::DpcSession::new("test", false),
+                gamemode_active: std::sync::atomic::AtomicBool::new(false),
+                gamemode_lock: std::sync::Mutex::new(()),
             },
         );
         let ask = |cmd: AppCommand| execute(&host, cmd).unwrap();
@@ -618,7 +761,7 @@ mod tests {
             .into_value()["liveRuns"],
             1
         );
-        assert!(other.join("program-watch.v2.bin").is_file());
+        assert!(other.join("program-watch.v1.bin").is_file());
         assert_eq!(std::fs::read_dir(&default).unwrap().count(), 1);
         let range = ask(AppCommand::HistoryRange).into_value();
         let frame = ask(AppCommand::HistoryFrame {
@@ -671,7 +814,7 @@ mod tests {
             move_records: false,
         })
         .into_value();
-        let actual = shared.join("Argus History");
+        let actual = shared.join("ArgusX History");
         assert_eq!(view["historyDir"], json!(actual));
         assert_eq!(
             ask(AppCommand::HistoryUsage).into_value()["dir"],
@@ -692,8 +835,13 @@ mod tests {
     #[test]
     fn a_failed_deletion_is_logged_with_its_cause() {
         argus_core::diagnostics::capture_helper_failures();
-        let name = format!("Argus missing entry {}", std::process::id());
-        let result = delete_startup_item(format!("hklmRun|{name}"));
+        let root =
+            std::env::temp_dir().join(format!("argus-del-startup-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&root);
+        let host = Host::for_test("dev.argusx.taskmanager.test.startup", &root);
+        let name = format!("ArgusX missing entry {}", std::process::id());
+        let result = delete_startup_item(host.app(), format!("hklmRun|{name}"));
+        let _ = std::fs::remove_dir_all(&root);
         let log = argus_core::diagnostics::take_helper_failures();
         // Nothing of that name is there, so nothing is deleted either way:
         // without administrator rights the key does not open.
@@ -716,242 +864,24 @@ mod tests {
         }
         assert!(
             log.iter()
-                .any(|line| line.contains("delete startup item: source=local; ")),
+                .any(|line| line.contains("delete startup item: source=local")),
             "{log:#?}"
         );
         assert!(log.iter().all(|line| !line.contains(&name)));
     }
 
     #[test]
-    fn the_download_page_follows_the_interface_language() {
-        use argus_core::i18n::Locale;
-        // The website keeps Simplified Chinese at its root.
-        assert_eq!(
-            app_commands::website_page("https://argustask.com", Locale::ZhCn, "/download/"),
-            "https://argustask.com/download/"
-        );
-        assert_eq!(
-            app_commands::website_page("https://argustask.com/", Locale::ZhTw, "/download/"),
-            "https://argustask.com/zh-TW/download/"
-        );
-        // The website has no Hebrew pages: Hebrew opens the English ones.
-        assert_eq!(
-            app_commands::website_page("https://argustask.com", Locale::HeIl, "/download/"),
-            app_commands::website_page("https://argustask.com", Locale::EnUs, "/download/")
-        );
-        // Every language the website offers has its own address.
-        let pages = Locale::ALL
-            .iter()
-            .filter(|locale| !matches!(locale, Locale::PtBr | Locale::HeIl | Locale::ArSa))
-            .map(|locale| {
-                app_commands::website_page("https://argustask.com", *locale, "/download/")
-            })
-            .collect::<std::collections::HashSet<_>>();
-        assert_eq!(pages.len(), Locale::ALL.len() - 3);
-        assert_eq!(
-            app_commands::website_page("https://argustask.com", Locale::KoKr, "/download/"),
-            "https://argustask.com/ko/download/"
-        );
-    }
-
-    #[test]
     fn the_link_cards_open_only_their_own_pages() {
-        use argus_core::i18n::Locale;
-        let page = |locale, name| {
-            app_commands::project_page("https://argustask.com/", updater::REPO, locale, name)
-        };
-        assert_eq!(
-            page(Locale::EnUs, "changelog").as_deref(),
-            Some("https://argustask.com/en/changelog/")
-        );
-        assert_eq!(
-            page(Locale::ZhCn, "download").as_deref(),
-            Some("https://argustask.com/download/")
-        );
-        // The guide is offered in Chinese and English, as `help` routes it.
-        assert_eq!(
-            page(Locale::ZhCn, "guide").as_deref(),
-            Some("https://argustask.com/docs/guide/")
-        );
-        assert_eq!(
-            page(Locale::ZhTw, "guide").as_deref(),
-            Some("https://argustask.com/docs/guide/")
-        );
-        assert_eq!(
-            page(Locale::JaJp, "guide").as_deref(),
-            Some("https://argustask.com/en/docs/guide/")
-        );
-        assert_eq!(
-            page(Locale::EnUs, "aiAccess").as_deref(),
-            Some("https://argustask.com/en/docs/guide/settings/ai-access/")
-        );
+        let repo = argus_app::config::repository();
         for name in ["issues", "discussions", "releases"] {
-            let address = page(Locale::DeDe, name).expect("repository page");
-            assert!(
-                address.starts_with(&format!("{}/", updater::REPO)),
-                "{address}"
-            );
+            let address = app_commands::project_page(repo, name).expect("repository page");
+            assert!(address.starts_with(&format!("{repo}/")), "{address}");
         }
         // Nothing else, so a request cannot name an address of its own.
-        assert_eq!(page(Locale::ZhCn, "https://example.com"), None);
-        assert_eq!(page(Locale::ZhCn, ""), None);
-    }
-
-    /// The saved settings cannot be read at start: what they decide is held
-    /// back for the run, and the settings say why (`unread`). Nothing is
-    /// watched, not even asked about of the sampler; the history folder
-    /// standing in neither moves nor is cleared; the hotkey does not change;
-    /// no update is looked for; and the file is left as it was. With
-    /// settings that read, the same requests go through.
-    #[cfg(windows)]
-    #[test]
-    fn settings_unread_at_start_hold_back_what_they_decide() {
-        use crate::settings::SettingsStore;
-        use argus_core::watch::WatchAction;
-        use std::os::windows::fs::OpenOptionsExt;
-
-        let root = std::env::temp_dir().join(format!(
-            "argus-settings-unread-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let history = root.join("history");
-        let moved = root.join("moved");
-        core_history::prepare_directory(&history, None).unwrap();
-        let file = root.join("settings.json");
-        let configured = root.join("configured");
-        core_history::prepare_directory(&history, Some(&configured)).unwrap();
-        let day = "2026-01-01.hist";
-        std::fs::write(history.join(day), b"default").unwrap();
-        std::fs::write(configured.join(day), b"configured").unwrap();
-        let before = serde_json::to_vec(&serde_json::json!({
-            "theme": "light", "hotkeyEnabled": false, "historyDir": configured, "historyKeepDays": 365
-        })).unwrap();
-        std::fs::write(&file, &before).unwrap();
-        let host = |store: SettingsStore| {
-            let unread = store.unread();
-            let active = store.get().history_dir.unwrap_or_else(|| history.clone());
-            let (updates, update_worker) =
-                updater::init_updates("dev.argus.taskmanager.test.settings-unread", unread);
-            if unread {
-                assert!(!update_worker);
-            }
-            Host::new(
-                "dev.argus.taskmanager.test.settings-unread".into(),
-                AppState {
-                    sampler: crate::sampler::Sampler::inactive(),
-                    elevated: false,
-                    task_manager_start: false,
-                    meta: argus_core::meta::MetaStore::inactive(),
-                    signatures: argus_core::SignatureStore::inactive(),
-                    signature_checks: false,
-                    services: argus_core::services::ServiceCatalog::default(),
-                    rules: std::sync::Arc::new(argus_service::RuleRunner::inactive()),
-                },
-                store,
-                crate::hotkey::HotkeyState::default(),
-                crate::Latest::default(),
-                crate::HistoryDir {
-                    path: std::sync::RwLock::new(active),
-                    default: history.clone(),
-                    recording_allowed: false,
-                },
-                updates,
-            )
-        };
-        let watch = |host: &Host, action| execute(host, AppCommand::WatchProcess { action });
-        let move_history = |host: &Host| {
-            execute(
-                host,
-                AppCommand::HistoryMove {
-                    dir: moved.display().to_string(),
-                    move_records: true,
-                },
-            )
-        };
-
-        let held = std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(0)
-            .open(&file)
-            .unwrap();
-        let unread = host(SettingsStore::load_waiting(file.clone(), Duration::ZERO));
-        let view = unwrap_settings(execute(&unread, AppCommand::GetSettings).unwrap());
-        assert!(view.unread);
-        assert!(
-            !view.history,
-            "the settings page reports that history is recording"
+        assert_eq!(
+            app_commands::project_page(repo, "https://example.com"),
+            None
         );
-        assert!(
-            !view.hotkey_enabled,
-            "the settings page reports an active global hotkey"
-        );
-        assert!(
-            !view.update_check,
-            "the settings page reports automatic checks are enabled"
-        );
-        assert!(matches!(
-            watch(&unread, WatchAction::Status),
-            Ok(AppReply::WatchProcess(None))
-        ));
-        assert!(watch(&unread, WatchAction::Delete).is_err());
-        assert!(move_history(&unread).is_err());
-        assert!(execute(&unread, AppCommand::ClearHistory).is_err());
-        assert!(!moved.exists());
-        assert!(matches!(
-            crate::shell::hotkey::set(&unread, "Ctrl+Alt+KeyK"),
-            Err(crate::hotkey::HotkeyError::SaveFailed)
-        ));
-        crate::async_runtime::block_on(updater::check(&unread));
-        let status = updater::status(&unread);
-        assert!(matches!(status.state, updater::UpdatePhase::Disabled));
-        assert!(status.checked_at.is_none());
-        drop(held);
-        // A confirmation or retention choice made from the defaults may
-        // arrive after the file becomes readable.
-        assert!(execute(&unread, AppCommand::ClearHistory).is_err());
-        let options = serde_json::from_value(serde_json::json!({"keepDays": 90})).unwrap();
-        assert!(execute(&unread, AppCommand::SetHistoryOptions { options }).is_err());
-        assert!(
-            watch(
-                &unread,
-                WatchAction::Start {
-                    pid: 42,
-                    create_time: argus_core::ProcessBirthMs::from_raw(1),
-                    name: "example.exe".into()
-                }
-            )
-            .is_err()
-        );
-        assert_eq!(std::fs::read(history.join(day)).unwrap(), b"default");
-        assert_eq!(std::fs::read(configured.join(day)).unwrap(), b"configured");
-        assert_eq!(std::fs::read(&file).unwrap(), before);
-
-        let read = host(SettingsStore::load(file.clone()));
-        let view = unwrap_settings(execute(&read, AppCommand::GetSettings).unwrap());
-        assert!(!view.unread && view.history && !view.hotkey_enabled);
-        assert_eq!(view.history_keep_days, Some(365));
-        assert_eq!(view.history_dir.as_ref(), Some(&configured));
-        // Asked of the sampler, which is not running here.
-        assert!(watch(&read, WatchAction::Status).is_err());
-        move_history(&read).unwrap();
-        assert_eq!(*read.history_dir().read(), moved);
-        assert_eq!(std::fs::read(moved.join(day)).unwrap(), b"configured");
-        execute(&read, AppCommand::ClearHistory).unwrap();
-        assert!(!moved.join(day).exists());
-        assert_eq!(std::fs::read(history.join(day)).unwrap(), b"default");
-        // A regular file as the parent keeps Explorer off the test desktop.
-        use argus_app::commands::HistoryCommandError;
-        for (host, expected) in [
-            (&unread, HistoryCommandError::SettingsUnread),
-            (&read, HistoryCommandError::Open),
-        ] {
-            *host.history_dir().path.write().unwrap() = file.join("history");
-            assert_eq!(history_open_dir(host), Err(expected));
-        }
-        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(app_commands::project_page(repo, ""), None);
     }
 }

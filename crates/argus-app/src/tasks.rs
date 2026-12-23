@@ -85,8 +85,6 @@ fn valid(command: &str) -> bool {
 enum Existing {
     File,
     Other,
-    /// Refused to this account, there or not: another identity may open it.
-    Denied,
 }
 
 /// Keep the argument tail verbatim. Re-quoting parsed arguments changes what many apps receive.
@@ -117,7 +115,7 @@ fn split_command(
         }
         return Ok((&rest[..end], tail.trim_start()));
     }
-    if matches!(existing(command), Some(Existing::File | Existing::Other)) {
+    if existing(command).is_some() {
         return Ok((command, ""));
     }
     // A complete path containing spaces takes precedence over shorter prefixes.

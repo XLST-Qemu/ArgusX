@@ -54,11 +54,5 @@
   "noMatch": "Keine passenden Verbindungen",
   "noMatchPort": "Keine passenden Verbindungen: Kein Programm verwendet Port {port}",
   "clearFilter": "Filter zurücksetzen",
-  "note": "Doppelklick auf eine Verbindung öffnet den zugehörigen Prozess in der Liste.",
-  "close": {
-    "failed": "Die Verbindung {local} → {remote} konnte nicht geschlossen werden. {error}",
-    "error": {
-      "accessDeniedPrivileged": "Windows hat den Vorgang auch mit Administratorrechten abgelehnt."
-    }
-  }
+  "note": "Doppelklick auf eine Verbindung öffnet den zugehörigen Prozess in der Liste."
 }

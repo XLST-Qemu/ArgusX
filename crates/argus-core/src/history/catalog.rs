@@ -21,7 +21,7 @@ pub struct HistoryChannel {
 #[derive(Default, Clone)]
 pub(super) struct Catalog {
     pub(super) rows: Vec<HistoryChannel>,
-    pub(super) by_key: quant::FastMap<String, usize>,
+    pub(super) by_key: HashMap<String, usize>,
     pub(super) offsets: Vec<usize>,
     pub(super) bytes: usize,
 }
@@ -54,7 +54,7 @@ impl Catalog {
             unit: unit.into(),
             group: group.into(),
             label: label.into(),
-            service: matches!(key, "cpuVoltage" | "memoryTemp") || key.starts_with("fan."),
+            service: key == "cpuVoltage" || key.starts_with("fan."),
             device: device.map(str::to_owned),
             first: ts,
             last: ts,
@@ -76,66 +76,6 @@ fn hardware_id_bytes(bytes: impl Iterator<Item = u8>) -> [u8; 16] {
         *slot = HEX[nibble];
     }
     out
-}
-
-/// The id an adapter's channels are recorded under (`gpu.<id>.util`): from
-/// its PnP instance or PCI address, else from its model where no other
-/// adapter has the same. None when it cannot be told apart.
-pub(super) fn gpu_id(
-    hw: &crate::hardware::Hardware,
-    g: &crate::hardware::GpuStats,
-) -> Option<[u8; 16]> {
-    if let Some(identity) = &g.info.history_id {
-        Some(hardware_id_bytes(identity.bytes()))
-    } else if !g.info.name.is_empty()
-        && hw
-            .gpus
-            .iter()
-            .filter(|other| other.info.name == g.info.name)
-            .count()
-            == 1
-    {
-        Some(hardware_id_bytes(g.info.name.bytes()))
-    } else {
-        None
-    }
-}
-
-/// The CPU power history records: the package power, or the cores' without
-/// a package reading, as shown; missing while it only repeats an Energy
-/// Meter observation an earlier sample delivered, so that one observation
-/// counts once. A reading the kernel sensors filled in is new every sample.
-fn recorded_cpu_power(hw: &crate::hardware::Hardware, timestamp: i64) -> Option<f64> {
-    let (watts, from_meter) = match hw.power.package {
-        Some(watts) => (Some(watts), hw.meter_power_origin.package),
-        None => (hw.power.cores, hw.meter_power_origin.cores),
-    };
-    watts
-        .filter(|_| !from_meter || meter_is_current(hw, timestamp))
-        .map(f64::from)
-}
-
-fn meter_is_current(hw: &crate::hardware::Hardware, timestamp: i64) -> bool {
-    hw.meter_power_origin
-        .first_request_ms
-        .is_some_and(|request| {
-            request <= timestamp
-                && request.div_euclid(super::FRAME_MS) == timestamp.div_euclid(super::FRAME_MS)
-        })
-}
-
-/// A GPU's board power for history: missing while it is the processor
-/// graphics' Energy Meter reading and only repeats an earlier sample's.
-fn recorded_gpu_power(
-    hw: &crate::hardware::Hardware,
-    g: &crate::hardware::GpuStats,
-    timestamp: i64,
-) -> Option<f64> {
-    let from_meter = g.power_source == Some(crate::hardware::GpuPowerSource::Rapl)
-        && hw.meter_power_origin.graphics;
-    g.board_power
-        .filter(|_| !from_meter || meter_is_current(hw, timestamp))
-        .map(f64::from)
 }
 
 fn mean_iter(it: impl Iterator<Item = f64>) -> Option<f64> {
@@ -182,16 +122,30 @@ pub(super) fn readings(catalog: &mut Catalog, s: &Snapshot, groups: RecordGroups
         ("cpuPeak", "percent", Some(sys.cpu as f64)),
         ("cpuKernel", "percent", Some(sys.cpu_kernel as f64)),
         ("cpuClock", "megahertz", hw.cpu_mhz.map(f64::from)),
-        ("cpuPower", "watts", recorded_cpu_power(hw, s.timestamp)),
+        (
+            "cpuPower",
+            "watts",
+            hw.power.package.or(hw.power.cores).map(f64::from),
+        ),
         (
             "cpuTemp",
             "celsius",
-            sensors.and_then(|s| s.history_celsius()).map(f64::from),
+            sensors
+                .and_then(|s| s.package_celsius)
+                .or_else(|| {
+                    sensors.and_then(|s| {
+                        s.core_temperatures
+                            .iter()
+                            .map(|c| c.celsius)
+                            .reduce(f32::max)
+                    })
+                })
+                .map(f64::from),
         ),
         (
             "cpuVoltage",
             "volts",
-            sensors.and_then(|s| s.history_voltage()).map(f64::from),
+            sensors.and_then(|s| s.core_voltage).map(f64::from),
         ),
     ] {
         set(key, unit, "cpu", "", None, value);
@@ -236,14 +190,6 @@ pub(super) fn readings(catalog: &mut Catalog, s: &Snapshot, groups: RecordGroups
         ("nonpagedPool", Some(sys.kernel_nonpaged)),
     ] {
         set(key, "bytes", "memory", "", None, value.map(|v| v as f64));
-    }
-    if let Some(hottest) = hw
-        .memory_sensors
-        .as_deref()
-        .and_then(|memory| memory.hottest_celsius())
-    {
-        let value = Some(f64::from(hottest));
-        set("memoryTemp", "celsius", "memory", "", None, value);
     }
     for (key, v) in [
         ("processes", sys.process_count),
@@ -325,9 +271,43 @@ pub(super) fn readings(catalog: &mut Catalog, s: &Snapshot, groups: RecordGroups
         None,
         Some(hw.gpus.iter().map(|g| g.util).fold(0., f32::max) as f64),
     );
+    const UMA_CARVEOUT_MAX: u64 = 512 * 1024 * 1024;
+    if let Some((_, primary)) = hw.gpus.iter().enumerate().max_by_key(|(idx, g)| {
+        (
+            g.info.dedicated_total,
+            g.info.shared_total,
+            std::cmp::Reverse(*idx),
+        )
+    }) {
+        let ded_total = primary.info.dedicated_total;
+        let sh_total = primary.info.shared_total;
+        let unified = ded_total == 0
+            || (ded_total <= UMA_CARVEOUT_MAX && sh_total >= ded_total.saturating_mul(4));
+        let (used, total) = if unified {
+            (
+                primary.dedicated_used.saturating_add(primary.shared_used),
+                ded_total.saturating_add(sh_total),
+            )
+        } else {
+            (primary.dedicated_used, ded_total)
+        };
+        set("vramUsed", "bytes", "gpu", "", None, Some(used as f64));
+        set("vramTotal", "bytes", "gpu", "", None, Some(total as f64));
+    }
     for g in &hw.gpus {
         use std::fmt::Write;
-        let Some(id_hex) = gpu_id(hw, g) else {
+        let id_hex = if let Some(identity) = &g.info.history_id {
+            hardware_id_bytes(identity.bytes())
+        } else if !g.info.name.is_empty()
+            && hw
+                .gpus
+                .iter()
+                .filter(|other| other.info.name == g.info.name)
+                .count()
+                == 1
+        {
+            hardware_id_bytes(g.info.name.bytes())
+        } else {
             continue;
         };
         let id = std::str::from_utf8(&id_hex).unwrap();
@@ -342,26 +322,13 @@ pub(super) fn readings(catalog: &mut Catalog, s: &Snapshot, groups: RecordGroups
             ),
             ("sharedTotal", "bytes", Some(g.info.shared_total as f64)),
             ("temp", "celsius", g.temperature.map(f64::from)),
-            ("power", "watts", recorded_gpu_power(hw, g, s.timestamp)),
+            ("power", "watts", g.board_power.map(f64::from)),
             ("clock", "megahertz", g.clock_mhz.map(f64::from)),
             ("fan", "rpm", g.fan_rpm.map(f64::from)),
         ] {
             key_buf.clear();
             let _ = write!(&mut key_buf, "gpu.{id}.{metric}");
             set(&key_buf, unit, "gpu", &g.info.name, Some(id), v);
-        }
-        // Few adapters report these: a channel only once there is a reading.
-        let details = g.details.as_deref();
-        for (metric, v) in [
-            ("hotspot", details.and_then(|d| d.hotspot_c)),
-            ("memoryTemp", details.and_then(|d| d.memory_c)),
-        ] {
-            if let Some(v) = v {
-                key_buf.clear();
-                let _ = write!(&mut key_buf, "gpu.{id}.{metric}");
-                let v = Some(f64::from(v));
-                set(&key_buf, "celsius", "gpu", &g.info.name, Some(id), v);
-            }
         }
     }
     let bs = &hw.batteries;
@@ -425,19 +392,29 @@ pub fn channels(dir: &Path, from: i64, to: i64) -> Vec<HistoryChannel> {
         }
         true
     };
-    for (day, _path, idx) in indexes_in(dir, from.div_euclid(DAY_MS), to.div_euclid(DAY_MS)) {
+    for day in days(dir)
+        .into_iter()
+        .filter(|&d| d >= from.div_euclid(DAY_MS) && d <= to.div_euclid(DAY_MS))
+    {
+        let Some(idx) = index(&day_path(dir, day)) else {
+            continue;
+        };
         let start = day * DAY_MS;
-        let adj_from = if idx.is_sealed() {
+        let from = if idx.version == MINUTE_VERSION {
             align(from, 0, MINUTE_MS)
         } else {
             from
         };
-        let r = idx.range(day, adj_from, to);
-        let (first, end) = (r.start, r.end);
+        let ts = |i: usize| start + i64::from(idx.frames[i].0);
+        let first = idx
+            .frames
+            .partition_point(|&(t, _)| start + i64::from(t) < from);
+        let end = idx
+            .frames
+            .partition_point(|&(t, _)| start + i64::from(t) <= to);
         if end <= first {
             continue;
         }
-        let ts = |i: usize| start + i64::from(idx.frame_day_ms(i).unwrap_or(0));
         let mut bounds = vec![None; idx.catalog.rows.len()];
         let mut observe = |j: usize, a: usize, b: usize| {
             bounds[j].get_or_insert((ts(a), ts(a))).1 = ts(b);
@@ -473,22 +450,24 @@ pub fn channels(dir: &Path, from: i64, to: i64) -> Vec<HistoryChannel> {
         }
     }
     let live = live(dir);
-    for (cat, chunk_samples) in live.samples.iter_by_catalog() {
-        for (j, c) in cat.iter().enumerate() {
-            let mut first_ts: Option<i64> = None;
-            let mut last_ts: i64 = 0;
-            for s in chunk_samples.iter().copied() {
-                if (from..=to).contains(&s.ts) && s.get(j).is_some_and(|v| v != f64::NEG_INFINITY) {
-                    if first_ts.is_none() {
-                        first_ts = Some(s.ts);
-                    }
-                    last_ts = s.ts;
+    let (front, back) = live.samples.as_slices();
+    for samples in [front, back]
+        .into_iter()
+        .flat_map(|part| part.chunk_by(|a, b| Arc::ptr_eq(&a.catalog, &b.catalog)))
+    {
+        let Some(sample) = samples.first() else {
+            continue;
+        };
+        for (j, c) in sample.catalog.iter().enumerate() {
+            let mut observed = samples.iter().filter(|s| {
+                (from..=to).contains(&s.ts)
+                    && s.values.get(j).is_some_and(|&v| v != f64::NEG_INFINITY)
+            });
+            if let Some(first) = observed.next() {
+                let last = observed.next_back().unwrap_or(first);
+                if !merge(c, first.ts, last.ts, &c.label) {
+                    return Vec::new();
                 }
-            }
-            if let Some(f_ts) = first_ts
-                && !merge(c, f_ts, last_ts, &c.label)
-            {
-                return Vec::new();
             }
         }
     }
@@ -499,52 +478,6 @@ pub fn channels(dir: &Path, from: i64, to: i64) -> Vec<HistoryChannel> {
 mod tests {
     use super::*;
     use crate::history::tests::{battery, snapshot, temp_dir};
-
-    #[test]
-    fn sensors_few_computers_have_get_a_channel_only_once_they_read() {
-        use crate::hardware::{GpuDetails, GpuStats, MemorySensors, MemoryTemperature};
-        let mut s = snapshot(20_737 * DAY_MS, 5.0, Vec::new());
-        s.hardware.gpus = vec![GpuStats::default()];
-        Arc::make_mut(&mut s.hardware.gpus[0].info).name = "Contoso GPU".into();
-        let keys = |s: &Snapshot, groups: RecordGroups| {
-            let mut catalog = Catalog::default();
-            readings(&mut catalog, s, groups);
-            let mut keys = catalog
-                .rows
-                .into_iter()
-                .filter(|row| {
-                    row.key.ends_with(".hotspot") || row.key.to_lowercase().ends_with("memorytemp")
-                })
-                .map(|row| (row.key, row.service))
-                .collect::<Vec<_>>();
-            keys.sort();
-            keys
-        };
-        let all = RecordGroups::default();
-        assert!(keys(&s, all).is_empty());
-        s.hardware.gpus[0].details = Some(Arc::new(GpuDetails {
-            hotspot_c: Some(88.0),
-            memory_c: Some(80.0),
-            ..Default::default()
-        }));
-        s.hardware.memory_sensors = Some(Arc::new(MemorySensors {
-            temperatures: vec![MemoryTemperature {
-                address: 0x50,
-                celsius: 45.0,
-            }],
-            ..Default::default()
-        }));
-        let recorded = keys(&s, all);
-        assert_eq!(recorded.len(), 3);
-        // Only the memory modules' comes from the privileged service.
-        assert_eq!(recorded[2], ("memoryTemp".to_owned(), true));
-        assert!(recorded[..2].iter().all(|(_, service)| !service));
-        let without = RecordGroups {
-            sensors: false,
-            ..all
-        };
-        assert!(keys(&s, without).is_empty());
-    }
 
     #[test]
     fn records_battery_level_and_rate() {
@@ -585,56 +518,6 @@ mod tests {
             vec![Some(40.0), Some(50.0), None]
         );
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn power_is_recorded_only_from_new_readings() {
-        use crate::hardware::{CpuPower, GpuPowerSource, GpuStats, Hardware, MeterPowerOrigin};
-        let mut hw = Hardware {
-            power: CpuPower {
-                package: Some(30.0),
-                cores: Some(20.0),
-                graphics: Some(4.0),
-                memory: None,
-            },
-            ..Default::default()
-        };
-        assert_eq!(recorded_cpu_power(&hw, 0), Some(30.0));
-        // A meter reading an earlier sample delivered is shown, not recorded.
-        hw.meter_power_origin = MeterPowerOrigin {
-            first_request_ms: None,
-            package: true,
-            cores: true,
-            graphics: true,
-            memory: false,
-        };
-        assert_eq!(recorded_cpu_power(&hw, 0), None);
-        // The cores stand in without a package reading, by their own mark.
-        hw.power.package = None;
-        hw.meter_power_origin.package = false;
-        assert_eq!(recorded_cpu_power(&hw, 0), None);
-        hw.meter_power_origin.cores = false;
-        assert_eq!(recorded_cpu_power(&hw, 0), Some(20.0));
-        // A package reading the kernel sensors fill in is new every sample.
-        hw.power.package = Some(35.0);
-        hw.meter_power_origin.cores = true;
-        assert_eq!(recorded_cpu_power(&hw, 0), Some(35.0));
-
-        // Only processor graphics power taken from the meter repeats.
-        let gpu = |source| GpuStats {
-            board_power: Some(4.0),
-            power_source: Some(source),
-            ..Default::default()
-        };
-        assert_eq!(recorded_gpu_power(&hw, &gpu(GpuPowerSource::Rapl), 0), None);
-        for source in [GpuPowerSource::RaplMsr, GpuPowerSource::Igcl] {
-            assert_eq!(recorded_gpu_power(&hw, &gpu(source), 0), Some(4.0));
-        }
-        hw.meter_power_origin.graphics = false;
-        assert_eq!(
-            recorded_gpu_power(&hw, &gpu(GpuPowerSource::Rapl), 0),
-            Some(4.0)
-        );
     }
 
     #[test]
@@ -718,60 +601,56 @@ mod tests {
     }
 
     #[test]
-    fn cpu_voltage_falls_back_to_smu_average_and_core_vid() {
-        use crate::hardware::{CpuMetricKind, CpuSensorSource, CpuSensors};
-        let dir = temp_dir("cpu-voltage");
-        let base = 20_739 * DAY_MS;
-        let mut rec = HistoryRecorder::new(dir.clone());
-        for frame_index in 0..4i64 {
-            let mut sensors = CpuSensors::default();
-            match frame_index {
-                0 => {
-                    sensors.core_voltage = Some(1.18);
-                    sensors.metric(
-                        CpuMetricKind::CoreSmuVoltage,
-                        Some(1.22),
-                        CpuSensorSource::Smu,
-                    );
-                    sensors.core_vid = Some(1.25);
-                }
-                1 => {
-                    sensors.metric(
-                        CpuMetricKind::CoreSmuVoltage,
-                        Some(1.22),
-                        CpuSensorSource::Smu,
-                    );
-                    sensors.core_vid = Some(1.25);
-                }
-                2 => {
-                    sensors.core_vid = Some(1.15);
-                }
-                _ => {}
+    fn records_vram_used_and_total_for_discrete_and_uma_gpus() {
+        let mib = 1024 * 1024;
+        let gpu = |id: &str, ded_total: u64, sh_total: u64, ded_used: u64, sh_used: u64| {
+            crate::hardware::GpuStats {
+                info: Arc::new(crate::hardware::GpuInfo {
+                    id: id.into(),
+                    name: id.into(),
+                    dedicated_total: ded_total,
+                    shared_total: sh_total,
+                    ..Default::default()
+                }),
+                dedicated_used: ded_used,
+                shared_used: sh_used,
+                ..Default::default()
             }
-            for step in 0..5 {
-                let mut s = snapshot(base + frame_index * FRAME_MS + step * 1000, 10.0, vec![]);
-                s.hardware.cpu_sensors = Some(sensors.clone());
-                rec.record(&s);
-            }
-        }
-        // Close the fourth frame.
-        rec.record(&snapshot(base + 4 * FRAME_MS, 10.0, vec![]));
-        drop(rec);
+        };
 
-        let points = series(
-            &dir,
-            base,
-            base + 4 * FRAME_MS - 1,
-            FRAME_MS,
-            base,
-            &["cpuVoltage".into()],
+        // Hybrid UMA iGPU + discrete GPU: picks the discrete GPU with largest dedicated_total.
+        let mut s = snapshot(1_000, 5.0, Vec::new());
+        s.hardware.gpus = vec![
+            gpu("igpu", 256 * mib, 8192 * mib, 128 * mib, 1024 * mib),
+            gpu("dgpu", 8192 * mib, 8192 * mib, 3072 * mib, 512 * mib),
+        ];
+        let mut cat = Catalog::default();
+        let vals = readings(&mut cat, &s, RecordGroups::default());
+        assert_eq!(vals[cat.by_key["vramUsed"]], (3072 * mib) as f64);
+        assert_eq!(vals[cat.by_key["vramTotal"]], (8192 * mib) as f64);
+        assert_eq!(cat.rows[cat.by_key["vramUsed"]].unit, "bytes");
+        assert_eq!(cat.rows[cat.by_key["vramUsed"]].group, "gpu");
+
+        // UMA-only iGPU (carve-out <= 512 MiB and shared >= 4x dedicated): sums dedicated + shared.
+        let mut uma_snap = snapshot(2_000, 5.0, Vec::new());
+        uma_snap.hardware.gpus = vec![gpu("igpu", 256 * mib, 8192 * mib, 128 * mib, 1024 * mib)];
+        let mut uma_cat = Catalog::default();
+        let uma_vals = readings(&mut uma_cat, &uma_snap, RecordGroups::default());
+        assert_eq!(
+            uma_vals[uma_cat.by_key["vramUsed"]],
+            ((128 + 1024) * mib) as f64
         );
-        let mean: Vec<_> = points.series["cpuVoltage"]
-            .mean
-            .iter()
-            .map(|v| v.map(|x| (x * 100.0).round() / 100.0))
-            .collect();
-        assert_eq!(mean, vec![Some(1.18), Some(1.22), Some(1.15), None]);
-        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(
+            uma_vals[uma_cat.by_key["vramTotal"]],
+            ((256 + 8192) * mib) as f64
+        );
+
+        // Disabled `gpus` group omits `vramUsed` and `vramTotal`.
+        let mut off_cat = Catalog::default();
+        let mut off_groups = RecordGroups::default();
+        off_groups.gpus = false;
+        let _ = readings(&mut off_cat, &s, off_groups);
+        assert!(!off_cat.by_key.contains_key("vramUsed"));
+        assert!(!off_cat.by_key.contains_key("vramTotal"));
     }
 }

@@ -20,7 +20,6 @@ pub(in crate::frontend) mod touch;
 use header::{HeaderDrag, HeaderPayload};
 mod widths;
 use super::units::ByteUnit;
-use argus_view_logic::name_marks;
 use gpui_kit::base::ElementExt;
 use gpui_kit::component::{
     ActiveTheme, Disableable, Sizable,
@@ -31,7 +30,6 @@ use std::collections::BTreeMap;
 mod delegate;
 mod display;
 mod filters;
-mod paging;
 mod rows;
 mod schema;
 mod sorting;
@@ -39,7 +37,6 @@ mod totals;
 mod tracks;
 mod view;
 mod width_rows;
-pub(super) use cells::row_icon_id;
 pub(super) use delegate::NativeTable;
 use display::{ListEntry, copied_cell, display_cell, entry_cell, pending_start_type};
 pub(in crate::frontend) use display::{base_priority, base_priority_hint};
@@ -49,9 +46,7 @@ pub(in crate::frontend) use rows::HOLD_ORDER;
 use rows::row_mark;
 pub(super) use schema::fills;
 use schema::{CellKind, Field, Track, cell_labels, fields, process_fields};
-pub(super) use sorting::{
-    ConnectionSort, ServiceSort, Sort, SortColumn, Sorts, StartupSort, first_column,
-};
+pub(super) use sorting::{descending_first, first_column, saved_sort, sort_preference, sortable};
 pub(super) use tracks::list_widths_preference;
 use tracks::{ListEntries, TableLayout, WidthGlide};
 pub(super) use view::TableFrame;
@@ -61,7 +56,7 @@ pub(in crate::frontend) use widths::WidthRow;
 // Still at the paths they had when this file held them, though nothing names
 // them there.
 #[allow(unused_imports)]
-pub(super) use {filters::COLUMN_FILTER, width_rows::WidthSource};
+pub(super) use {filters::COLUMN_FILTER, sorting::initial_sort, width_rows::WidthSource};
 /// Header and row geometry of the tables.
 const ROW_HEIGHT: f32 = 30.;
 const ROW_INSET: f32 = 4.;
@@ -79,12 +74,6 @@ fn process_header_band() -> Pixels {
 /// The process table header: 4 px above the band, its separator the last row.
 pub(super) fn process_header_height() -> Pixels {
     px(4.) + process_header_band()
-}
-/// Where the process list starts below the table's top, as layout puts it:
-/// the header's 4 px and its band, each rounded to the device pixels on its
-/// own (`to_taffy`).
-fn process_list_top(window: &Window) -> Pixels {
-    window.pixel_snap(px(4.)) + window.pixel_snap(process_header_band())
 }
 /// The table's fixed budget for `rows` process lines, header, rail and border.
 pub(super) fn process_table_height(rows: usize) -> Pixels {

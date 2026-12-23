@@ -42,6 +42,13 @@ impl Shifted {
     }
 }
 
+impl IntoElement for Shifted {
+    type Element = Self;
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
 impl Element for Shifted {
     type RequestLayoutState = ();
     type PrepaintState = ();
@@ -133,6 +140,13 @@ pub(super) struct Clipped {
     right: Pixels,
 }
 
+impl IntoElement for Clipped {
+    type Element = Self;
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
 impl Element for Clipped {
     type RequestLayoutState = ();
     type PrepaintState = ();
@@ -192,9 +206,6 @@ impl Element for Clipped {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Anchor {
     TopLeft,
-    /// The top corner at the start of the line (`TopLeft`, or the top-right
-    /// corner in a right-to-left interface).
-    TopStart,
     Center,
 }
 
@@ -226,21 +237,19 @@ pub(super) struct Live {
     anchor_at: Rc<Cell<Point<Pixels>>>,
 }
 
-fn anchor_point(anchor: Anchor, bounds: Bounds<Pixels>, right_to_left: bool) -> Point<Pixels> {
-    match anchor {
-        Anchor::TopStart if right_to_left => point(bounds.right(), bounds.top()),
-        Anchor::TopLeft | Anchor::TopStart => bounds.origin,
-        Anchor::Center => bounds.center(),
+impl Live {
+    fn anchor(&self, bounds: Bounds<Pixels>) -> Point<Pixels> {
+        match self.anchor {
+            Anchor::TopLeft => bounds.origin,
+            Anchor::Center => bounds.center(),
+        }
     }
 }
 
-impl Live {
-    fn anchor(&self, bounds: Bounds<Pixels>) -> Point<Pixels> {
-        anchor_point(
-            self.anchor,
-            bounds,
-            gpui_kit::gpui::is_right_to_left_interface(),
-        )
+impl IntoElement for Live {
+    type Element = Self;
+    fn into_element(self) -> Self::Element {
+        self
     }
 }
 
@@ -398,28 +407,5 @@ impl LiveMotions {
             false
         });
         finished
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Anchor, anchor_point};
-    use gpui_kit::{Bounds, point, px, size};
-
-    #[test]
-    fn top_start_anchors_at_the_mirrored_end_in_right_to_left_interfaces() {
-        let bounds = Bounds::new(point(px(200.), px(10.)), size(px(32.), px(2.)));
-        assert_eq!(
-            anchor_point(Anchor::TopStart, bounds, false),
-            point(px(200.), px(10.))
-        );
-        assert_eq!(
-            anchor_point(Anchor::TopStart, bounds, true),
-            point(px(232.), px(10.))
-        );
-        assert_eq!(
-            anchor_point(Anchor::TopLeft, bounds, true),
-            point(px(200.), px(10.))
-        );
     }
 }

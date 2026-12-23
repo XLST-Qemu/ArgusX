@@ -165,7 +165,7 @@ impl Desktop {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(self.page_height_observer(window, cx))
+                    .child(self.page_height_observer(cx))
                     .child(self.page_content(window, cx))
                     .into_any_element();
                 // Regions of the page it no longer shows take their charts along,
@@ -195,15 +195,12 @@ impl Desktop {
                 .flex_col()
                 .child(self.toolbar(window, cx))
                 .into_any_element(),
-            RegionKind::Navigation => {
-                let navigation_at_top = self.navigation_at_top(window);
-                div()
-                    .size_full()
-                    .flex()
-                    .when(navigation_at_top, |d| d.flex_col())
-                    .child(self.navigation(navigation_at_top, window, cx))
-                    .into_any_element()
-            }
+            RegionKind::Navigation => div()
+                .size_full()
+                .flex()
+                .when(self.nav.nav_top, |d| d.flex_col())
+                .child(self.navigation(self.nav.nav_top, window, cx))
+                .into_any_element(),
             RegionKind::Header => div()
                 .size_full()
                 .flex()
@@ -229,7 +226,6 @@ impl Desktop {
                 .clone_from(&added);
         }
         self.nav.regions.charts.insert(kind, added);
-        self.prune_inactive_charts();
         self.schedule_chart_tick(window, cx);
         element
     }

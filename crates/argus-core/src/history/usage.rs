@@ -2,8 +2,8 @@
 use super::*;
 
 /// What the recorded history takes on disk.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HistoryUsage {
     /// Size of all day files.
     pub bytes: u64,
@@ -15,8 +15,8 @@ pub struct HistoryUsage {
     pub estimate: HistoryEstimate,
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HistoryEstimate {
     pub bytes_per_day: u64,
 }
@@ -46,8 +46,7 @@ impl Measurement {
     }
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Serialize, serde::Deserialize)]
-#[serde(default)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize)]
 pub struct Breakdown {
     pub system: u64,
     pub processes: u64,
@@ -62,9 +61,7 @@ pub fn usage_with(dir: &Path, options: HistoryOptions) -> HistoryUsage {
         .read()
         .unwrap_or_else(|e| e.into_inner());
     let mut measurement = live(dir).measurement;
-    let live_match = measurement.frames > 0
-        && measurement.bytes > 0
-        && measurement.recording == options.recording;
+    let live_match = measurement.frames > 0 && measurement.recording == options.recording;
     let mut u = HistoryUsage {
         limit: options.limit,
         ..Default::default()
@@ -89,14 +86,10 @@ pub fn usage_with(dir: &Path, options: HistoryOptions) -> HistoryUsage {
             *counter = counter.saturating_add(meta.len());
         }
     }
-    // One day's index at a time: months of them at once would take a lot of
-    // memory.
-    for entry in day_entries_in(dir, i64::MIN, i64::MAX) {
-        let Some(idx) = index_entry(&entry) else {
-            continue;
-        };
-        let path = entry.path;
-        let bytes = entry.len;
+    for day in days(dir) {
+        let path = day_path(dir, day);
+        let Some(idx) = index(&path) else { continue };
+        let bytes = metadata(&path).map_or(0, |m| m.len());
         let embedded = idx.process_bytes.min(bytes);
         u.breakdown.system = u.breakdown.system.saturating_sub(embedded);
         u.breakdown.processes = u.breakdown.processes.saturating_add(embedded);
@@ -104,7 +97,7 @@ pub fn usage_with(dir: &Path, options: HistoryOptions) -> HistoryUsage {
         if u.first.is_none() {
             u.first = idx.first.map(|s| s.ts);
         }
-        if live_match || idx.frame_len() == 0 {
+        if live_match || idx.frames.is_empty() {
             continue;
         }
 
@@ -117,23 +110,12 @@ pub fn usage_with(dir: &Path, options: HistoryOptions) -> HistoryUsage {
             .and_then(|b| serde_json::from_slice::<Measurement>(&b).ok())
             .filter(|m| m.frames > 0 && m.bytes > 0);
         let candidate = saved.or_else(|| {
-            (!idx.is_sealed()).then(|| {
-                let mut total = ["idx", "proc", "roll"].iter().fold(bytes, |sum, ext| {
+            (idx.version != MINUTE_VERSION).then(|| Measurement {
+                recording: Recording::default(),
+                frames: idx.frames.len() as u64,
+                bytes: ["idx", "proc", "roll"].iter().fold(bytes, |sum, ext| {
                     sum.saturating_add(metadata(path.with_extension(ext)).map_or(0, |m| m.len()))
-                });
-                if idx.tail_overlay.is_some() {
-                    for ext in ["tail", "tail1"] {
-                        let tlen = metadata(path.with_extension(ext)).map_or(0, |m| m.len());
-                        if tlen > v5::V5_TAIL_MAGIC.len() as u64 {
-                            total = total.saturating_add(tlen);
-                        }
-                    }
-                }
-                Measurement {
-                    recording: Recording::default(),
-                    frames: idx.frame_len() as u64,
-                    bytes: total,
-                }
+                }),
             })
         });
         if let Some(candidate) = candidate
@@ -145,14 +127,14 @@ pub fn usage_with(dir: &Path, options: HistoryOptions) -> HistoryUsage {
         }
     }
     let baseline = options.recording.fallback_frame_bytes() as f64;
-    let frame_bytes = if measurement.frames == 0 || measurement.bytes == 0 {
+    let frame_bytes = if measurement.frames == 0 {
         baseline
     } else {
         measurement.bytes as f64 / measurement.frames as f64 * baseline
             / measurement.recording.fallback_frame_bytes() as f64
     };
     u.estimate.bytes_per_day = (frame_bytes * 17_280.).round() as u64;
-    u.breakdown.watch = super::watch::WatchRecorder::storage_bytes(dir);
+    u.breakdown.watch = crate::watch::WatchRecorder::storage_bytes(dir);
     u.bytes = u
         .breakdown
         .system

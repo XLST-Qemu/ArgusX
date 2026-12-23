@@ -1,16 +1,4 @@
 {
-  "treemap": {
-    "unattributed": "Nicht zugeordnet (Kernel / Cache / gemeinsam)",
-    "idle": "Leerlauf",
-    "mode": {
-      "cpu": "CPU",
-      "memory": "Arbeitsspeicher",
-      "sideBySide": "Nebeneinander",
-      "stacked": "Untereinander"
-    },
-    "other": "Sonstige",
-    "filtered": "Nicht passend"
-  },
   "visibility": {
     "toggle": "Systemprozesse ausblenden",
     "show": "Systemprozesse anzeigen",
@@ -165,15 +153,15 @@
     },
     "power": {
       "label": "Energieverbrauch",
-      "title": "Aktueller Energieverbrauch, geschätzt aus CPU-, GPU- und Datenträgeraktivität."
+      "title": "Aktueller Energieverbrauch, geschätzt aus CPU-, GPU- und Datenträgeraktivität; Gruppen zeigen die Summe ihrer Mitglieder."
     },
     "powerTrend": {
       "label": "Energieverbrauchstrend",
-      "title": "Geschätzter durchschnittlicher Energieverbrauch der letzten etwa zwei Minuten."
+      "title": "Durchschnittlicher Energieverbrauch der letzten etwa zwei Minuten, geschätzt aus CPU-, GPU- und Datenträgeraktivität; Gruppen zeigen die Summe ihrer Mitglieder."
     },
     "cpuTime": {
       "label": "CPU-Zeit",
-      "title": "Kumulierte CPU-Zeit im Benutzer- und Kernelmodus."
+      "title": "Kumulierte CPU-Zeit im Benutzer- und Kernelmodus; Gruppen zeigen die Summe der Zeiten ihrer Mitglieder."
     },
     "cpuUserTime": {
       "label": "Benutzer-CPU-Zeit",
@@ -189,11 +177,11 @@
     },
     "workingSet": {
       "label": "Arbeitssatz",
-      "title": "Residenter physischer Speicher, einschließlich freigegebener Seiten."
+      "title": "Residenter physischer Speicher, einschließlich freigegebener Seiten. Gruppen summieren die Arbeitssätze der Mitglieder."
     },
     "peakWorkingSet": {
       "label": "Maximaler Arbeitssatz",
-      "title": "Spitzenarbeitssatz eines Prozesses seit dem Start."
+      "title": "Spitzenarbeitssatz eines Prozesses seit dem Start. Erweitern Sie eine App-Gruppe, um ihre Prozesse anzuzeigen."
     },
     "commit": {
       "label": "Zugesicherte Größe",
@@ -253,71 +241,71 @@
     },
     "gpuDedicated": {
       "label": "Dedizierter GPU-Speicher",
-      "title": "Aktueller residenter dedizierter GPU-Speicher des Prozesses."
+      "title": "Aktueller residenter dedizierter GPU-Speicher, der dem Prozess zugeordnet ist. Gruppen summieren die Mitgliederzähler."
     },
     "gpuShared": {
       "label": "Gemeinsamer GPU-Speicher",
-      "title": "Aktueller residenter gemeinsam genutzter GPU-Speicher des Prozesses."
+      "title": "Aktueller residenter gemeinsam genutzter GPU-Speicher, der dem Prozess zugeordnet ist. Gruppen summieren die Mitgliederzähler."
     },
     "peakThreads": {
       "label": "Maximale Threads",
-      "title": "Höchste gleichzeitige Threadanzahl des Prozesses seit dem Start."
+      "title": "Höchste gleichzeitige Threadanzahl eines Prozesses seit dem Start. Erweitern Sie eine App-Gruppe, um ihre Prozesse anzuzeigen."
     },
     "children": {
       "label": "Untergeordnete Prozesse",
-      "title": "Laufende Prozesse, die von diesem Prozess gestartet wurden."
+      "title": "Laufende Prozesse, die von diesem Prozess gestartet wurden. Erweitern Sie eine App-Gruppe, um ihre Prozesse anzuzeigen."
     },
     "runtime": {
       "label": "Laufzeit",
-      "title": "Zeit seit dem Start des Prozesses."
+      "title": "Zeit seit dem Start eines Prozesses. Erweitern Sie eine App-Gruppe, um ihre Prozesse anzuzeigen."
     },
     "cpuKernel": {
       "label": "Kernel-CPU",
-      "title": "Kernelmodus-Anteil der CPU-Auslastung."
+      "title": "Kernelmodus-Anteil der CPU-Auslastung, aufgeteilt nach dem Verhältnis von Kernel- zu Benutzer-CPU-Zeit im letzten Aktualisierungsintervall; Gruppen zeigen die Summe ihrer Mitglieder."
     },
     "cpuUser": {
       "label": "Benutzer-CPU",
-      "title": "Benutzermodus-Anteil der CPU-Auslastung."
+      "title": "Benutzermodus-Anteil der CPU-Auslastung, aufgeteilt nach dem Verhältnis von Kernel- zu Benutzer-CPU-Zeit im letzten Aktualisierungsintervall; Gruppen zeigen die Summe ihrer Mitglieder."
     },
     "contextSwitchRate": {
       "label": "Kontextwechsel/s",
-      "title": "Kontextwechsel der Threads des Prozesses pro Sekunde."
+      "title": "Kontextwechsel der Threads des Prozesses pro Sekunde; Gruppen zeigen die Summe ihrer Mitglieder."
     },
     "contextSwitches": {
       "label": "Kontextwechsel",
-      "title": "Kumulierte Kontextwechsel der aktuellen Threads des Prozesses."
+      "title": "Kumulierte Kontextwechsel der aktuellen Threads des Prozesses, ohne beendete Threads; Gruppen zeigen die Summe ihrer Mitglieder."
     },
     "sharedWs": {
       "label": "Freigegebener Arbeitssatz",
-      "title": "Teil des Arbeitssatzes, den andere Prozesse mitnutzen können."
+      "title": "Der Teil des Arbeitssatzes, den andere Prozesse mitnutzen können: Arbeitssatz abzüglich des privaten Arbeitssatzes. Gruppen summieren ihre Mitglieder."
     },
     "peakCommit": {
       "label": "Maximale zugesicherte Größe",
-      "title": "Höchster privater zugesicherter Speicher des Prozesses seit dem Start."
+      "title": "Höchster privater zugesicherter Speicher eines Prozesses seit dem Start. Erweitern Sie eine App-Gruppe, um ihre Prozesse anzuzeigen."
     },
     "peakVirtualSize": {
       "label": "Maximaler virtueller Adressraum",
-      "title": "Höchstwert der reservierten und zugesicherten Adressbereiche seit dem Start."
+      "title": "Höchstwert der reservierten und zugesicherten Adressbereiche eines Prozesses seit dem Start. Erweitern Sie eine App-Gruppe, um ihre Prozesse anzuzeigen."
     },
     "pagedPool": {
       "label": "Ausgelagerter Pool",
-      "title": "Dem Prozess zugerechneter Speicher im ausgelagerten Kernelpool."
+      "title": "Dem Prozess zugerechneter Speicher im ausgelagerten Kernelpool; Gruppen zeigen die Summe ihrer Mitglieder."
     },
     "nonPagedPool": {
       "label": "Nicht ausgelagerter Pool",
-      "title": "Dem Prozess zugerechneter Speicher im nicht ausgelagerten Kernelpool (stets physisch resident)."
+      "title": "Dem Prozess zugerechneter Speicher im nicht ausgelagerten Kernelpool, stets im physischen Speicher; Gruppen zeigen die Summe ihrer Mitglieder."
     },
     "pageFaultRate": {
       "label": "Seitenfehler/s",
-      "title": "Seitenfehler pro Sekunde (Soft- und Hard-Fehler)."
+      "title": "Seitenfehler pro Sekunde, einschließlich Soft- und Hard-Fehler; Gruppen zeigen die Summe ihrer Mitglieder."
     },
     "hardFaults": {
       "label": "Hard-Seitenfehler",
-      "title": "Kumulierte Hard-Seitenfehler (vom Datenträger gelesen)."
+      "title": "Kumulierte Hard-Seitenfehler: Seitenfehler, für die vom Datenträger gelesen wird. Gruppen zeigen die Summe ihrer Mitglieder."
     },
     "hardFaultRate": {
       "label": "Hard-Seitenfehler/s",
-      "title": "Vom Datenträger aufgelöste Seitenfehler pro Sekunde; dauerhaft hohe Werte deuten auf zu wenig physischen Speicher hin."
+      "title": "Vom Datenträger aufgelöste Seitenfehler pro Sekunde. Dauerhaft hohe Werte deuten meist auf zu wenig physischen Speicher hin. Gruppen zeigen die Summe ihrer Mitglieder."
     },
     "diskReadOps": {
       "label": "Datenträger-Lesevorgänge/s",
@@ -366,14 +354,6 @@
     "ioOtherOpsTotal": {
       "label": "Sonstige I/O-Vorgänge gesamt",
       "title": "Während der Prozesslaufzeit insgesamt ausgeführte sonstige I/O-Vorgänge."
-    },
-    "type": {
-      "label": "Typ",
-      "title": "Einordnung im Task-Manager: App, Hintergrundprozess oder Windows-Prozess."
-    },
-    "signature": {
-      "label": "Digitale Signatur",
-      "title": "Wer die Programmdatei signiert hat, oder dass sie nicht signiert ist oder die Signatur die Prüfung nicht bestanden hat."
     }
   },
   "noMatch": "Keine Prozesse stimmen mit „{query}“ überein.",
@@ -397,10 +377,10 @@
       "action": "Abmelden",
       "title": "{name} abmelden?",
       "body": "Alle Programme dieses Benutzers werden geschlossen. Nicht gespeicherte Daten können verloren gehen.",
-      "bodyCurrent": "Alle Programme des aktuellen Kontos werden geschlossen, auch Argus. Nicht gespeicherte Daten können verloren gehen.",
+      "bodyCurrent": "Alle Programme des aktuellen Kontos werden geschlossen, auch ArgusX. Nicht gespeicherte Daten können verloren gehen.",
       "needsAdmin": "Administratorrechte erforderlich",
       "done": "{name} wurde abgemeldet",
-      "denied": "{name} konnte nicht abgemeldet werden: Zugriff verweigert. Argus als Administrator ausführen und erneut versuchen.",
+      "denied": "{name} konnte nicht abgemeldet werden: Zugriff verweigert. ArgusX als Administrator ausführen und erneut versuchen.",
       "gone": "{name} ist nicht mehr angemeldet.",
       "failed": "{name} konnte nicht abgemeldet werden: {error}"
     }
@@ -430,12 +410,6 @@
     "belowNormal": "Niedriger als normal",
     "normal": "Normal"
   },
-  "cpuSets": {
-    "all": "Alle Kerne",
-    "performance": "Nur P-Kerne",
-    "efficient": "Nur E-Kerne",
-    "custom": "Benutzerdefiniert"
-  },
   "power": {
     "veryLow": "Sehr niedrig",
     "low": "Niedrig",
@@ -449,13 +423,10 @@
       "other": "Alle {count} Prozesse beenden"
     },
     "setPriority": "Priorität festlegen",
-    "priorityAndCores": "Priorität und Kerne",
     "ioPriority": "I/O-Priorität",
     "memoryPriority": "Speicherpriorität",
-    "cpuSets": "CPU-Kerne",
     "suspend": "Prozess anhalten",
     "resume": "Prozess fortsetzen",
-    "advanced": "Erweitert",
     "addRule": "Regel hinzufügen",
     "debug": "Debuggen",
     "createDump": "Speicherabbilddatei erstellen",
@@ -464,7 +435,16 @@
     "copyPidWhat": "PID",
     "copyColumn": "„{column}“ kopieren",
     "columnWhat": "„{column}“",
-    "details": "Details"
+    "details": "Details",
+    "scheduling": "Prozessorplanung…",
+    "threads": "Threads…",
+    "suspendTree": "Prozessstruktur anhalten",
+    "resumeTree": "Prozessstruktur fortsetzen",
+    "addRuleOrdinary": "Standardregel…",
+    "addRuleGamemode": "Szenariomodus-Regel…",
+    "trimMemory": "Working Set kürzen",
+    "modulesMemory": "Module & Speicher…",
+    "waitChain": "Wartekette analysieren…"
   },
   "tree": {
     "expandAll": "Alle erweitern",
@@ -497,7 +477,6 @@
     "hide": "{name}-Spalte ausblenden",
     "description": "Zum Ändern der Spaltenreihenfolge Einträge in der rechten Liste oder die Spaltenköpfe ziehen.",
     "networkUnavailable": "Ausgewählte Netzwerkspalten werden angezeigt, wenn Verkehrsdaten verfügbar sind.",
-    "networkSlotsFull": "Windows hat keine freien Ereignisablaufverfolgungssitzungen mehr, daher kann der Netzwerkverkehr pro Prozess vorerst nicht gemessen werden. Argus versucht es automatisch erneut; von anderen Programmen zurückgelassene Sitzungen belegen ebenfalls Plätze, ein Neustart des Computers gibt sie frei.",
     "gpuUnavailable": "Keine GPU erkannt. Ausgewählte GPU-Spalten sind ausgeblendet.",
     "category": {
       "general": "Allgemein",
@@ -583,39 +562,36 @@
     "restore": "Wiederherstellen",
     "minimize": "Minimieren",
     "maximize": "Maximieren",
-    "close": "Fenster schließen",
-    "copyTitle": "Titel kopieren"
+    "topmost": "Immer im Vordergrund",
+    "untopmost": "Vordergrund aufheben",
+    "center": "Auf dem Bildschirm zentrieren"
   },
-  "type": {
-    "apps": "App",
-    "background": "Hintergrundprozess",
-    "windows": "Windows-Prozess"
+  "windowOnly": {
+    "toggle": "Nur Prozesse mit Fenstern",
+    "show": "Alle Prozesse anzeigen",
+    "hint": "Nur Prozesse mit sichtbarem Desktop-Fenster anzeigen (einschließlich Taskleisten-Apps); Hintergrunddienste und Prozesse mit nur versteckten Fenstern werden ausgeblendet. Ändert nur die angezeigte Liste."
   },
-  "appMark": {
-    "windows": {
-      "one": "App: {count} Fenster in der Taskleiste",
-      "other": "App: {count} Fenster in der Taskleiste"
-    },
-    "suspended": "App: von Windows angehalten"
+  "marks": {
+    "invalid": "Ungültige Signatur",
+    "unsigned": "Nicht signiert",
+    "invalidHint": "Die digitale Signatur dieses Programms ist ungültig oder beschädigt.",
+    "unsignedHint": "Dieses Programm ist nicht digital signiert."
   },
   "featured": {
-    "title": "Gemerkte Prozesse",
-    "description": "Programme, die im Blick bleiben sollen, einzeln hinzufügen. Ein Prozess gilt als gemerkt, wenn sein Dateiname einen Eintrag enthält, unabhängig von Groß- und Kleinschreibung: argus umfasst argus.exe und argus-helper.exe.",
-    "entryHint": "Dateiname oder Teil davon; mehrere mit | trennen, z. B. argus|code.exe",
-    "addEntry": "Hinzufügen",
-    "removeEntry": "„{name}“ entfernen",
-    "emptyList": "Noch keine gemerkten Prozesse",
-    "notRunning": "Läuft nicht",
-    "duplicate": "Dieser Eintrag ist bereits in der Liste.",
-    "full": "Es lassen sich höchstens 100 Einträge merken.",
-    "done": "Fertig",
-    "showOnly": "Nur gemerkte Prozesse anzeigen",
-    "showAll": "Alle Prozesse anzeigen",
-    "manage": "Gemerkte Prozesse…",
-    "manageHint": "Gemerkte Prozesse lassen sich im Menü „Weitere Aktionen“ verwalten.",
-    "addProcess": "Zu gemerkten hinzufügen",
-    "removeProcess": "Aus gemerkten entfernen",
-    "none": "Keiner der gemerkten Prozesse läuft."
+    "add": "Zu hervorgehobenen Prozessen hinzufügen",
+    "remove": "Aus hervorgehobenen Prozessen entfernen",
+    "toggle": "Nur hervorgehobene Prozesse anzeigen",
+    "emptyHint": "Klicken Sie zuerst mit der rechten Maustaste auf einen Prozess und wählen Sie Zu hervorgehobenen Prozessen hinzufügen.",
+    "full": "Es können höchstens {limit} hervorgehobene Prozesse gespeichert werden."
+  },
+  "treemap": {
+    "cpu": "CPU",
+    "memory": "Arbeitsspeicher",
+    "filtered": "Durch Filter ausgeblendet",
+    "unattributed": "Sonstige Nutzung",
+    "idle": "Leerlauf",
+    "other": "Andere Prozesse ({count})",
+    "empty": "Keine Prozesse anzuzeigen"
   },
   "subprocess": {
     "more": "{title} (+{count})",
@@ -623,39 +599,6 @@
       "extension": "Erweiterungsprozess",
       "media": "Mediendienst",
       "plugin": "Plugin-Prozess"
-    }
-  },
-  "marks": {
-    "hung": "Reagiert nicht",
-    "hungFor": "Fenster reagiert seit etwa {span} nicht",
-    "hungMember": "Ein Fenster von {name} reagiert seit etwa {span} nicht",
-    "hungCount": {
-      "one": "{count} Prozess mit einem Fenster, das nicht reagiert, am längsten seit etwa {span}",
-      "other": "{count} Prozesse mit Fenstern, die nicht reagieren, am längsten seit etwa {span}"
-    },
-    "x86": "32-Bit",
-    "x86Hint": "32-Bit-Programm",
-    "x86Count": {
-      "one": "{count} 32-Bit-Prozess",
-      "other": "{count} 32-Bit-Prozesse"
-    },
-    "elevated": "Als Administrator ausgeführt",
-    "elevatedCount": {
-      "one": "{count} Prozess als Administrator ausgeführt",
-      "other": "{count} Prozesse als Administrator ausgeführt"
-    },
-    "invalid": "Signatur ungültig",
-    "invalidHint": "Die digitale Signatur hat die Prüfung nicht bestanden",
-    "invalidReason": "Die digitale Signatur hat die Prüfung nicht bestanden: {reason}",
-    "invalidCount": {
-      "one": "{count} Prozess, dessen digitale Signatur die Prüfung nicht bestanden hat",
-      "other": "{count} Prozesse, deren digitale Signatur die Prüfung nicht bestanden hat"
-    },
-    "unsigned": "Nicht signiert",
-    "unsignedHint": "Die Programmdatei hat keine digitale Signatur, der Herausgeber lässt sich nicht bestätigen",
-    "unsignedCount": {
-      "one": "{count} Prozess, dessen Programmdatei keine digitale Signatur hat",
-      "other": "{count} Prozesse, deren Programmdateien keine digitale Signatur haben"
     }
   }
 }

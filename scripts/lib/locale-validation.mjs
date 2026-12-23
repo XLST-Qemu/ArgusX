@@ -24,7 +24,7 @@ export function textErrors(source, text, context = {}) {
 }
 
 export function technicalLiterals(source) {
-  const fixed = ["before.debugger", "Program Files\\Argus Privileged\\setup",
+  const fixed = ["before.debugger", "Program Files\\ArgusX Privileged\\setup",
     "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\taskmgr.exe"];
   return new Set([
     ...fixed.filter(value => source.includes(value)),
@@ -34,12 +34,8 @@ export function technicalLiterals(source) {
   ]);
 }
 export function maySpellOne(locale) {
-  // French and Brazilian Portuguese include zero; Russian includes 21, 31, etc. in category "one".
-  return ["en-US", "de-DE", "es-ES", "tr-TR", "ar-SA"].includes(locale);
-}
-/** Forms whose text may spell the count out instead of keeping {count}. Arabic's zero and two cover exactly 0 and 2 ("عمليتان"). */
-export function maySpellCount(locale, form) {
-  return form === "one" ? maySpellOne(locale) : locale === "ar-SA" && (form === "zero" || form === "two");
+  // French includes zero; Russian includes 21, 31, etc. in category "one".
+  return ["en-US", "de-DE", "es-ES"].includes(locale);
 }
 
 const PLURAL_FORM = /\.(?:zero|one|two|few|many|other)$/;

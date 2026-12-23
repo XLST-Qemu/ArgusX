@@ -1,26 +1,24 @@
 [workspace]
 resolver = "3"
-members = ["crates/argus-core", "crates/argus-service", "crates/argus-app", "crates/argus-view-logic", "src-gpui", "tools/window-probe", "tools/update-signer", "crates/argus-update-signature"]
+members = ["crates/argus-core", "crates/argus-service", "crates/argus-app", "crates/argus-view-logic", "src-gpui", "tools/window-probe", "tools/update-signer"]
 default-members = ["src-gpui"]
-exclude = ["vendor/gpui", "vendor/gpui_platform_windows", "vendor/gpui_renderer_d3d11"]
+exclude = ["vendor/gpui-pre", "vendor/gpui-pre-windows"]
 
 [patch.crates-io]
-gpui = { path = "vendor/gpui" }
-gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
-gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }
+gpui-pre = { path = "vendor/gpui-pre" }
+gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
 
 [workspace.package]
-version = "0.9.2"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.100.0"
 license = "AGPL-3.0-or-later"
-authors = ["Argus contributors"]
-repository = "https://github.com/Ray-lea/Argus"
-homepage = "https://argustask.com"
+authors = ["ArgusX contributors"]
+repository = "https://github.com/XLST-Qemu/ArgusX"
 
 [workspace.dependencies]
 # Shared Windows API features used by collection, services and the native host.
-windows = { version = "0.101.0", features = [
+windows = { version = "0.62.2", features = [
   # argus-core and the host
   "ApplicationModel",
   "Data_Xml_Dom",
@@ -54,16 +52,17 @@ windows = { version = "0.101.0", features = [
   "Win32_System_Com",
   "Win32_System_Diagnostics_Debug",
   "Win32_System_Diagnostics_Etw",
+  "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Environment",
   "Win32_System_IO",
   "Win32_System_Ioctl",
   "Win32_System_JobObjects",
+  "Win32_System_Kernel",
   "Win32_System_Performance",
   "Win32_System_Pipes",
   "Win32_System_Power",
   "Win32_System_ProcessStatus",
   "Win32_System_Registry",
-  "Win32_System_RemoteDesktop",
   "Win32_System_RestartManager",
   "Win32_System_Services",
   "Win32_System_StationsAndDesktops",
@@ -73,7 +72,6 @@ windows = { version = "0.101.0", features = [
   "Win32_System_Threading",
   "Win32_System_Time",
   "Win32_UI_Shell",
-  "Win32_UI_Shell_Common",
   "Win32_UI_Shell_PropertiesSystem",
   "Win32_UI_WindowsAndMessaging",
   # Native windowing, accessibility and input
@@ -135,7 +133,7 @@ debug = false
 # opt-level 0 the dev app scrolled tables at ~85 fps where release reaches
 # ~125. At level 2 a one-line change in the interface crate rebuilds in about
 # a minute, nearly all of it code generation of that one crate.
-[profile.dev.package.argus]
+[profile.dev.package.argusx]
 opt-level = 2
 
 # The interface's logic outside GPUI (process rows, columns, formats), which
@@ -149,11 +147,3 @@ opt-level = 0
 
 [profile.dev.package.argus-core]
 opt-level = 2
-
-# Unit tests recompile these large crates on most edits. Keep the interactive
-# development build optimized, including its dependencies and shader path.
-[profile.test.package.argus]
-opt-level = 0
-
-[profile.test.package.argus-core]
-opt-level = 0

@@ -1,6 +1,6 @@
-//! Programs that start at logon, boot or on a schedule: Run keys, Startup
-//! folders, packaged startup tasks and non-system scheduled tasks. Each source
-//! retains its own identity and Windows enabled/disabled state.
+//! Programs that start at logon or boot: Run keys, Startup folders, packaged
+//! startup tasks and non-system scheduled tasks. Each source retains its own
+//! identity and Windows enabled/disabled state.
 
 #[cfg(windows)]
 mod packaged;
@@ -20,15 +20,25 @@ pub struct StartupItem {
     pub command: String,
     /// Executable the command runs, when it could be resolved.
     pub path: Option<String>,
-    /// Run key, Startup folder or `package`.
+    /// File to reveal for "Open file location" (`path` when it exists, or the
+    /// `.lnk` shortcut itself when a Startup folder shortcut's target is missing).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reveal_path: Option<String>,
+    /// Run key, Startup folder, `package`, `service` or scheduled task location.
     pub location: &'static str,
     /// Trigger kinds of a scheduled task (`boot`, `logon`, `time`, `daily`,
-    /// `weekly`, `monthly`, in that order); empty for Run keys, Startup folders
-    /// and packaged startup tasks.
+    /// `weekly`, `monthly`, in that order); empty for Run keys, Startup folders,
+    /// services and packaged startup tasks.
     pub triggers: Vec<&'static str>,
     /// Applies to all users (needs administrator rights to change).
     pub machine: bool,
     pub enabled: bool,
+    /// How a service starts (`auto`, `autoDelayed`, `manual` or `disabled`);
+    /// None for the other sources.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_type: Option<&'static str>,
+    /// Windows or Microsoft ships this service or task: hidden in third-party filter mode.
+    pub system: bool,
     /// `managed` or `unavailable`; None when the switch can be changed.
     pub blocked: Option<&'static str>,
     /// False when the target executable no longer exists.
@@ -36,18 +46,6 @@ pub struct StartupItem {
     pub publisher: Option<String>,
     pub description: Option<String>,
     pub icon: Option<u32>,
-}
-
-/// Locations of scheduled tasks, as opposed to Run keys, Startup folders and
-/// packaged startup tasks.
-const TASK_LOCATIONS: [&str; 4] = ["userTask", "commonTask", "systemTask", "otherTask"];
-
-/// Whether the entry an ID names (`<location>|<name>`, as `set_enabled` and
-/// `delete` route it) is a scheduled task. A task's own security settings
-/// decide who may change or delete it, not file or registry permissions.
-pub fn is_task_id(id: &str) -> bool {
-    id.split_once('|')
-        .is_some_and(|(location, _)| TASK_LOCATIONS.contains(&location))
 }
 
 #[derive(Default, Deserialize)]
@@ -58,11 +56,13 @@ struct StartupItemWire {
     entry: String,
     command: String,
     path: Option<String>,
+    reveal_path: Option<String>,
     location: String,
-    #[serde(default)]
     triggers: Vec<String>,
     machine: bool,
     enabled: bool,
+    start_type: Option<String>,
+    system: bool,
     blocked: Option<String>,
     exists: bool,
     publisher: Option<String>,
@@ -79,6 +79,7 @@ impl<'de> serde::Deserialize<'de> for StartupItem {
             entry: w.entry,
             command: w.command,
             path: w.path,
+            reveal_path: w.reveal_path,
             location: if w.location.is_empty() {
                 ""
             } else {
@@ -91,6 +92,11 @@ impl<'de> serde::Deserialize<'de> for StartupItem {
                 .collect(),
             machine: w.machine,
             enabled: w.enabled,
+            start_type: w
+                .start_type
+                .filter(|s| !s.is_empty())
+                .map(|s| crate::serde_intern::intern(&s, crate::serde_intern::SERVICE_START_TYPES)),
+            system: w.system,
             blocked: w
                 .blocked
                 .map(|s| crate::serde_intern::intern(&s, crate::serde_intern::STARTUP_BLOCKED)),
@@ -104,15 +110,15 @@ impl<'de> serde::Deserialize<'de> for StartupItem {
 
 #[cfg(windows)]
 mod native {
-    use std::{io::ErrorKind, os::windows::fs::OpenOptionsExt, path::Path};
+    use std::{collections::BTreeMap, io::ErrorKind, os::windows::fs::OpenOptionsExt, path::Path};
 
     use windows::Win32::Foundation::{
-        ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, FILETIME, MAX_PATH, WIN32_ERROR,
+        ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, FILETIME, MAX_PATH, S_FALSE, S_OK, WIN32_ERROR,
     };
     use windows::Win32::Storage::FileSystem::{DELETE, FILE_FLAG_OPEN_REPARSE_POINT};
     use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, IPersistFile,
-        STGM_READ,
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+        CoUninitialize, IPersistFile, STGM_READ,
     };
     use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
     use windows::Win32::System::Registry::{
@@ -131,6 +137,7 @@ mod native {
     use super::{StartupItem, packaged, scheduled};
     pub(super) use crate::actions::ActionError;
     use crate::meta::{MetaStore, version_info};
+    use crate::services::ServiceInfo;
     use crate::util::from_wide;
     pub(super) use crate::util::wide;
 
@@ -158,6 +165,13 @@ mod native {
             key: Some(r"Software\Microsoft\Windows\CurrentVersion\Run"),
             folder: None,
             approved: "Run",
+        },
+        Location {
+            id: "hkcuRun32",
+            root: HKEY_CURRENT_USER,
+            key: Some(r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"),
+            folder: None,
+            approved: "Run32",
         },
         Location {
             id: "hklmRun",
@@ -229,14 +243,22 @@ mod native {
         let mut out = Vec::new();
         for loc in LOCATIONS {
             let entries = match (loc.key, loc.folder) {
-                (Some(key), _) => registry_entries(loc.root, key),
+                (Some(key), _) => registry_entries(loc.root, key)
+                    .into_iter()
+                    .map(|(n, c, p)| (n, c, p, None))
+                    .collect(),
                 (None, Some(folder)) => folder_entries(folder),
                 _ => Vec::new(),
             };
             let approved = open_key(loc.root, &format!(r"{APPROVED}\{}", loc.approved), KEY_READ);
-            for (name, command, path) in entries {
+            for (name, command, path, fallback_reveal) in entries {
                 let enabled = approved.as_ref().is_none_or(|k| is_enabled(k, &name));
                 let exists = path.as_deref().is_some_and(|p| Path::new(p).is_file());
+                let reveal_path = if exists {
+                    path.clone()
+                } else {
+                    fallback_reveal
+                };
                 let (publisher, description, icon) = match path.as_deref().filter(|_| exists) {
                     Some(p) => {
                         let v = version_info(p);
@@ -256,10 +278,13 @@ mod native {
                     entry: name,
                     command,
                     path,
+                    reveal_path,
                     location: loc.id,
                     triggers: Vec::new(),
                     machine: loc.root == HKEY_LOCAL_MACHINE,
                     enabled,
+                    start_type: None,
+                    system: false,
                     blocked: None,
                     exists,
                     publisher,
@@ -342,7 +367,9 @@ mod native {
         out
     }
 
-    fn folder_entries((var, rel): (&str, &str)) -> Vec<(String, String, Option<String>)> {
+    fn folder_entries(
+        (var, rel): (&str, &str),
+    ) -> Vec<(String, String, Option<String>, Option<String>)> {
         let Ok(base) = std::env::var(var) else {
             return Vec::new();
         };
@@ -368,12 +395,12 @@ mod native {
             } else {
                 (format!("\"{full}\""), Some(full.clone()))
             };
-            out.push((file, command, path));
+            out.push((file, command, path, Some(full)));
         }
         out
     }
 
-    pub(super) fn expand(s: &str) -> String {
+    pub fn expand(s: &str) -> String {
         if !s.contains('%') {
             return s.to_owned();
         }
@@ -387,88 +414,162 @@ mod native {
         }
     }
 
-    /// The executable a command line runs, resolved the way CreateProcess does
-    /// for unquoted paths containing spaces.
-    pub(super) fn exe_from_command(command: &str) -> Option<String> {
-        exe_from_command_with_path(command, std::env::var_os("PATH").as_deref())
+    fn strip_ascii_prefix<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+        s.as_bytes()
+            .get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+            .then(|| &s[prefix.len()..])
     }
 
-    pub(super) fn exe_from_command_with_path(
-        command: &str,
-        search_path: Option<&std::ffi::OsStr>,
-    ) -> Option<String> {
-        let cmd = command.trim();
-        let quoted = cmd.strip_prefix('"');
-        let first = if let Some(rest) = quoted {
-            rest.split('"').next().filter(|s| !s.is_empty())?
-        } else {
-            let mut candidates = cmd
-                .match_indices([' ', '\t'])
-                .map(|(i, _)| &cmd[..i])
-                .chain(std::iter::once(cmd))
-                .peekable();
-            let first = *candidates.peek()?;
-            for candidate in candidates {
-                if Path::new(candidate).is_file() {
-                    return Some(candidate.to_owned());
-                }
-                let with_exe = format!("{candidate}.exe");
-                if !candidate.to_ascii_lowercase().ends_with(".exe")
-                    && Path::new(&with_exe).is_file()
+    /// Normalizes NT/SCM path prefixes (`\??\`, `\SystemRoot\`, `SystemRoot\`,
+    /// leading relative `System32\` / `SysWOW64\`) against `system_root`.
+    pub(super) fn normalize_command_path(raw: &str, system_root: &str) -> String {
+        let mut s = raw.trim();
+        while let Some(rest) = s.strip_prefix(r"\??\") {
+            s = rest.trim_start();
+        }
+        let root = system_root.trim_end_matches(['\\', '/']);
+        if let Some(rest) =
+            strip_ascii_prefix(s, r"\systemroot\").or_else(|| strip_ascii_prefix(s, "/systemroot/"))
+        {
+            return format!(r"{root}\{rest}");
+        }
+        if let Some(rest) =
+            strip_ascii_prefix(s, r"systemroot\").or_else(|| strip_ascii_prefix(s, "systemroot/"))
+        {
+            return format!(r"{root}\{rest}");
+        }
+        if let Some(rest) =
+            strip_ascii_prefix(s, r"system32\").or_else(|| strip_ascii_prefix(s, "system32/"))
+        {
+            return format!(r"{root}\System32\{rest}");
+        }
+        if let Some(rest) =
+            strip_ascii_prefix(s, r"syswow64\").or_else(|| strip_ascii_prefix(s, "syswow64/"))
+        {
+            return format!(r"{root}\SysWOW64\{rest}");
+        }
+        s.to_owned()
+    }
+
+    fn find_exe_boundary(cmd: &str) -> Option<&str> {
+        let bytes = cmd.as_bytes();
+        let mut i = 0;
+        while i + 4 <= bytes.len() {
+            if bytes[i..i + 4].eq_ignore_ascii_case(b".exe") {
+                let end = i + 4;
+                if end == bytes.len()
+                    || cmd
+                        .get(end..)
+                        .is_some_and(|rest| rest.starts_with(char::is_whitespace))
                 {
-                    return Some(with_exe);
+                    return cmd.get(..end);
                 }
             }
-            first
-        };
-        // Unquoted candidates have already been tried in the current directory.
-        let current = quoted.map(|_| Path::new(""));
-        Some(find_executable(first, current, search_path).unwrap_or_else(|| first.to_owned()))
-    }
-
-    pub(super) fn find_executable(
-        first: &str,
-        directory: Option<&Path>,
-        search_path: Option<&std::ffi::OsStr>,
-    ) -> Option<String> {
-        if !first.contains(['\\', '/', ':']) {
-            let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-            let dirs = directory
-                .map(Path::to_path_buf)
-                .into_iter()
-                .chain(std::iter::once(Path::new(&root).join("System32")))
-                .chain(
-                    search_path
-                        .into_iter()
-                        .flat_map(std::env::split_paths)
-                        .filter(|p| !p.as_os_str().is_empty()),
-                );
-            let with_exe = Path::new(first)
-                .extension()
-                .is_none()
-                .then(|| format!("{first}.exe"));
-            for dir in dirs {
-                for name in std::iter::once(first).chain(with_exe.as_deref()) {
-                    let file = dir.join(name);
-                    if file.is_file() {
-                        return Some(
-                            std::path::absolute(&file)
-                                .unwrap_or(file)
-                                .to_string_lossy()
-                                .into_owned(),
-                        );
-                    }
-                }
-            }
+            i += 1;
         }
         None
     }
 
+    /// The executable a command line runs, resolved the way CreateProcess does
+    /// for unquoted paths containing spaces, with NT/system prefix normalization
+    /// and `.exe` boundary fallback when the target is missing on disk.
+    pub fn exe_from_command(command: &str) -> Option<String> {
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        exe_from_command_with_root(command, &root)
+    }
+
+    pub(super) fn exe_from_command_with_root(command: &str, system_root: &str) -> Option<String> {
+        let cmd = command.trim();
+        if cmd.is_empty() {
+            return None;
+        }
+        let root = system_root.trim_end_matches(['\\', '/']);
+        if let Some(rest) = cmd.strip_prefix('"') {
+            let quoted = rest.split('"').next()?.trim();
+            if quoted.is_empty() {
+                return None;
+            }
+            let normalized = normalize_command_path(quoted, root);
+            if !normalized.contains(['\\', '/', ':']) && !Path::new(&normalized).is_file() {
+                let in_system = Path::new(root).join("System32").join(&normalized);
+                if in_system.is_file() {
+                    return Some(in_system.to_string_lossy().into_owned());
+                }
+            }
+            return Some(normalized);
+        }
+
+        let normalized = normalize_command_path(cmd, root);
+        let mut candidates: Vec<&str> = Vec::new();
+        let mut prev_ws = false;
+        for (i, ch) in normalized.char_indices() {
+            if ch.is_whitespace() {
+                if !prev_ws && i > 0 {
+                    candidates.push(&normalized[..i]);
+                }
+                prev_ws = true;
+            } else {
+                prev_ws = false;
+            }
+        }
+        candidates.push(&normalized);
+        for c in &candidates {
+            if Path::new(c).is_file() {
+                return Some((*c).to_owned());
+            }
+            if !c.to_ascii_lowercase().ends_with(".exe") {
+                let with_exe = format!("{c}.exe");
+                if Path::new(&with_exe).is_file() {
+                    return Some(with_exe);
+                }
+            }
+        }
+        // A bare program name such as `ctfmon.exe`: look in System32.
+        let first = candidates.first().copied().unwrap_or(&normalized);
+        if !first.contains(['\\', '/', ':']) {
+            let in_system = Path::new(root).join("System32").join(first);
+            if in_system.is_file() {
+                return Some(in_system.to_string_lossy().into_owned());
+            }
+            if !first.to_ascii_lowercase().ends_with(".exe") {
+                let with_exe = Path::new(root)
+                    .join("System32")
+                    .join(format!("{first}.exe"));
+                if with_exe.is_file() {
+                    return Some(with_exe.to_string_lossy().into_owned());
+                }
+            }
+        }
+        // Target no longer exists on disk: preserve unquoted paths containing spaces
+        // up to the `.exe` boundary instead of truncating at `"C:\Program"`.
+        if let Some(exe_prefix) = find_exe_boundary(&normalized) {
+            return Some(exe_prefix.to_owned());
+        }
+        Some(first.to_owned())
+    }
+
+    struct ComGuard(bool);
+
+    impl ComGuard {
+        fn init() -> Self {
+            let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            Self(hr == S_OK || hr == S_FALSE)
+        }
+    }
+
+    impl Drop for ComGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
     /// Target and arguments of a `.lnk` shortcut.
     fn resolve_shortcut(path: &str) -> Option<(String, String)> {
+        let _com = ComGuard::init();
         unsafe {
-            // Fine on any thread: MTA if nobody initialized COM here yet.
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let link: IShellLinkW =
                 CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
             let file: IPersistFile = link.cast().ok()?;
@@ -556,11 +657,11 @@ mod native {
     }
 
     /// Deletes an entry: its Run key value, its file in a Startup folder (to the
-    /// Recycle Bin), or its Task Scheduler registration. Packaged tasks belong to
-    /// their app and are not deleted.
+    /// Recycle Bin), or its Task Scheduler registration. Packaged tasks and
+    /// services are not deleted from the Startup page.
     pub fn delete(id: &str) -> Result<(), ActionError> {
         let (loc_id, name) = id.split_once('|').ok_or(ActionError::NotFound)?;
-        if loc_id == "package" {
+        if matches!(loc_id, "package" | "service") {
             return Err(ActionError::Refused);
         }
         if scheduled::is_task_location(loc_id) {
@@ -653,7 +754,7 @@ mod native {
             return Err(match error.kind() {
                 ErrorKind::PermissionDenied => ActionError::AccessDenied,
                 ErrorKind::NotFound => ActionError::NotFound,
-                _ => ActionError::io(&error),
+                _ => ActionError::Os(error.to_string()),
             });
         }
         // The paths, each ended by a NUL, and the list by another.
@@ -695,15 +796,112 @@ mod native {
             // DE_INVALIDFILES
             2 | 3 | 0x7C => ActionError::NotFound,
             1..0x71 => windows::core::Error::from(WIN32_ERROR(code).to_hresult()).into(),
-            _ => ActionError::Shell { code },
+            _ => ActionError::Os(format!("SHFileOperation 0x{code:X}")),
         }
+    }
+
+    fn program_details(
+        meta: &MetaStore,
+        path: Option<&str>,
+    ) -> (bool, Option<String>, Option<String>, Option<u32>) {
+        let exists = path.is_some_and(|p| Path::new(p).is_file());
+        match path.filter(|_| exists) {
+            Some(p) => {
+                let info = version_info(p);
+                let icon = meta.get_or_request(p).and_then(|m| m.icon);
+                (exists, info.company, info.description, icon)
+            }
+            None => (exists, None, None, None),
+        }
+    }
+
+    fn is_microsoft(publisher: Option<&str>) -> bool {
+        publisher.is_some_and(|p| p.to_ascii_lowercase().contains("microsoft"))
+    }
+
+    /// Auto-start Windows services (`auto` and `autoDelayed`), plus services
+    /// recorded in persisted `disabled` so they stay listed across restarts and
+    /// restore their original start type when re-enabled.
+    pub fn service_entries(
+        meta: &MetaStore,
+        services: &[ServiceInfo],
+        disabled: &BTreeMap<String, String>,
+    ) -> Vec<StartupItem> {
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let mut out = Vec::new();
+        for service in services {
+            let effective_start = service.pending_start_type.or(service.start_type);
+            let startup = matches!(effective_start, Some("auto" | "autoDelayed"));
+            let recorded_disabled = disabled
+                .keys()
+                .any(|k| k.eq_ignore_ascii_case(&service.name));
+            if !startup && !recorded_disabled {
+                continue;
+            }
+            let raw_cmd = service.path.as_deref().unwrap_or_default().trim();
+            let expanded = expand(raw_cmd);
+            let command = if let Some(rest) = expanded.strip_prefix('"') {
+                if let Some((quoted, tail)) = rest.split_once('"') {
+                    let norm = normalize_command_path(quoted, &root);
+                    if tail.trim().is_empty() {
+                        format!("\"{norm}\"")
+                    } else {
+                        format!("\"{norm}\"{tail}")
+                    }
+                } else {
+                    normalize_command_path(&expanded, &root)
+                }
+            } else {
+                normalize_command_path(&expanded, &root)
+            };
+            let path = (!command.is_empty())
+                .then(|| exe_from_command_with_root(&command, &root))
+                .flatten();
+            let (exists, publisher, description, icon) = program_details(meta, path.as_deref());
+            let shared_host = command.to_ascii_lowercase().contains("svchost.exe")
+                || path
+                    .as_deref()
+                    .is_some_and(|p| p.to_ascii_lowercase().ends_with("\\svchost.exe"));
+            out.push(StartupItem {
+                id: format!("service|{}", service.name),
+                name: if service.display_name.trim().is_empty() {
+                    service.name.clone()
+                } else {
+                    service.display_name.clone()
+                },
+                entry: service.name.clone(),
+                command,
+                reveal_path: path.clone().filter(|_| exists),
+                path,
+                location: "service",
+                triggers: Vec::new(),
+                machine: true,
+                enabled: startup,
+                start_type: Some(if startup {
+                    effective_start.unwrap_or("auto")
+                } else {
+                    effective_start.unwrap_or("disabled")
+                }),
+                system: is_microsoft(publisher.as_deref()) || service.mui_name || shared_host,
+                blocked: None,
+                exists,
+                publisher,
+                description: service
+                    .description
+                    .as_deref()
+                    .map(str::to_owned)
+                    .or(description),
+                icon,
+            });
+        }
+        out
     }
 }
 
 #[cfg(windows)]
-use native::{Key, exe_from_command, expand};
+use native::Key;
 #[cfg(windows)]
-pub use native::{delete, list, set_enabled};
+pub use native::{delete, exe_from_command, expand, list, service_entries, set_enabled};
 
 #[cfg(all(test, windows))]
 mod tests {
@@ -715,79 +913,6 @@ mod tests {
         HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_SZ, RegQueryValueExW, RegSetValueExW,
     };
     use windows::core::PCWSTR;
-
-    #[test]
-    fn a_task_id_is_told_by_the_location_the_actions_route_by() {
-        for location in TASK_LOCATIONS {
-            let id = format!(r"{location}|\Contoso\Updater");
-            assert!(is_task_id(&id), "{id}");
-            assert!(scheduled::is_task_location(id.split_once('|').unwrap().0));
-        }
-        for id in [
-            "hkcuRun|Updater",
-            "userFolder|Updater.lnk",
-            "package|Contoso.Updater_8wekyb3d8bbwe|Updater",
-            "Updater|userTask",
-            "userTask",
-        ] {
-            assert!(!is_task_id(id), "{id}");
-        }
-    }
-
-    #[test]
-    fn command_separators_preserve_quoted_and_unquoted_paths() {
-        let dir = std::env::temp_dir().join(unique("argus startup "));
-        std::fs::create_dir(&dir).unwrap();
-        let path = dir.join("Contoso Tool.exe");
-        std::fs::write(&path, []).unwrap();
-        let exe = path.to_str().unwrap();
-        let quoted = exe_from_command_with_path(&format!("\"{exe}\" /arg"), None);
-        let spaced = exe_from_command_with_path(&format!("{exe} /arg"), None);
-        let tabbed = exe_from_command_with_path(&format!("{exe}\t/arg"), None);
-        std::fs::remove_dir_all(dir).unwrap();
-        for result in [quoted, spaced, tabbed] {
-            assert_eq!(result.as_deref(), Some(exe));
-        }
-        assert_eq!(
-            exe_from_command_with_path("ContosoMissing.exe\t/arg", None).as_deref(),
-            Some("ContosoMissing.exe")
-        );
-    }
-
-    #[test]
-    fn bare_commands_search_path_in_order_with_optional_exe_extension() {
-        let dir = std::env::temp_dir().join(unique("argus-path-"));
-        let first = dir.join("first");
-        let second = dir.join("second");
-        for folder in [&first, &second] {
-            std::fs::create_dir_all(folder).unwrap();
-            std::fs::write(folder.join("ContosoTool.exe"), []).unwrap();
-        }
-        let search = std::env::join_paths([first.clone(), second]).unwrap();
-        let found = [
-            "ContosoTool",
-            "ContosoTool.exe /arg",
-            "\"ContosoTool.exe\" /arg",
-        ]
-        .map(|cmd| exe_from_command_with_path(cmd, Some(&search)));
-        let missing = exe_from_command_with_path("ContosoMissing.exe /arg", Some(&search));
-        std::fs::remove_dir_all(dir).unwrap();
-        for result in found {
-            assert_eq!(
-                result.as_deref().map(std::path::Path::new),
-                Some(first.join("ContosoTool.exe").as_path())
-            );
-        }
-        assert_eq!(missing.as_deref(), Some("ContosoMissing.exe"));
-    }
-
-    #[test]
-    fn empty_path_entries_do_not_search_argus_current_directory() {
-        assert!(std::path::Path::new("Cargo.toml").is_file());
-        let dir = std::env::temp_dir().join(unique("argus-empty-path-"));
-        let search = std::ffi::OsString::from(format!(";{};;", dir.display()));
-        assert_eq!(find_executable("Cargo.toml", None, Some(&search)), None);
-    }
 
     #[test]
     fn startup_names_prefer_program_metadata_without_losing_shortcut_names() {
@@ -818,6 +943,107 @@ mod tests {
             display_name("Missing app", false, Some(" "), None),
             "Missing app"
         );
+    }
+
+    #[test]
+    fn exe_from_command_normalizes_system_prefixes_and_preserves_missing_exe_paths_with_spaces() {
+        let root = r"D:\FakeWindows";
+        assert_eq!(
+            exe_from_command_with_root(r"C:\Program Files\Vendor\App.exe --silent", root)
+                .as_deref(),
+            Some(r"C:\Program Files\Vendor\App.exe")
+        );
+        assert_eq!(
+            exe_from_command_with_root(
+                r"C:\Program Files (x86)\My.exe.Suite\Launcher.EXE /background",
+                root
+            )
+            .as_deref(),
+            Some(r"C:\Program Files (x86)\My.exe.Suite\Launcher.EXE")
+        );
+        assert_eq!(
+            exe_from_command_with_root(r"\SystemRoot\System32\svchost.exe -k netsvcs", root)
+                .as_deref(),
+            Some(r"D:\FakeWindows\System32\svchost.exe")
+        );
+        assert_eq!(
+            exe_from_command_with_root(r#""\??\C:\Program Files\Vendor\Svc.exe" --service"#, root)
+                .as_deref(),
+            Some(r"C:\Program Files\Vendor\Svc.exe")
+        );
+        assert_eq!(
+            exe_from_command_with_root(r"system32\DriverHelper.exe -run", root).as_deref(),
+            Some(r"D:\FakeWindows\System32\DriverHelper.exe")
+        );
+        assert_eq!(
+            exe_from_command_with_root(r"SysWOW64\LegacyAgent.exe", root).as_deref(),
+            Some(r"D:\FakeWindows\SysWOW64\LegacyAgent.exe")
+        );
+        let cjk_cmd = "D:\\\u{7cfb}\u{7edf}\u{5de5}\u{7a0b}\\Vendor Suite\\App.exe --minimized";
+        let cjk_exe = "D:\\\u{7cfb}\u{7edf}\u{5de5}\u{7a0b}\\Vendor Suite\\App.exe";
+        assert_eq!(
+            exe_from_command_with_root(cjk_cmd, root).as_deref(),
+            Some(cjk_exe)
+        );
+    }
+
+    #[test]
+    fn service_entries_include_auto_and_recorded_disabled_services() {
+        let meta = crate::meta::MetaStore::inactive();
+        let services = vec![
+            crate::services::ServiceInfo {
+                name: "VendorSvc".into(),
+                display_name: "Vendor Helper".into(),
+                state: "running",
+                start_type: Some("autoDelayed"),
+                path: Some(r"C:\Program Files\Vendor\VendorSvc.exe --service".into()),
+                ..Default::default()
+            },
+            crate::services::ServiceInfo {
+                name: "OsSvc".into(),
+                display_name: "OS Service".into(),
+                state: "running",
+                start_type: Some("auto"),
+                mui_name: true,
+                path: Some(r"\SystemRoot\System32\svchost.exe -k netsvcs".into()),
+                ..Default::default()
+            },
+            crate::services::ServiceInfo {
+                name: "DisabledVendor".into(),
+                display_name: "Disabled Vendor".into(),
+                state: "stopped",
+                start_type: Some("disabled"),
+                path: Some(r"C:\Program Files\Vendor\Disabled.exe".into()),
+                ..Default::default()
+            },
+            crate::services::ServiceInfo {
+                name: "ManualSvc".into(),
+                display_name: "Manual Service".into(),
+                state: "stopped",
+                start_type: Some("manual"),
+                ..Default::default()
+            },
+        ];
+        let mut disabled = std::collections::BTreeMap::new();
+        disabled.insert("DisabledVendor".into(), "autoDelayed".into());
+
+        let entries = service_entries(&meta, &services, &disabled);
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].id, "service|VendorSvc");
+        assert!(entries[0].enabled);
+        assert_eq!(entries[0].start_type, Some("autoDelayed"));
+        assert!(!entries[0].system);
+        assert_eq!(
+            entries[0].path.as_deref(),
+            Some(r"C:\Program Files\Vendor\VendorSvc.exe")
+        );
+
+        assert_eq!(entries[1].id, "service|OsSvc");
+        assert!(entries[1].system);
+
+        assert_eq!(entries[2].id, "service|DisabledVendor");
+        assert!(!entries[2].enabled);
+        assert_eq!(entries[2].start_type, Some("disabled"));
     }
 
     /// A name no entry has, and none of another test run.

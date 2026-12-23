@@ -35,7 +35,9 @@ rustup override set stable-x86_64-pc-windows-msvc
 | `start.bat build installer` | 构建原生程序并生成 NSIS 安装包 |
 | `start.bat clean` | 清理应用产物，保留依赖缓存 |
 | `start.bat clean all` | 清空 Cargo 构建缓存 |
-| `node scripts/vendor-patches.mjs init` | 新克隆或换机后运行一次，建立 vendored GPUI 的上游分支，见[新克隆与换机](gpui/vendor.md#新克隆与换机) |
+| `node scripts/vendor-patches.mjs init` | 新克隆或换机后运行一次，建立 vendored GPUI 的上游分支 |
+
+`node scripts/vendor-patches.mjs init` 建立本地分支 `vendor-upstream`，即 vendored GPUI 的上游原样包，查看与升级 GPUI 补丁时使用。该分支不随克隆到来，见[新克隆与换机](gpui/vendor.md#新克隆与换机)。
 
 ## 按改动运行检查
 
@@ -61,13 +63,10 @@ rustup override set stable-x86_64-pc-windows-msvc
 
 ## 模块依赖环
 
-`node scripts/module-cycles.mjs` 列出各 crate 顶层模块之间的依赖环，以及构成每个环的引用所在的文件与行。各 crate 目前均无依赖环，基线 `scripts/module-cycles.json` 为空。脚本测试据此检查，`pnpm verify` 在这些 crate 的源文件有改动时运行该脚本。
+`node scripts/module-cycles.mjs` 列出各 crate 顶层模块之间的依赖环，以及构成每个环的引用所在的文件与行。现存的环记录在 `scripts/module-cycles.json`，脚本测试据此检查，`pnpm verify` 在这些 crate 的源文件有改动时运行该脚本。检查的两种结果：
 
-有模块进入依赖环时，检查失败并列出相关的引用。解开其中一个方向的引用，不把环写进基线，常用的办法有三种：
-
-- 两个模块共用的类型移到二者都依赖的模块，原路径保留重导出，如 `argus-core` 的 `error.rs`。
-- 下层模块需要通知上层时，由上层在安装时传入回调（如 `window_motion::install`）；跨多个模块的流程放在 crate 根，如宿主的 `exit_now`。
-- 持有全部状态的对象只引用不依赖它的状态类型：宿主的 `Host` 引用 `hotkey.rs` 与 `update_state.rs`，用到 `Host` 的系统接入放在 `shell/hotkey.rs` 与 `updater.rs`。
+- 有模块新进入依赖环时，检查失败并列出相关的引用。解开其中一个方向的引用，不更新基线。
+- 环减少后，运行 `node scripts/module-cycles.mjs --update` 更新基线。
 
 脚本从源码文本中读取 `crate::` 与 `super::` 路径，不含仅在测试中编译的代码。经 `use super::*` 引入后直接使用的名称不计入，结果是实际依赖的下限。
 
@@ -91,7 +90,12 @@ node scripts/dev-hold.mjs                          # 显示当前的暂停
 
 ### 提示语言
 
-开发脚本的控制台提示优先读取 `ARGUS_LOCALE`（见[环境变量](environment.md#语言)），未设置时跟随 Windows 显示语言（中文显示简体中文，其余显示英文）。在 PowerShell 或 cmd 中临时切换示例：
+开发脚本的提示语言按以下顺序确定：
+
+1. 设置了 `ARGUS_LOCALE` 时，按该变量。
+2. 未设置时，按 Windows 显示语言，用户设置优先于系统默认。
+
+中文显示为简体中文，其他语言显示为英文。例如，在英文 Windows 上使用中文提示，先在 PowerShell 或 cmd 中运行对应的命令：
 
 ```powershell tab="PowerShell"
 $env:ARGUS_LOCALE = "zh-CN"
@@ -101,7 +105,7 @@ $env:ARGUS_LOCALE = "zh-CN"
 set ARGUS_LOCALE=zh-CN
 ```
 
-批处理文件运行结束后自动恢复控制台代码页；脚本生成的文件（许可声明、README 素材等）按自身语言规则生成，不受提示语言影响。
+该变量不改变应用界面的语言：界面语言取自设置，未设置时取 Windows 显示语言。脚本生成的文件也不受影响，例如第三方许可声明、README 卡片与演示。批处理文件运行结束后，恢复控制台原来的代码页。
 
 ### 开发数据的清除
 
@@ -120,21 +124,15 @@ set ARGUS_LOCALE=zh-CN
 
 ## README 素材
 
-以下命令生成各语言 README（根目录 `README.md` 与 `readme/`）中的图片：
+以下命令生成根目录各语言 README 中的图片：
 
 | 命令 | 生成的内容 |
 | --- | --- |
 | `node scripts/readme-previews.mjs` | 中英文 README 的浅色与深色进程页截图，取自当前发行构建 |
 | `node scripts/readme-features.mjs` | 各语言 README 特性区的浅色与深色操作演示，界面文字取自 `locales/` |
 | `node scripts/supporters.mjs` | 各语言的支持者与致谢卡片，数据取自 `website/src/data/supporters.json` |
-| `node scripts/lang-bar.mjs` | 各语言 README 顶部语言导航的浅色与深色磁贴，文案取自 `scripts/lib/lang-bar.mjs` |
-| `node scripts/site-badge.mjs` | 各语言 README 顶部官网链接的浅色与深色磁贴，文案取自 `scripts/lib/site-badge.mjs` |
 
-操作演示保存在 `docs/images/features/`，语言导航保存在 `docs/images/languages/`，官网链接保存在 `docs/images/website/`。`supporters.mjs`、`lang-bar.mjs` 与 `site-badge.mjs` 同时改写各 README 中对应的区块或链接。
-
-## 使用指南截图
-
-`node scripts/guide-shots.mjs` 用快速构建和 README 预览图的模拟桌面，按深浅两种主题截取使用指南中的界面，保存在 `docs/images/guide/`。窗口为 1280 × 800，像素尺寸随显示器的缩放比例；截取的页面与操作写在 `scripts/lib/guide-shots.mjs`。页面中的写法见[截图](docs-style.md#截图)。
+操作演示保存在 `docs/images/features/`。`supporters.mjs` 同时更新 README 中的卡片区块。
 
 ## README 预览图的生成方式
 
@@ -159,7 +157,6 @@ cargo build -p argus-core --example process_sources --release    # 构建普通�
 node scripts/process-sources.mjs comparison --samples 60 --interval 1000 # 三路交替采集及数值校验
 cargo run -p argus-core --example gpu_memory --release -- <PID>  # 进程显存与原生预算用量对照
 cargo run -p argus-core --example hardware --release             # CPU、传感器、内存、磁盘、网络、GPU、NPU、电池，及全部能量计量与温度区（sensor sources 一行）
-cargo run -p argus-core --example hardware --release -- --details # 逐插槽内存参数和连续六次 GPU 详情采样
 cargo run -p argus-core --example disk_details --release -- 0    # 磁盘 0 的单次详情与查询耗时
 cargo run -p argus-service --example network_cadence --release -- 500 # 既有服务的半秒网络速率对照
 cargo run -p argus-service --example sensor_cadence -- 60        # 既有开发服务的传感器状态、读数与采样延迟
@@ -174,12 +171,11 @@ cargo run -p argus-core --example history --release -- 60        # 记录 60 秒
 cargo run -p argus-core --example history_switch --release -- <历史目录的副本> # 历史页各时间范围（5 分钟至 7 天）按图表宽度查询的耗时
 cargo run -p argus-core --example cpu_identity --release         # CPU 型号、基准频率及其来源、处理器数与 Windows 报告的空闲状态驻留
 cargo run -p argus-core --example process_watch --release        # 用自身启动的辅助进程实测进程观察的记录
-cargo run -p argus-core --example snapshot_trace --release -- record <秒数> <输出文件> # 每秒记录一次快照，匿名后供历史写入回放；改用 check <文件> 校验，keys 列出字段
 cargo run -p argus-service --example sensor_bridge --release     # 传感器快照的序列化耗时、关闭内核传感器时的桥接开销与显卡厂商库的读数
 cargo run -p argus-service --example pawnio_package --release -- <安装包> # 校验 PawnIO 安装包的摘要与 Windows 签名，不运行安装程序
 ```
 
-`pawnio_package` 的参数改为 `--download-check` 时，校验官方下载的安装包。特权服务相关的 `sampling_bridge`、`handle_lockers`、`inspect_process`、`network_provider` 与 `admin_startup` 见[示例程序](../architecture/privileged-service.md#示例程序)。
+`pawnio_package` 的参数改为 `--download-check` 时，校验官方下载的安装包。各示例的作用另见[采集层的示例](../architecture/core.md#示例)。
 
 以下各节说明部分示例的参数与输出。
 
@@ -219,7 +215,6 @@ cargo run -p argus-service --example pawnio_package --release -- <安装包> # �
 | 参数 | 作用 |
 | --- | --- |
 | `--direct` | 对照服务的原始回复 |
-| `--memory` | 输出常规采样中的内存时序、温度和采集状态。搭配 `--direct` 时还可测量两次服务请求合计用时 |
 | `--collector` | 把完整的进程与设备采集纳入客户端路径，检查长耗时的影响 |
 | `--pause` | 中途暂停消费 20 秒，验证独立轮询 |
 
@@ -289,7 +284,9 @@ node scripts/triage-dump.mjs <转储文件>
 - 系统时间与开机时长
 - 出错线程所属进程的映像名
 - 处理器上下文与陷阱帧所在的位置
-- 出错线程栈上指向已加载驱动的地址（`模块+偏移`，由内向外合并连续地址；含过期栈值，按驱动链整体走向判读）
+- 出错线程栈上指向已加载驱动的地址，格式为 `模块+偏移`，由内向外排列，同一模块的连续地址合并为一行
+
+栈上的值包含过期的数据，应按驱动链的整体走向判读，不逐项当作调用帧。没有符号时，只能得到模块与偏移，得不到函数名。
 
 ### 子命令
 

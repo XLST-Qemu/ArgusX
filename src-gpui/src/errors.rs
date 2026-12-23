@@ -1,19 +1,25 @@
 //! Translates structured core and service errors into localized UI strings at
 //! the host/frontend boundary.
 
-use argus_app::settings::transfer::{TransferError, TransferOp};
 use argus_core::actions::ActionError;
 use argus_core::filelock::RestartManagerError;
 use argus_core::handles::{HandleFailure, HandleScanIssue};
-use argus_core::{os_message, tr};
+use argus_core::tr;
 use argus_service::taskmgr::{self, Cause, ConflictDebugger, ConflictKind, TaskmgrDetail};
-use argus_service::{AdminError, DriverError, ForeignDriverReason, ServiceIssue, UnsafeReason};
+use argus_service::{AdminError, DriverError, ServiceIssue, UnsafeReason};
+use serde_json::Value;
 
-use crate::help::{Guided, Help};
-
-/// See [`os_message::win32_text`].
 pub(crate) fn win32_message(code: u32) -> String {
-    os_message::win32_text(code)
+    let raw = windows::core::Error::from_hresult(
+        windows::Win32::Foundation::WIN32_ERROR(code).to_hresult(),
+    )
+    .message();
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        format!("0x{code:08x}")
+    } else {
+        tr!("service.osError", error = trimmed, code = code)
+    }
 }
 
 pub(crate) fn format_handle_scan_issue(issue: &HandleScanIssue) -> String {
@@ -40,31 +46,16 @@ pub(crate) fn format_action_error(error: &ActionError) -> Option<String> {
         ActionError::StartupUnavailable => Some(tr!("startup.unavailable")),
         ActionError::StartupChanged => Some(tr!("startup.changed")),
         ActionError::HandleScan(issue) => Some(format_handle_scan_issue(issue)),
-        ActionError::Os { code } => Some(hresult_message(*code)),
-        ActionError::Shell { code } => Some(shell_message(*code)),
-        ActionError::DesktopShell => Some(tr!("host.desktopShellTerminate")),
-        ActionError::UnexpectedReply => Some(tr!("host.serviceReply")),
+        ActionError::InvalidParameter => Some(tr!("app.invalidRequest")),
+        ActionError::Os(message) => Some(message.clone()),
         ActionError::AccessDenied
         | ActionError::NotFound
         | ActionError::Critical
         | ActionError::CriticalityUnknown
         | ActionError::Refused
         | ActionError::StillSuspended
-        | ActionError::UnsupportedPlatform
-        | ActionError::WindowRejected
-        | ActionError::Failed => None,
+        | ActionError::UnsupportedPlatform => None,
     }
-}
-
-/// Resolved in the host's UI language rather than the service's account.
-/// See [`os_message::hresult_text`].
-pub(crate) fn hresult_message(code: u32) -> String {
-    os_message::hresult_text(code)
-}
-
-/// A code of `SHFileOperationW`'s own, for which the system has no message.
-fn shell_message(code: u32) -> String {
-    format!("SHFileOperation 0x{code:X}")
 }
 
 pub(crate) fn format_handle_failure(failure: &HandleFailure) -> String {
@@ -85,7 +76,7 @@ pub(crate) fn format_handle_failure(failure: &HandleFailure) -> String {
             ActionError::AccessDenied => tr!("service.handles.accessDenied"),
             ActionError::NotFound => tr!("service.handles.targetGone"),
             ActionError::HandleScan(issue) => format_handle_scan_issue(issue),
-            ActionError::Os { code } => hresult_message(*code),
+            ActionError::Os(message) => message.clone(),
             _ => tr!("service.handles.failed"),
         },
         HandleFailure::ServiceIncomplete { service, local } => {
@@ -130,97 +121,63 @@ fn join_local(note: String, local: Option<&HandleFailure>) -> String {
     }
 }
 
+pub(crate) fn format_handle_failure_value(value: &Value) -> Option<String> {
+    if let Some(text) = value.as_str() {
+        return Some(text.to_owned());
+    }
+    serde_json::from_value::<Option<HandleFailure>>(value.clone())
+        .ok()
+        .flatten()
+        .map(|failure| format_handle_failure(&failure))
+}
+
 pub(crate) fn format_restart_manager_error(error: &RestartManagerError) -> String {
     match error {
         RestartManagerError::Failed => tr!("core.fileLock.restartManagerFailed"),
     }
 }
 
-pub(crate) fn format_transfer_error(op: TransferOp, error: &TransferError) -> String {
-    let io_text = || {
-        error
-            .to_io_error()
-            .map(|err| os_message::io_error(&err))
-            .unwrap_or_else(|| tr!("app.failed"))
-    };
-    match (op, error) {
-        (TransferOp::Export, _) => tr!("settings.transfer.error.export", error = io_text()),
-        (_, TransferError::TooLarge) => tr!("settings.transfer.error.tooLarge"),
-        (_, TransferError::NotArgusConfig) => tr!("settings.transfer.error.notConfig"),
-        (_, TransferError::NewerVersion { .. }) => tr!("settings.transfer.error.newerVersion"),
-        (_, TransferError::Corrupt) => tr!("settings.transfer.error.corrupt"),
-        (TransferOp::ImportRead, TransferError::Io { .. }) => {
-            tr!("settings.transfer.error.read", error = io_text())
-        }
-        (TransferOp::ImportApply, TransferError::Io { .. }) => {
-            tr!("settings.transfer.error.apply", error = io_text())
-        }
-        (TransferOp::Restart, _) => tr!("settings.transfer.error.restart", error = io_text()),
+pub(crate) fn format_restart_manager_error_value(value: &Value) -> Option<String> {
+    if let Some(text) = value.as_str() {
+        return Some(text.to_owned());
     }
-}
-
-fn format_unsafe_path(
-    target: String,
-    reason: Option<UnsafeReason>,
-    item: Option<bool>,
-    path: Option<&str>,
-) -> String {
-    match (reason, item, path) {
-        (Some(UnsafeReason::Writable), Some(true), Some(path)) => {
-            tr!(
-                "security.unsafePath.itemWritable",
-                target = target,
-                path = path
-            )
-        }
-        (Some(UnsafeReason::Owner), Some(true), Some(path)) => {
-            tr!(
-                "security.unsafePath.itemOwner",
-                target = target,
-                path = path
-            )
-        }
-        (Some(UnsafeReason::ReparsePoint), Some(true), Some(path)) => {
-            tr!("security.unsafePath.itemLink", target = target, path = path)
-        }
-        (Some(UnsafeReason::Permissions), Some(true), Some(path)) => {
-            tr!(
-                "security.unsafePath.itemPermissions",
-                target = target,
-                path = path
-            )
-        }
-        (Some(UnsafeReason::Writable), Some(false), Some(path)) => {
-            tr!("security.unsafePath.writable", target = target, path = path)
-        }
-        (Some(UnsafeReason::Owner), Some(false), Some(path)) => {
-            tr!("security.unsafePath.owner", target = target, path = path)
-        }
-        (Some(UnsafeReason::ReparsePoint), Some(false), Some(path)) => {
-            tr!("security.unsafePath.link", target = target, path = path)
-        }
-        (Some(UnsafeReason::Permissions), Some(false), Some(path)) => {
-            tr!(
-                "security.unsafePath.permissions",
-                target = target,
-                path = path
-            )
-        }
-        _ => tr!("security.unsafePath.general", target = target),
-    }
+    serde_json::from_value::<Option<RestartManagerError>>(value.clone())
+        .ok()
+        .flatten()
+        .map(|error| format_restart_manager_error(&error))
 }
 
 pub(crate) fn format_service_issue(issue: &ServiceIssue) -> String {
     match issue {
         ServiceIssue::Busy => tr!("service.busy"),
         ServiceIssue::UnsafePath {
-            reason, item, path, ..
-        } => format_unsafe_path(
-            tr!("security.target.service"),
-            *reason,
-            *item,
-            path.as_deref(),
-        ),
+            reason,
+            item,
+            path: Some(path),
+            ..
+        } if reason.is_some() && item.is_some() => {
+            let reason = reason.unwrap();
+            let item = item.unwrap();
+            match (item, reason) {
+                (true, UnsafeReason::Writable) => {
+                    tr!("service.unsafePathItemWritable", path = path)
+                }
+                (true, UnsafeReason::Owner) => tr!("service.unsafePathItemOwner", path = path),
+                (true, UnsafeReason::ReparsePoint) => {
+                    tr!("service.unsafePathItemLink", path = path)
+                }
+                (true, UnsafeReason::Permissions) => {
+                    tr!("service.unsafePathItemPermissions", path = path)
+                }
+                (false, UnsafeReason::Writable) => tr!("service.unsafePathWritable", path = path),
+                (false, UnsafeReason::Owner) => tr!("service.unsafePathOwner", path = path),
+                (false, UnsafeReason::ReparsePoint) => tr!("service.unsafePathLink", path = path),
+                (false, UnsafeReason::Permissions) => {
+                    tr!("service.unsafePathPermissions", path = path)
+                }
+            }
+        }
+        ServiceIssue::UnsafePath { .. } => tr!("service.unsafePath"),
         ServiceIssue::OtherOwner => tr!("service.otherOwner"),
         ServiceIssue::Incompatible => tr!("service.incompatible"),
         ServiceIssue::ForeignService => tr!("service.foreignService"),
@@ -258,6 +215,16 @@ pub(crate) fn format_service_issue(issue: &ServiceIssue) -> String {
     }
 }
 
+pub(crate) fn format_service_issue_value(value: &Value) -> Option<String> {
+    if let Some(text) = value.as_str() {
+        return Some(text.to_owned());
+    }
+    serde_json::from_value::<Option<ServiceIssue>>(value.clone())
+        .ok()
+        .flatten()
+        .map(|issue| format_service_issue(&issue))
+}
+
 pub(crate) fn format_driver_error(error: &DriverError) -> String {
     match error {
         DriverError::Unsupported => {
@@ -267,50 +234,25 @@ pub(crate) fn format_driver_error(error: &DriverError) -> String {
         DriverError::Download => tr!("sensorSetup.download"),
         DriverError::PackageInvalid => tr!("sensorSetup.packageInvalid"),
         DriverError::SignatureInvalid => tr!("sensorSetup.signatureInvalid"),
-        DriverError::ForeignDriver { reason } => match reason {
-            Some(ForeignDriverReason::ServiceType) => tr!("sensorSetup.foreignDriverServiceType"),
-            Some(ForeignDriverReason::DriverPath) => tr!("sensorSetup.foreignDriverPath"),
-            Some(ForeignDriverReason::ThirdPartyLocation) => {
-                tr!("sensorSetup.foreignDriverThirdParty")
-            }
-            Some(ForeignDriverReason::VersionIdentity) => {
-                tr!("sensorSetup.foreignDriverIdentity")
-            }
-            None => tr!("sensorSetup.foreignDriver"),
-        },
+        DriverError::ForeignDriver => tr!("sensorSetup.foreignDriver"),
         DriverError::NotReady => tr!("sensorSetup.notReady"),
-        DriverError::UnsafeDriverPath {
-            reason, item, path, ..
-        } => format_unsafe_path(
-            tr!("security.target.driver"),
-            *reason,
-            *item,
-            path.as_deref(),
-        ),
+        DriverError::UnsafeDriverPath => tr!("sensorSetup.unsafeDriverPath"),
         DriverError::WritableDriverStore => tr!("sensorSetup.writableDriverStore"),
         DriverError::UnsafeSetupPath => tr!("sensorSetup.unsafeSetupPath"),
         DriverError::LegacyLayout => tr!("sensorSetup.legacyLayout"),
         DriverError::DeviceDisabled => tr!("sensorSetup.deviceDisabled"),
-        DriverError::StoreImageMissing => tr!("sensorSetup.storeImageMissing"),
-        DriverError::DriverLoadFailed => tr!("sensorSetup.driverLoadFailed"),
-        DriverError::InstallConflict => tr!("sensorSetup.installConflict"),
-        DriverError::NewerInstalled => tr!("sensorSetup.newerInstalled"),
-        DriverError::MissingDriverImage { path: Some(path) } => {
-            tr!("sensorSetup.missingDriverImagePath", path = path)
-        }
-        DriverError::MissingDriverImage { path: None } => tr!("sensorSetup.missingDriverImage"),
         DriverError::Cancelled => tr!("sensorSetup.cancelled"),
         DriverError::StartTimeout => tr!("sensorSetup.startTimeout"),
-        DriverError::DriverInUse { code } => tr!(
-            "app.sentences",
-            first = tr!("sensorSetup.driverInUse"),
-            second = win32_message(*code)
-        ),
-        DriverError::Reboot { code: Some(code) } => tr!(
-            "app.sentences",
-            first = tr!("sensorSetup.reboot"),
-            second = win32_message(*code)
-        ),
+        DriverError::DriverInUse { code } => {
+            format!(
+                "{} {}",
+                tr!("sensorSetup.driverInUse"),
+                win32_message(*code)
+            )
+        }
+        DriverError::Reboot { code: Some(code) } => {
+            format!("{} {}", tr!("sensorSetup.reboot"), win32_message(*code))
+        }
         DriverError::Reboot { code: None } => tr!("sensorSetup.reboot"),
         DriverError::Service { issue } => format_service_issue(issue),
         DriverError::Text { message } => message.clone(),
@@ -328,6 +270,16 @@ pub(crate) fn format_admin_error(error: &AdminError) -> String {
         AdminError::Service { issue } => format_service_issue(issue),
         AdminError::Text { message } => message.clone(),
     }
+}
+
+pub(crate) fn format_admin_error_value(value: &Value) -> Option<String> {
+    if let Some(text) = value.as_str() {
+        return Some(text.to_owned());
+    }
+    serde_json::from_value::<Option<AdminError>>(value.clone())
+        .ok()
+        .flatten()
+        .map(|error| format_admin_error(&error))
 }
 
 pub(crate) fn format_taskmgr_error(error: &taskmgr::Error) -> String {
@@ -474,17 +426,9 @@ pub(crate) fn format_taskmgr_error(error: &taskmgr::Error) -> String {
         Error::ChangedBeforeRestore => tr!("taskManager.changedBeforeRestore"),
         Error::VerifyFailed => tr!("taskManager.verifyFailed"),
         Error::Service { issue } => format_service_issue(issue),
-        // The text beside a code was formatted where the error arose, perhaps
-        // in an elevated helper; the code is looked up again here.
-        Error::Io {
-            code: Some(code), ..
-        } => win32_message(*code),
-        Error::Hresult { code, .. } => hresult_message(*code as u32),
-        Error::Io {
-            code: None,
-            message,
+        Error::Io { message, .. } | Error::Hresult { message, .. } | Error::Text { message } => {
+            message.clone()
         }
-        | Error::Text { message } => message.clone(),
     }
 }
 
@@ -501,6 +445,7 @@ pub(crate) fn format_taskmgr_detail(detail: &TaskmgrDetail) -> String {
         }
         TaskmgrDetail::Interrupted => tr!("taskManager.status.interrupted"),
         TaskmgrDetail::RecordMissing => tr!("taskManager.status.recordMissing"),
+        TaskmgrDetail::FilesMissing => tr!("taskManager.status.filesMissing"),
         TaskmgrDetail::UnsafeRecovery => tr!("taskManager.status.unsafeRecovery"),
         TaskmgrDetail::DevBuild => tr!("taskManager.status.devBuild"),
         TaskmgrDetail::OtherAccount => tr!("taskManager.status.otherAccount"),
@@ -549,255 +494,11 @@ pub(crate) fn format_taskmgr_detail(detail: &TaskmgrDetail) -> String {
     }
 }
 
-// ---- The guide's section for an error ----------------------------------------
-//
-// Beside each text above, the section of the guide that tells how to resolve
-// the error, for the cards that link to it. Only errors the user can act on
-// have one.
-
-pub(crate) fn service_failure(issue: &ServiceIssue) -> Guided {
-    Guided::new(format_service_issue(issue), service_issue_help(issue))
-}
-
-pub(crate) fn admin_failure(error: &AdminError) -> Guided {
-    Guided::new(format_admin_error(error), admin_error_help(error))
-}
-
-pub(crate) fn taskmgr_failure(error: &taskmgr::Error) -> Guided {
-    Guided::new(format_taskmgr_error(error), taskmgr_error_help(error))
-}
-
-/// A protected folder or something in it that failed the check, and why.
-fn folder_help(reason: Option<UnsafeReason>, item: Option<bool>) -> Help {
-    match (item, reason) {
-        (Some(true), Some(_)) => Help::FolderItems,
-        (Some(false), Some(UnsafeReason::Writable)) => Help::FolderWritable,
-        (Some(false), Some(UnsafeReason::Owner)) => Help::FolderOwner,
-        (Some(false), Some(UnsafeReason::ReparsePoint)) => Help::FolderLink,
-        (Some(false), Some(UnsafeReason::Permissions)) => Help::FolderPermissions,
-        _ => Help::Folders,
+pub(crate) fn format_taskmgr_detail_value(value: &Value) -> Option<String> {
+    if let Some(text) = value.as_str() {
+        return Some(text.to_owned());
     }
-}
-
-pub(crate) fn service_issue_help(issue: &ServiceIssue) -> Option<Help> {
-    match issue {
-        ServiceIssue::UnsafePath { reason, item, .. } => Some(folder_help(*reason, *item)),
-        ServiceIssue::OtherOwner
-        | ServiceIssue::Damaged {
-            other_owner: true, ..
-        } => Some(Help::OtherOwner),
-        ServiceIssue::Damaged {
-            other_owner: false, ..
-        }
-        | ServiceIssue::DamagedOwner => Some(Help::ServiceDamaged),
-        ServiceIssue::Incompatible => Some(Help::ServiceUpdate),
-        ServiceIssue::ForeignService => Some(Help::ForeignService),
-        ServiceIssue::TaskManagerConflict => Some(Help::TaskmgrConflict),
-        ServiceIssue::AdminOutdated => Some(Help::AdminRepair),
-        ServiceIssue::TaskRejected => Some(Help::TaskRejected),
-        ServiceIssue::StartDenied { .. } => Some(Help::ServiceStart),
-        ServiceIssue::Os { code: 5 } => Some(Help::AccessDenied),
-        ServiceIssue::Busy
-        | ServiceIssue::TaskManagerActive
-        | ServiceIssue::TaskManagerFollow
-        | ServiceIssue::Canceled
-        | ServiceIssue::Timeout
-        | ServiceIssue::Os { .. }
-        | ServiceIssue::Text { .. } => None,
-    }
-}
-
-pub(crate) fn admin_error_help(error: &AdminError) -> Option<Help> {
-    match error {
-        AdminError::StandardAccount => Some(Help::StandardAccount),
-        AdminError::Outdated | AdminError::Fallback => Some(Help::AdminRepair),
-        AdminError::Service { issue } => service_issue_help(issue),
-        AdminError::Development
-        | AdminError::Busy
-        | AdminError::RevokedRestartFailed
-        | AdminError::Text { .. } => None,
-    }
-}
-
-pub(crate) fn driver_error_help(error: &DriverError) -> Option<Help> {
-    match error {
-        DriverError::UnsafeDriverPath { reason, item, .. } => Some(folder_help(*reason, *item)),
-        DriverError::UnsafeSetupPath => Some(Help::Folders),
-        DriverError::WritableDriverStore => Some(Help::FolderWritable),
-        DriverError::DeviceDisabled
-        | DriverError::StoreImageMissing
-        | DriverError::DriverLoadFailed
-        | DriverError::InstallConflict
-        | DriverError::NewerInstalled
-        | DriverError::MissingDriverImage { .. }
-        | DriverError::NotReady => Some(Help::SensorDevice),
-        DriverError::Service { issue } => service_issue_help(issue),
-        _ => None,
-    }
-}
-
-pub(crate) fn taskmgr_error_help(error: &taskmgr::Error) -> Option<Help> {
-    use taskmgr::Error;
-    match error {
-        Error::Conflict | Error::AlreadyReplaced => Some(Help::TaskmgrConflict),
-        Error::ProgramBusy { .. } => Some(Help::TaskmgrBusy),
-        Error::RefusedWithCause {
-            cause: Cause::Blocked,
-            ..
-        } => Some(Help::TaskmgrRegistry),
-        Error::Service { issue } => service_issue_help(issue),
-        // A step that failed because of another error: that error's section.
-        Error::PrepareFailed { error }
-        | Error::UiStartFailed { error }
-        | Error::DetachFailed { error }
-        | Error::SelfTestFailed { error }
-        | Error::ProbeFilesFailed { error }
-        | Error::ProbeStartFailed { error }
-        | Error::EntryChangeFailed { error }
-        | Error::RefusedWithCause { error, .. }
-        | Error::RestoreIncomplete { error, .. }
-        | Error::CommitFailed { error, .. } => taskmgr_error_help(error),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::HashSet;
-
-    use argus_service::{AdminError, DriverError, ServiceIssue, UnsafeReason};
-
-    use super::{admin_error_help, driver_error_help, format_driver_error, service_issue_help};
-    use crate::help::Help;
-
-    #[test]
-    fn folder_errors_lead_to_the_section_for_their_reason() {
-        let issue = |reason, item| ServiceIssue::UnsafePath {
-            reason: Some(reason),
-            item: Some(item),
-            path: Some(r"C:\Program Files".into()),
-            code: None,
-        };
-        let mut seen = HashSet::new();
-        for reason in [
-            UnsafeReason::Writable,
-            UnsafeReason::Owner,
-            UnsafeReason::ReparsePoint,
-            UnsafeReason::Permissions,
-        ] {
-            let help = service_issue_help(&issue(reason, false)).unwrap();
-            assert!(seen.insert(help), "{reason:?}");
-            assert_eq!(
-                service_issue_help(&issue(reason, true)),
-                Some(Help::FolderItems)
-            );
-            // The driver's folders are checked the same way and told the same.
-            assert_eq!(
-                driver_error_help(&DriverError::UnsafeDriverPath {
-                    reason: Some(reason),
-                    item: Some(false),
-                    path: None,
-                    code: None,
-                }),
-                Some(help)
-            );
-        }
-        assert_eq!(
-            service_issue_help(&ServiceIssue::UnsafePath {
-                reason: None,
-                item: None,
-                path: None,
-                code: None,
-            }),
-            Some(Help::Folders)
-        );
-        // The administrator card shows the service's issue as its own.
-        assert_eq!(
-            admin_error_help(&AdminError::Service {
-                issue: issue(UnsafeReason::Writable, false)
-            }),
-            Some(Help::FolderWritable)
-        );
-        assert_eq!(
-            service_issue_help(&ServiceIssue::Os { code: 5 }),
-            Some(Help::AccessDenied)
-        );
-        assert_eq!(service_issue_help(&ServiceIssue::Os { code: 2 }), None);
-        assert_eq!(service_issue_help(&ServiceIssue::Canceled), None);
-    }
-
-    #[test]
-    fn pawnio_repair_errors_are_distinct_and_link_to_device_help() {
-        let mut seen = std::collections::HashSet::new();
-        for error in [
-            DriverError::StoreImageMissing,
-            DriverError::DriverLoadFailed,
-            DriverError::InstallConflict,
-            DriverError::NewerInstalled,
-        ] {
-            let message = format_driver_error(&error);
-            assert!(!message.is_empty() && !message.contains("sensorSetup."));
-            assert!(seen.insert(message));
-            assert_eq!(driver_error_help(&error), Some(Help::SensorDevice));
-        }
-    }
-
-    #[test]
-    fn driver_path_errors_include_the_rejected_directory_and_distinct_reasons() {
-        crate::catalog::register();
-        let target = r"C:\Windows\System32\DriverStore";
-        let mut seen = HashSet::new();
-        for item in [false, true] {
-            for reason in [
-                UnsafeReason::Writable,
-                UnsafeReason::Owner,
-                UnsafeReason::ReparsePoint,
-                UnsafeReason::Permissions,
-            ] {
-                let text = format_driver_error(&DriverError::UnsafeDriverPath {
-                    reason: Some(reason),
-                    item: Some(item),
-                    path: Some(target.into()),
-                    code: Some(0x2000_0130),
-                });
-                assert!(text.contains(target), "missing path in: {text}");
-                assert!(
-                    !text.contains("sensorSetup.") && !text.contains("security."),
-                    "unresolved locale key: {text}"
-                );
-                assert!(
-                    seen.insert(text),
-                    "duplicate message for item={item} {reason:?}"
-                );
-            }
-        }
-        let fallback = format_driver_error(&DriverError::UnsafeDriverPath {
-            reason: None,
-            item: None,
-            path: None,
-            code: Some(0x2000_0106),
-        });
-        assert!(!fallback.contains("sensorSetup.") && !fallback.contains("security."));
-        assert!(seen.insert(fallback));
-
-        let missing_file = r"C:\Windows\System32\drivers\PawnIO.sys";
-        let missing_with_path = format_driver_error(&DriverError::MissingDriverImage {
-            path: Some(missing_file.into()),
-        });
-        assert!(
-            missing_with_path.contains(missing_file),
-            "missing path in: {missing_with_path}"
-        );
-        assert!(
-            !missing_with_path.contains("sensorSetup."),
-            "unresolved locale key: {missing_with_path}"
-        );
-        let missing_without_path =
-            format_driver_error(&DriverError::MissingDriverImage { path: None });
-        assert!(
-            !missing_without_path.contains("sensorSetup."),
-            "unresolved locale key: {missing_without_path}"
-        );
-        assert_ne!(missing_with_path, missing_without_path);
-    }
+    serde_json::from_value::<TaskmgrDetail>(value.clone())
+        .ok()
+        .map(|detail| format_taskmgr_detail(&detail))
 }

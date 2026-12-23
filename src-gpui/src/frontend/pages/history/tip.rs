@@ -28,17 +28,6 @@ pub(super) enum TipList {
     Nothing,
 }
 
-/// What the tooltip's list was answered with for its point.
-#[derive(Clone)]
-pub(super) enum TipAnswer {
-    /// The frame of a moment.
-    Frame(Rc<argus_core::history::HistoryFrame>),
-    /// The range table over a bucket.
-    Table(Rc<argus_core::history::HistoryTable>),
-    /// No frame is recorded there.
-    Nothing,
-}
-
 /// The sampling cadence a sample `span` after the one before it shows, to
 /// the half second, so that a sampler waking a little early or late reads
 /// as its cadence: 1 s, or a background one of 5 s.
@@ -55,65 +44,53 @@ fn sample_kind(span: i64) -> String {
     }
 }
 
-impl TipAnswer {
+impl Desktop {
+    /// The trend column follows the topmost lane's reading.
+    /// The process value that goes with a lane's reading (the tooltip ranks by it).
+    /// What a lane's tooltip lists: the processes by the reading's share of
+    /// each, the programs by their processes for the process count, nothing
+    /// for readings no process adds to (a battery's charge, a temperature):
+    /// ranked by CPU instead, they read as their cause.
+    fn history_tip_list(&self, lane: &state::Lane) -> TipList {
+        match self.history_reading(&lane.reading) {
+            Some(reading) if reading.id == "processes" => TipList::Programs,
+            Some(reading) => reading.process.map_or(TipList::Nothing, TipList::Processes),
+            None => TipList::Nothing,
+        }
+    }
+
+    /// The five processes busiest by `key` at point `index`, by name, once
+    /// their answer for that point is in.
     /// The processes the tooltip lists, busiest by `key` first: the point's
     /// under the pointer, or while they are asked for, the last point's. The
     /// list keeps its rows as the pointer moves, rather than emptying for a
     /// moment at every point.
-    ///
-    /// For an adapter's lane (`adapter`), by each process's use of that
-    /// adapter; where some of it was recorded without its adapter (by an
-    /// earlier version), by the use of any adapter instead, which the second
-    /// value says.
-    fn ranking(&self, key: &str, adapter: Option<&str>) -> (Vec<(String, f64)>, bool) {
-        let (processes, seconds): (Vec<&dyn table::Recorded>, _) = match self {
-            TipAnswer::Frame(frame) => (
-                frame
-                    .processes
-                    .iter()
-                    .map(|p| p as &dyn table::Recorded)
-                    .collect(),
-                None,
-            ),
-            // A range answer holds totals over the time recorded.
-            TipAnswer::Table(table) => (
-                table
-                    .processes
-                    .iter()
-                    .map(|p| p as &dyn table::Recorded)
-                    .collect(),
-                Some(table.recorded as f64 / 1000.),
-            ),
-            TipAnswer::Nothing => (Vec::new(), None),
+    fn history_tip_ranking(&self, key: &str) -> Vec<(String, f64)> {
+        let Some((_, answer)) = &self.perf.history.tip else {
+            return Vec::new();
         };
-        let by_adapter =
-            adapter.filter(|id| processes.iter().all(|process| process.gpu_on(id).is_some()));
+        // A range answer holds totals over the time recorded.
+        let seconds = answer["recorded"].as_f64().map(|ms| ms / 1000.);
         let mut by_name: Vec<(String, f64)> = Vec::new();
-        for process in processes {
-            let value = match by_adapter {
-                Some(id) => process.gpu_on(id),
-                None => table::process_value(process, key, seconds),
-            };
-            let Some(value) = value else {
+        for process in values(&answer["processes"]) {
+            let Some(value) = table::process_value(process, key, seconds) else {
                 continue;
             };
-            let name = process.name();
+            let name = text(process, "name").to_owned();
             match by_name
                 .iter_mut()
-                .find(|(n, _)| n.eq_ignore_ascii_case(name))
+                .find(|(n, _)| n.eq_ignore_ascii_case(&name))
             {
                 Some((_, sum)) => *sum += value,
-                None => by_name.push((name.to_owned(), value)),
+                None => by_name.push((name, value)),
             }
         }
         by_name.retain(|(_, v)| *v > 0.);
         by_name.sort_by(|a, b| b.1.total_cmp(&a.1));
         by_name.truncate(TIP_PROCESSES);
-        (by_name, adapter.is_some() && by_adapter.is_none())
+        by_name
     }
-}
 
-impl Desktop {
     /// Asks for the processes of the point under the pointer: its frame, or for
     /// a bucket the range table over it.
     pub(super) fn history_ask_tip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -127,17 +104,13 @@ impl Desktop {
             return;
         };
         let point = (points.ts[index], points.span[index]);
-        let Some(reading) = self
+        let list = self
             .perf
             .history
             .lanes
             .iter()
             .find(|l| l.id == hover.lane)
-            .and_then(|lane| self.history_reading(&lane.reading))
-        else {
-            return;
-        };
-        let (list, trend) = (reading.tip, reading.trend);
+            .map_or(TipList::Nothing, |lane| self.history_tip_list(lane));
         // Buckets use a range table, except when the list counts processes by program.
         let frame_of = point.1 <= FRAME || points.single(index) || list == TipList::Programs;
         let frame = points.frame[index];
@@ -149,27 +122,19 @@ impl Desktop {
         }
         if self.options.fixture.is_some() {
             // A fixture holds one frame and one range table.
-            let given = &self.held.history_given;
             let answer = if frame_of {
-                match &given.frame {
-                    Heard::NotYet => None,
-                    Heard::Nothing => Some(TipAnswer::Nothing),
-                    Heard::Told(frame) => Some(TipAnswer::Frame(frame.clone())),
-                }
+                self.data.get("historyFrame")
             } else {
-                given
-                    .table
-                    .as_ref()
-                    .map(|given| TipAnswer::Table(given.table.clone()))
+                self.data.get("historyTable")
             };
-            self.perf.history.tip = answer.map(|answer| (point, answer));
+            self.perf.history.tip = answer.map(|answer| (point, answer.clone()));
             return;
         }
         if frame_of {
             let ts = if frame > 0 { frame } else { point.0 };
             self.request(
                 crate::app_command::AppCommand::HistoryFrame { ts },
-                Some(Answer::HistoryTip),
+                Some("historyTip"),
                 crate::app_command::RequestMeta {
                     history_tip: Some(point),
                     generation: Some(generation),
@@ -179,16 +144,22 @@ impl Desktop {
                 cx,
             );
         } else {
-            // Only the totals are used. A tooltip column such as gpuMem
-            // need not be a supported trend key.
+            let lane = self
+                .perf
+                .history
+                .lanes
+                .iter()
+                .find(|l| l.id == hover.lane)
+                .cloned();
+            let trend = lane.map_or("cpu", |lane| self.history_trend_of(&lane));
             self.request(
                 crate::app_command::AppCommand::HistoryTable {
                     from: point.0,
                     to: point.0 + point.1,
                     trend: trend.to_owned(),
-                    points: 0,
+                    points: 1,
                 },
-                Some(Answer::HistoryTip),
+                Some("historyTip"),
                 crate::app_command::RequestMeta {
                     history_tip: Some(point),
                     generation: Some(generation),
@@ -258,12 +229,11 @@ impl Desktop {
             Some(index) => {
                 let start = points.ts[index];
                 let length = points.span[index];
-                let (time, kind, split) = if points.single(index) {
+                let (time, kind) = if points.single(index) {
                     let cadence = self.perf.history.run.is_none_or(|run| start != run.first);
                     (
                         moment_label(start, true),
                         cadence.then(|| sample_kind(length)),
-                        false,
                     )
                 } else if length <= FRAME && self.perf.history.source == Source::System {
                     (
@@ -273,25 +243,24 @@ impl Desktop {
                         } else {
                             "history.tip.frame"
                         })),
-                        false,
                     )
                 } else {
-                    let (time, split) = span_label(start, start + length, length < MINUTE);
-                    (time, Some(label("history.tip.average")), split)
+                    (
+                        range_label(start, start + length, length < MINUTE),
+                        Some(label("history.tip.average")),
+                    )
                 };
-                // A span across the change of the offset gives each end its
-                // own (`span_label`); other times carry the start's while
-                // the chart spans such a change.
                 rows.push(head(
-                    with_offset(time, start, self.history_offsets_differ() && !split),
+                    with_offset(time, start, self.history_offsets_differ()),
                     kind,
                 ));
-                let primary = self.history_reading(&lane.reading);
-                let overlay = lane
-                    .overlay
-                    .as_deref()
-                    .and_then(|id| self.history_reading(id));
-                for reading in [primary, overlay].into_iter().flatten() {
+                let mut readings = vec![self.history_reading(&lane.reading)];
+                readings.push(
+                    lane.overlay
+                        .as_deref()
+                        .and_then(|id| self.history_reading(id)),
+                );
+                for reading in readings.into_iter().flatten() {
                     let value = reading
                         .value(points, index)
                         .map(|v| reading.format(v, bits))
@@ -402,31 +371,10 @@ impl Desktop {
                         .child(div().size(px(16.)).flex_shrink_0())
                         .child("\u{a0}")
                 };
-                match primary.map_or(TipList::Nothing, |reading| reading.tip) {
+                match self.history_tip_list(lane) {
                     TipList::Processes(key) => {
-                        let adapter = primary.and_then(|reading| reading.adapter.as_deref());
-                        let (ranked, all_adapters) = self
-                            .perf
-                            .history
-                            .tip
-                            .as_ref()
-                            .map(|(_, answer)| answer.ranking(key, adapter))
-                            .unwrap_or_default();
+                        let ranked = self.history_tip_ranking(key);
                         let mut column = list();
-                        let note = match key {
-                            "gpuMem" => Some("history.tip.gpuMemoryPeaks"),
-                            _ if all_adapters => Some("history.tip.allGpus"),
-                            _ => None,
-                        };
-                        if let Some(note) = note {
-                            column = column.child(
-                                div()
-                                    .w_full()
-                                    .text_size(theme::font(11.))
-                                    .text_color(p.faint)
-                                    .child(label(note)),
-                            );
-                        }
                         for slot in 0..TIP_PROCESSES {
                             column = column.child(match ranked.get(slot) {
                                 Some((name, value)) => {
@@ -435,27 +383,30 @@ impl Desktop {
                                 None => blank(),
                             });
                         }
-                        // Older frames and recordings with process GPU data off
-                        // have no memory breakdown.
-                        if key != "gpuMem" || !ranked.is_empty() {
-                            rows.push(column.into_any_element());
-                        }
+                        rows.push(column.into_any_element());
                     }
                     TipList::Programs => {
                         // The latest frame answered (`history_ask_tip`): kept
                         // while the one for this point is on its way, as the
                         // processes' ranking is, so the rows do not empty and
                         // fill again with every step of the pointer.
-                        let answer = match &self.perf.history.tip {
-                            Some((_, TipAnswer::Frame(frame))) => Some(frame),
-                            _ => None,
-                        };
+                        let answer = self
+                            .perf
+                            .history
+                            .tip
+                            .as_ref()
+                            .map(|(_, answer)| answer)
+                            .filter(|answer| answer["system"].is_object());
                         let programs: Vec<(String, u64)> = answer
-                            .map(|frame| {
-                                frame
-                                    .programs
+                            .map(|answer| {
+                                values(&answer["programs"])
                                     .iter()
-                                    .map(|program| (program.name.clone(), u64::from(program.count)))
+                                    .filter_map(|program| {
+                                        Some((
+                                            text(program, "name").to_owned(),
+                                            program["count"].as_u64()?,
+                                        ))
+                                    })
                                     .collect()
                             })
                             .unwrap_or_default();
@@ -474,15 +425,9 @@ impl Desktop {
                             // The other programs, and the processes they have:
                             // a row of its own, kept while not known, so the
                             // tooltip keeps its height.
-                            let rest = answer.and_then(|frame| {
-                                let distinct = u64::from(frame.program_count);
-                                let total = frame
-                                    .system
-                                    .get("processes")
-                                    .copied()
-                                    .flatten()
-                                    .filter(|processes| processes.is_finite())
-                                    .unwrap_or(0.);
+                            let rest = answer.and_then(|answer| {
+                                let distinct = answer["programCount"].as_u64().unwrap_or(0);
+                                let total = answer["system"]["processes"].as_f64().unwrap_or(0.);
                                 let listed: u64 = programs[..shown].iter().map(|(_, n)| n).sum();
                                 (distinct > shown as u64).then(|| {
                                     (distinct - shown as u64, (total - listed as f64).max(0.))
@@ -570,121 +515,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::super::readings::{Channel, catalogue, watch_catalogue};
-    use super::{TipAnswer, TipList, cadence_ms, table};
-    use crate::frontend::theme::Palette;
-    use argus_core::history::{FrameProcess, HistoryFrame, HistoryTable, TableProcess};
-    use std::rc::Rc;
-
-    #[test]
-    fn only_matching_process_metrics_get_a_tooltip_list() {
-        crate::catalog::register();
-        let channels = [
-            "disk.0.read",
-            "disk.0.write",
-            "nic.1.receive",
-            "nic.1.send",
-            "gpu.2.util",
-            "gpu.2.dedicated",
-            "gpu.2.shared",
-            "gpu.2.temp",
-            "gpu.2.hotspot",
-            "gpu.2.memoryTemp",
-            "memoryTemp",
-            "gpu.2.power",
-            "gpu.2.clock",
-            "gpu.2.fan",
-        ]
-        .map(|key| Channel {
-            key: key.into(),
-            ..Default::default()
-        });
-        let palette = Palette::default();
-        let readings = catalogue(&channels, &palette, None);
-        let reading = |id: &str| readings.iter().find(|r| r.id == id).unwrap();
-        for (id, key) in [
-            ("cpu", "cpu"),
-            ("memUsed", "mem"),
-            ("disk", "disk"),
-            ("network", "net"),
-            ("gpu", "gpu"),
-            ("gpu.2.util", "gpu"),
-        ] {
-            assert_eq!(reading(id).tip, TipList::Processes(key), "{id}");
-            assert_eq!(reading(id).process_curve(), Some(key), "{id}");
-        }
-        assert_eq!(reading("processes").tip, TipList::Programs);
-        let memory = reading("gpu.2.dedicated");
-        assert_eq!(memory.tip, TipList::Processes("gpuMem"));
-        assert_eq!(memory.trend, "gpu");
-        assert_eq!(memory.process_curve(), None);
-        assert_eq!(memory.adapter, None);
-        for (id, trend) in [
-            ("memCompressed", "mem"),
-            ("commitUsed", "mem"),
-            ("memCached", "mem"),
-            ("pagedPool", "mem"),
-            ("nonpagedPool", "mem"),
-            ("memoryTemp", "mem"),
-            ("cpuKernel", "cpu"),
-            ("cpuClock", "cpu"),
-            ("cpuTemp", "cpu"),
-            ("cpuVoltage", "cpu"),
-            ("cpuPower", "cpu"),
-            ("disk.0", "disk"),
-            ("nic.1", "net"),
-            ("gpu.2.shared", "gpu"),
-            ("gpu.2.temp", "gpu"),
-            ("gpu.2.hotspot", "gpu"),
-            ("gpu.2.memoryTemp", "gpu"),
-            ("gpu.2.power", "gpu"),
-            ("gpu.2.clock", "gpu"),
-            ("gpu.2.fan", "gpu"),
-        ] {
-            assert_eq!(reading(id).trend, trend, "{id}");
-            assert_eq!(reading(id).tip, TipList::Nothing, "{id}");
-        }
-        for r in watch_catalogue(&palette) {
-            assert_eq!(r.tip, TipList::Nothing, "{}", r.id);
-        }
-    }
-
-    #[test]
-    fn dedicated_memory_ranks_recorded_peaks_in_bytes_even_for_idle_apps() {
-        crate::catalog::register();
-        let process = |name: &str, gpu, gpu_mem| FrameProcess {
-            name: name.into(),
-            gpu,
-            gpu_mem,
-            ..Default::default()
-        };
-        let frame = TipAnswer::Frame(Rc::new(HistoryFrame {
-            processes: vec![
-                process("Busy", 80., Some(4096)),
-                process("Idle", 0., Some(3072)),
-                process("IDLE", 0., Some(2048)),
-                process("Unknown", 90., None),
-                process("Empty", 0., Some(0)),
-            ],
-            ..Default::default()
-        }));
-        let (ranked, fallback) = frame.ranking("gpuMem", None);
-        assert!(!fallback);
-        assert_eq!(ranked, [("Idle".into(), 5120.), ("Busy".into(), 4096.)]);
-        assert_eq!(
-            table::format_process("gpuMem", 5120., false),
-            crate::frontend::theme::memory(5120.)
-        );
-        let range = TipAnswer::Table(Rc::new(HistoryTable {
-            recorded: 60_000,
-            processes: vec![TableProcess {
-                name: "Idle".into(),
-                gpu_mem: Some(8192),
-                ..Default::default()
-            }],
-        }));
-        assert_eq!(range.ranking("gpuMem", None).0, [("Idle".into(), 8192.)]);
-    }
+    use super::cadence_ms;
 
     #[test]
     fn a_sample_reads_as_its_cadence_however_early_or_late() {

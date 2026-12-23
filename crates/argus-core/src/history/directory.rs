@@ -73,7 +73,7 @@ fn choose_directory(default: &Path, selected: Option<&Path>) -> io::Result<PathB
     let actual = if fs::read_dir(dir)?.next().transpose()?.is_none() {
         dir.into()
     } else {
-        let child = dir.join("Argus History");
+        let child = dir.join("ArgusX History");
         match fs::create_dir(&child) {
             Ok(()) => (),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
@@ -93,26 +93,6 @@ fn choose_directory(default: &Path, selected: Option<&Path>) -> io::Result<PathB
     };
     mark(&actual)?;
     Ok(actual)
-}
-
-/// Deletes what Argus keeps in the history folder `dir`: its records and
-/// observations, then its marker, and the folder itself once nothing else is
-/// left in it. Files of the user's own stay, and so does the folder that
-/// holds them; a folder without the marker is not Argus's, and nothing in it
-/// is touched. Recording into `dir` must have stopped.
-pub fn remove_directory(dir: &Path) -> io::Result<()> {
-    if !marked(dir)? {
-        return Ok(());
-    }
-    migration::recover(dir)?;
-    super::files::clear(dir)?;
-    super::watch::WatchRecorder::delete_saved(dir)
-        .map_err(|_| io::Error::other("observation cleanup failed"))?;
-    fs::remove_file(dir.join(MARKER))?;
-    match fs::remove_dir(dir) {
-        Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => Ok(()),
-        result => result,
-    }
 }
 
 fn marked(dir: &Path) -> io::Result<bool> {
@@ -184,19 +164,13 @@ fn probe_suffix() -> io::Result<String> {
     }
 }
 
-/// Checks that the records can go to `destination`: by writing a probe file
-/// there and, when this run is elevated, by asking whether Argus started
-/// with standard rights could keep it too (`standard_access`).
 pub fn validate_directory(current: &Path, destination: &Path) -> io::Result<()> {
     distinct(current, destination)?;
     let _owner = owned_directory(destination)?;
     let id = probe_suffix()?;
     let probe = destination.join(format!(".argus-write-{id}"));
     let mut file = fs::File::create_new(&probe)?;
-    let result = file
-        .write_all(b"Argus")
-        .and_then(|()| file.sync_all())
-        .and_then(|()| super::standard_access::check(destination, &file));
+    let result = file.write_all(b"Argus").and_then(|()| file.sync_all());
     drop(file);
     let cleanup = fs::remove_file(probe);
     result.and(cleanup)

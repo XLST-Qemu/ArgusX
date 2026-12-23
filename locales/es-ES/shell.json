@@ -11,25 +11,43 @@
     "services": "Servicios",
     "startup": "Inicio",
     "network": "Conexiones",
+    "vram": "VRAM",
     "history": "Historial",
-    "components": "Componentes",
+    "dpc": "Latencia DPC",
+    "governor": "Gobernador",
+    "memoryTiming": "Tiempos de memoria",
     "settings": "Configuración",
-    "about": "Acerca de"
+    "about": "Acerca de",
+    "memory": "Memoria"
   },
   "pageTitle": "{page} (Ctrl+{key})",
   "elevation": {
     "admin": "Administrador",
+    "adminHint": "ArgusX se ejecuta como administrador y puede ver y finalizar casi todos los procesos",
     "service": "Servicio privilegiado",
-    "standard": "Usuario estándar"
+    "serviceHint": "ArgusX se ejecuta como usuario estándar; el servicio privilegiado realiza lo que necesita derechos de administrador",
+    "standard": "Usuario estándar",
+    "standardHint": "Se necesitan permisos de administrador para leer la información de algunos procesos del sistema o finalizarlos"
   },
   "interval": {
     "label": "Frecuencia de actualización",
     "option": "Cada {seconds} s"
   },
   "background": {
+    "confirm": {
+      "minimized": {
+        "title": "¿Actualizar más a menudo mientras está minimizado?",
+        "body": "Mientras su ventana esté minimizada, ArgusX muestreará cada proceso y sensor cada {seconds} s. Los intervalos inferiores a 5 segundos aumentan notablemente el uso y el consumo de energía del CPU, especialmente con la batería. El historial y las reglas funcionan bien en los 5 segundos predeterminados."
+      },
+      "tray": {
+        "title": "¿Actualizar más a menudo en la bandeja?",
+        "body": "Mientras está oculto en la bandeja, ArgusX toma muestras de todos los procesos y datos de hardware cada {seconds} s. Los intervalos inferiores a 5 segundos aumentan notablemente el uso de CPU y el consumo de energía, especialmente al usar la batería. El historial y las reglas funcionan con el intervalo predeterminado de 5 segundos."
+      },
+      "accept": "Usar {seconds} s de todos modos"
+    },
     "notice": {
       "minimized": "Mientras la ventana está minimizada, el intervalo de actualización pasa de {from} s a {to} s para reducir el consumo en segundo plano.",
-      "tray": "Mientras Argus permanece en la bandeja, el intervalo de actualización pasa de {from} s a {to} s para reducir el consumo en segundo plano.",
+      "tray": "Mientras ArgusX permanece en la bandeja, el intervalo de actualización pasa de {from} s a {to} s para reducir el consumo en segundo plano.",
       "adjust": "Ajustar",
       "quiet": "No volver a avisar"
     }
@@ -67,7 +85,6 @@
   },
   "search": {
     "processes": "Buscar nombre, PID, ruta o servicio",
-    "short": "Buscar",
     "clear": "Borrar búsqueda"
   },
   "viewMode": {
@@ -79,9 +96,6 @@
     },
     "list": {
       "label": "Lista"
-    },
-    "treemap": {
-      "label": "Distribución"
     }
   },
   "status": {
@@ -96,21 +110,7 @@
     "holdHint": "Mantenga pulsada Ctrl en las páginas Procesos y Rendimiento para pausar brevemente",
     "interval": "Actualiza cada {seconds} s",
     "version": "v{version}",
-    "versionHint": "Argus {version} · {build}\nHaga clic para ver las novedades de esta versión; haga clic derecho para copiar el número de versión"
-  },
-  "star": {
-    "title": "Dar una estrella a Argus en GitHub",
-    "body": "Argus es gratuito y de código abierto. Una estrella en GitHub ayuda a que más personas lo descubran e impulsa su desarrollo.",
-    "open": "Dar estrella en GitHub",
-    "quiet": "No volver a avisar",
-    "off": "El recordatorio de estrella se ha desactivado. Puede volver a activarse en Configuración.",
-    "settings": "Abrir Configuración"
-  },
-  "portable": {
-    "title": "Esta es la versión portátil",
-    "body": "La versión portátil no incluye actualizaciones integradas, acceso directo en Inicio ni entrada de desinstalación en Windows. Si activas el servicio privilegiado, el inicio como administrador o el reemplazo del Administrador de tareas, límpialos en Ajustes antes de eliminar el archivo; para uso diario se recomienda la versión instalada (se conservan ajustes e historial).",
-    "website": "Descargar desde el sitio web",
-    "github": "Descargar desde GitHub"
+    "versionHint": "ArgusX {version} · {build}\nHaga clic para ver las novedades de esta versión; haga clic derecho para copiar el número de versión"
   },
   "pickWindow": {
     "label": "Buscar proceso de una ventana",

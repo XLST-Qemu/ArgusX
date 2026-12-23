@@ -9,27 +9,39 @@
 //! shrink to that with their next save, and every version saves on its first
 //! start (`seen_version`).
 
-mod closing;
 mod graphics;
-mod monitors;
 mod store;
-pub mod transfer;
+mod transfer;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use argus_core::dpc::DpcThresholds;
 use argus_core::history::{HistoryDetail, HistoryLimit, HistoryOptions, RecordGroups, Recording};
 use argus_core::i18n::Locale;
-use argus_core::rules::ProcessRule;
-pub use closing::ShownMonitors;
+use argus_core::memory::{
+    MAX_CLEAN_LOG_ENTRIES, MemoryCleanLogEntry, MemoryCleanPreset, MemoryCleanReport,
+    MemoryCleanTargets,
+};
+use argus_core::rules::{LaunchAction, MemoryGuardConfig, ProBalanceConfig, ProcessRule};
+use argus_core::scheduling::is_valid_thread_priority;
 pub use graphics::{GraphicsAdapter, SelectedAdapter, adapter_ordinals};
-pub use monitors::{DesktopMonitorPatch, TaskbarMonitorPatch, ThresholdsPatch};
 use serde::{Deserialize, Serialize};
-#[cfg(test)]
-use store::saved;
-pub use store::{HistoryLeftBehind, SettingsStore, SettingsView, Unsaved};
+pub(crate) use store::write as write_atomic;
+pub use store::{SettingsStore, SettingsView};
+pub use transfer::{
+    FORMAT_VERSION as CONFIG_FORMAT_VERSION, ImportedConfig, export as export_config,
+    keep_local, merge_preferences, merge_settings, parse as parse_config,
+};
 
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Escape";
+pub const DEFAULT_GAMEMODE_HOTKEY: &str = "Ctrl+Alt+G";
+pub const DEFAULT_MEMORY_HOTKEY: &str = "Ctrl+Alt+M";
+/// Number of scheduling profiles kept by Governor.
+pub const PROFILE_COUNT: usize = 4;
+/// Refresh cadences offered by Governor, ms.
+pub const GOVERNOR_INTERVALS: [u64; 7] = [250, 500, 1000, 2000, 5000, 10_000, 30_000];
 /// The cadences on offer while minimized or in the tray, ms (Settings and the
 /// onboarding offer the same list).
 pub const BACKGROUND_INTERVALS: [u64; 6] = [500, 1000, 2000, 5000, 10_000, 30_000];
@@ -69,8 +81,8 @@ impl From<Language> for String {
     }
 }
 
-/// The color theme: light, dark, or the Windows app mode. Stored as its name;
-/// one this version does not know reads as `System`.
+/// The color theme: light, dark, pure black, or the Windows app mode. Stored
+/// as its name; one this version does not know reads as `System`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(from = "String", into = "String")]
 pub enum Theme {
@@ -78,6 +90,13 @@ pub enum Theme {
     System,
     Light,
     Dark,
+    Black,
+}
+
+impl Theme {
+    pub fn is_black(self) -> bool {
+        matches!(self, Self::Black)
+    }
 }
 
 impl From<String> for Theme {
@@ -85,6 +104,7 @@ impl From<String> for Theme {
         match name.as_str() {
             "light" => Theme::Light,
             "dark" => Theme::Dark,
+            "black" => Theme::Black,
             _ => Theme::System,
         }
     }
@@ -96,15 +116,15 @@ impl From<Theme> for String {
             Theme::System => "system",
             Theme::Light => "light",
             Theme::Dark => "dark",
+            Theme::Black => "black",
         }
         .into()
     }
 }
 
 /// What the tray icon shows: the app's icon, or the CPU load live as the
-/// recent samples (`Load`), as the share of a hundred dots, as a figure, or
-/// as a runner whose pace follows the load. Stored as its name; one this
-/// version does not know reads as the default.
+/// recent samples (`Load`), as the share of a hundred dots, or as a figure.
+/// Stored as its name; one this version does not know reads as the default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(from = "String", into = "String")]
 pub enum TrayIcon {
@@ -113,7 +133,6 @@ pub enum TrayIcon {
     Load,
     Share,
     Number,
-    Runner,
 }
 
 impl From<String> for TrayIcon {
@@ -123,7 +142,6 @@ impl From<String> for TrayIcon {
             "load" => TrayIcon::Load,
             "share" => TrayIcon::Share,
             "number" => TrayIcon::Number,
-            "runner" => TrayIcon::Runner,
             _ => Self::default(),
         }
     }
@@ -136,63 +154,10 @@ impl From<TrayIcon> for String {
             TrayIcon::Load => "load",
             TrayIcon::Share => "share",
             TrayIcon::Number => "number",
-            TrayIcon::Runner => "runner",
         }
         .into()
     }
 }
-
-/// What a right click on the tray icon opens. Stored as its name; one this
-/// version does not know reads as the default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(from = "String", into = "String")]
-pub enum TrayMenu {
-    /// The quick panel: readings, the busiest processes and common actions.
-    #[default]
-    Panel,
-    /// The system menu with the common actions only.
-    Menu,
-}
-
-impl From<String> for TrayMenu {
-    fn from(name: String) -> Self {
-        match name.as_str() {
-            "menu" => TrayMenu::Menu,
-            _ => TrayMenu::Panel,
-        }
-    }
-}
-
-impl From<TrayMenu> for String {
-    fn from(menu: TrayMenu) -> Self {
-        match menu {
-            TrayMenu::Panel => "panel",
-            TrayMenu::Menu => "menu",
-        }
-        .into()
-    }
-}
-
-/// A change to the tray's settings (`commands::set_tray`): each one given
-/// changes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TrayPatch {
-    /// Whether the icon shows (`Settings::tray_visible`).
-    pub visible: Option<bool>,
-    pub icon: Option<TrayIcon>,
-    pub card: Option<bool>,
-    pub menu: Option<TrayMenu>,
-}
-
-pub use argus_core::monitors::{
-    ColorMode, DEFAULT_LABEL_COLOR, DEFAULT_VALUE_COLOR, Decimals, DeskGrouping, DeskLayout,
-    DeskStyle, DesktopMonitor, LIMIT_HOLDS, Limit, MAX_AVERAGE, MAX_TASKBAR_NAME,
-    MAX_TASKBAR_OFFSET, MONITOR_OPACITIES, Metric, Reading, TASKBAR_FONT_WEIGHTS, TaskbarMonitor,
-    TaskbarOffsets, TaskbarPlace, TaskbarSize, TaskbarStyle, Thresholds, ValueFormat, font_family,
-    lenient_metrics, lenient_monitor, lenient_order, normalize_hex_color, parse_hex_color,
-    taskbar_name, taskbar_names, taskbar_swapped,
-};
 
 /// Which releases count as updates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -216,7 +181,334 @@ pub enum UpdateRoute {
     Proxy,
 }
 
-/// Groups of settings in it (the monitors, what history records) are saved
+/// A named affinity preset: a group-0 mask and the CPU sets it selects.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AffinityMask {
+    pub id: String,
+    pub name: String,
+    pub mask: u64,
+    pub cpu_sets: Vec<u32>,
+}
+
+/// One Governor scheduling profile: ordinary process rules, Game Mode rules,
+/// and reusable affinity/CPU-set presets.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GovernorProfile {
+    /// Empty uses the localized `"Profile N"`.
+    pub name: String,
+    pub rules: Vec<ProcessRule>,
+    pub gamemode_rules: Vec<ProcessRule>,
+    pub masks: Vec<AffinityMask>,
+    /// Isolation-zone logical processors (group 0 bitmask) for core rules;
+    /// 0 turns core isolation off.
+    pub core_isolation_mask: u64,
+}
+
+impl GovernorProfile {
+    /// Validates and sanitizes an imported or edited profile before persisting.
+    pub fn validate_and_normalize(&mut self) -> Result<(), String> {
+        const MAX_RULES: usize = 512;
+        const MAX_MASKS: usize = 128;
+        const MAX_CPU_SETS: usize = 1024;
+        const MAX_TEXT: usize = 256;
+
+        if self.name.len() > MAX_TEXT {
+            return Err("profile name is too long".into());
+        }
+        if self.rules.len() > MAX_RULES || self.gamemode_rules.len() > MAX_RULES {
+            return Err("profile exceeds maximum rule count".into());
+        }
+        if self.masks.len() > MAX_MASKS {
+            return Err("profile exceeds maximum mask count".into());
+        }
+        for (idx, mask) in self.masks.iter_mut().enumerate() {
+            if mask.name.len() > MAX_TEXT || mask.id.len() > MAX_TEXT {
+                return Err("affinity mask name or id is too long".into());
+            }
+            if mask.cpu_sets.len() > MAX_CPU_SETS {
+                return Err("affinity mask exceeds maximum CPU set count".into());
+            }
+            if mask.id.trim().is_empty() {
+                mask.id = format!("mask-{idx}");
+            }
+        }
+        for list in [&mut self.rules, &mut self.gamemode_rules] {
+            for (idx, rule) in list.iter_mut().enumerate() {
+                if rule.name.len() > MAX_TEXT
+                    || rule.id.len() > MAX_TEXT
+                    || rule.service.as_ref().is_some_and(|s| s.len() > MAX_TEXT)
+                {
+                    return Err("rule pattern is too long".into());
+                }
+                if rule.id.trim().is_empty() {
+                    rule.id = format!("rule-{idx}");
+                }
+                if rule.affinity == Some(0) {
+                    rule.affinity = None;
+                }
+                if rule
+                    .cpu_sets
+                    .as_ref()
+                    .is_some_and(|s| s.len() > MAX_CPU_SETS)
+                {
+                    return Err("rule CPU sets exceed maximum count".into());
+                }
+                if rule.io_priority.is_some_and(|p| !p.settable()) {
+                    return Err("rule specifies kernel-reserved I/O priority".into());
+                }
+                if let Some(cap) = &mut rule.cpu_cap {
+                    if !cap.is_finite() || !(*cap >= 0.1 && *cap <= 100.0) {
+                        return Err("rule specifies an out-of-range CPU cap".into());
+                    }
+                    *cap = (*cap * 10.0).round() / 10.0;
+                }
+                if rule
+                    .memory_cap_mb
+                    .is_some_and(|mb| mb == 0 || mb > 16 * 1024 * 1024)
+                {
+                    return Err("rule specifies an invalid memory cap".into());
+                }
+                if rule.scheduling_class.is_some_and(|class| class > 9) {
+                    return Err("rule specifies an invalid time slice class".into());
+                }
+                if let Some(cond) = &mut rule.when {
+                    cond.normalize();
+                    if !cond.has_threshold() {
+                        rule.when = None;
+                    }
+                }
+                rule.restore_job_quota = false;
+                if rule.threads.len() > 64 {
+                    return Err("rule exceeds maximum thread rule count".into());
+                }
+                for tr in &rule.threads {
+                    if tr.description.len() > MAX_TEXT || tr.module.len() > MAX_TEXT {
+                        return Err("thread rule pattern is too long".into());
+                    }
+                    if tr.priority.is_some_and(|p| !is_valid_thread_priority(p)) {
+                        return Err("thread rule specifies an invalid Win32 thread priority".into());
+                    }
+                    if tr.cpu_sets.as_ref().is_some_and(|s| s.len() > MAX_CPU_SETS) {
+                        return Err("thread rule CPU sets exceed maximum count".into());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Game Mode configuration: toggle hotkey and programs launched on enter/exit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Gamemode {
+    #[serde(deserialize_with = "lenient_gamemode_hotkey")]
+    pub hotkey: String,
+    pub hotkey_enabled: bool,
+    pub on_enable: Vec<LaunchAction>,
+    pub on_disable: Vec<LaunchAction>,
+}
+
+impl Default for Gamemode {
+    fn default() -> Self {
+        Self {
+            hotkey: DEFAULT_GAMEMODE_HOTKEY.into(),
+            hotkey_enabled: false,
+            on_enable: Vec::new(),
+            on_disable: Vec::new(),
+        }
+    }
+}
+
+/// User-editable part of the memory cleaner page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MemoryCleanerPrefs {
+    #[serde(deserialize_with = "lenient_memory_preset")]
+    pub preset: MemoryCleanPreset,
+    #[serde(deserialize_with = "lenient_default")]
+    pub custom_targets: MemoryCleanTargets,
+    pub auto_threshold_enabled: bool,
+    pub auto_threshold_percent: u8,
+    pub auto_interval_enabled: bool,
+    pub auto_interval_minutes: u32,
+    pub cooldown_seconds: u32,
+    #[serde(deserialize_with = "lenient_memory_hotkey")]
+    pub hotkey: String,
+    pub hotkey_enabled: bool,
+}
+
+impl Default for MemoryCleanerPrefs {
+    fn default() -> Self {
+        Self {
+            preset: MemoryCleanPreset::Gentle,
+            custom_targets: MemoryCleanTargets::gentle(),
+            auto_threshold_enabled: false,
+            auto_threshold_percent: 80,
+            auto_interval_enabled: false,
+            auto_interval_minutes: 30,
+            cooldown_seconds: 60,
+            hotkey: DEFAULT_MEMORY_HOTKEY.into(),
+            hotkey_enabled: false,
+        }
+    }
+}
+
+impl MemoryCleanerPrefs {
+    pub fn normalize(&mut self) {
+        self.custom_targets = self.custom_targets.normalized();
+        if !self.custom_targets.any() {
+            self.custom_targets = MemoryCleanTargets::gentle();
+        }
+        self.auto_threshold_percent = self.auto_threshold_percent.clamp(50, 95);
+        self.auto_interval_minutes = self.auto_interval_minutes.clamp(5, 1440);
+        self.cooldown_seconds = self.cooldown_seconds.clamp(10, 3600);
+        if self.hotkey.trim().is_empty() {
+            self.hotkey = DEFAULT_MEMORY_HOTKEY.into();
+        }
+        if self.hotkey.len() > 64 {
+            self.hotkey = DEFAULT_MEMORY_HOTKEY.into();
+        }
+    }
+
+    pub fn targets(&self) -> MemoryCleanTargets {
+        self.preset.targets(self.custom_targets)
+    }
+}
+
+/// Memory cleaner configuration, cleanup history and last auto-clean timestamp.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MemoryCleanerSettings {
+    #[serde(flatten)]
+    pub prefs: MemoryCleanerPrefs,
+    pub history: Vec<MemoryCleanLogEntry>,
+    pub last_clean_at: Option<i64>,
+}
+
+impl Default for MemoryCleanerSettings {
+    fn default() -> Self {
+        Self {
+            prefs: MemoryCleanerPrefs::default(),
+            history: Vec::new(),
+            last_clean_at: None,
+        }
+    }
+}
+
+impl MemoryCleanerSettings {
+    pub fn normalize(&mut self) {
+        self.prefs.normalize();
+        self.history.truncate(MAX_CLEAN_LOG_ENTRIES);
+    }
+
+    pub fn record(&mut self, trigger: &str, report: &MemoryCleanReport, at: i64) {
+        self.history.insert(
+            0,
+            MemoryCleanLogEntry::from_report(at, trigger.to_owned(), report),
+        );
+        self.history.truncate(MAX_CLEAN_LOG_ENTRIES);
+        self.last_clean_at = Some(at);
+    }
+}
+
+/// Process Governor configuration: 4 profiles, Game Mode, ProBalance, MemoryGuard,
+/// IFEO blocked programs, dry-run simulation mode, and GUI refresh cadence
+/// (tray cadence uses `Settings::tray_interval` directly).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Governor {
+    pub active_profile: usize,
+    pub profiles: Vec<GovernorProfile>,
+    pub gamemode: Gamemode,
+    pub probalance: ProBalanceConfig,
+    pub memory_guard: MemoryGuardConfig,
+    pub blocked_programs: Vec<String>,
+    pub dry_run: bool,
+    pub gui_refresh_ms: u64,
+}
+
+impl Default for Governor {
+    fn default() -> Self {
+        Self {
+            active_profile: 0,
+            profiles: vec![GovernorProfile::default(); PROFILE_COUNT],
+            gamemode: Gamemode::default(),
+            probalance: ProBalanceConfig::default(),
+            memory_guard: MemoryGuardConfig::default(),
+            blocked_programs: Vec::new(),
+            dry_run: false,
+            gui_refresh_ms: 1000,
+        }
+    }
+}
+
+impl Governor {
+    pub fn normalize(&mut self) {
+        self.profiles
+            .resize_with(PROFILE_COUNT, GovernorProfile::default);
+        self.profiles.truncate(PROFILE_COUNT);
+        self.active_profile = self.active_profile.min(PROFILE_COUNT - 1);
+        self.probalance.normalize();
+        self.memory_guard.normalize();
+        let mut dedup = std::collections::BTreeSet::new();
+        for item in &self.blocked_programs {
+            if let Ok(clean) = argus_core::block::validate_blocked_exe(item) {
+                dedup.insert(clean);
+                if dedup.len() >= argus_core::block::MAX_BLOCKED_PROGRAMS {
+                    break;
+                }
+            }
+        }
+        self.blocked_programs = dedup.into_iter().collect();
+        if self.gamemode.hotkey.trim().is_empty() {
+            self.gamemode.hotkey = DEFAULT_GAMEMODE_HOTKEY.into();
+        }
+        if !GOVERNOR_INTERVALS.contains(&self.gui_refresh_ms) {
+            self.gui_refresh_ms = 1000;
+        }
+    }
+
+    pub fn active(&self) -> &GovernorProfile {
+        self.profiles
+            .get(self.active_profile)
+            .unwrap_or(&self.profiles[0])
+    }
+
+    pub fn active_mut(&mut self) -> &mut GovernorProfile {
+        let index = self
+            .active_profile
+            .min(self.profiles.len().saturating_sub(1));
+        &mut self.profiles[index]
+    }
+
+    /// Scheduling rules in effect: when Game Mode is ON, `gamemode_rules` apply
+    /// exclusively (and restore back to ordinary `rules` or `OriginalProcessState`
+    /// when Game Mode turns OFF).
+    pub fn rules(&self, gamemode: bool) -> Vec<ProcessRule> {
+        let profile = self.active();
+        if gamemode {
+            profile.gamemode_rules.clone()
+        } else {
+            profile.rules.clone()
+        }
+    }
+
+    pub fn masks(&self) -> &[AffinityMask] {
+        &self.active().masks
+    }
+
+    /// Core-isolation configuration of the active profile.
+    pub fn core_isolation(&self) -> argus_core::core_isolation::CoreIsolationConfig {
+        argus_core::core_isolation::CoreIsolationConfig {
+            isolation_mask: self.active().core_isolation_mask,
+        }
+    }
+}
+
+/// Groups of settings in it (such as what history records) are saved
 /// without their defaults too: their structs read a missing field as its
 /// default (`#[serde(default)]`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -231,60 +523,42 @@ pub struct Settings {
     /// or announced, or nothing to show (a fresh install). Empty until a
     /// version that records it has run.
     pub seen_version: String,
-    /// Closing the window keeps Argus running in the tray.
+    /// Closing the window keeps ArgusX running in the tray.
     pub close_to_tray: bool,
-    /// Whether the tray icon shows. Off, Argus still runs in the
-    /// background; its hover card, quick panel, menu and Windows
-    /// notifications go with the icon.
+    /// Whether the tray icon shows. Off, ArgusX still runs in the background.
     pub tray_visible: bool,
     /// What the tray icon shows.
     pub tray_icon: TrayIcon,
-    /// Hovering the tray icon shows a card of live readings; off, the
-    /// system tooltip shows them.
-    pub tray_card: bool,
-    /// What a right click on the tray icon opens.
-    pub tray_menu: TrayMenu,
     /// How often to sample while the window is minimized, ms; one of
     /// `BACKGROUND_INTERVALS`.
     pub minimized_interval: u64,
-    /// How often to sample while Argus is in the tray, ms.
+    /// How often to sample while ArgusX is in the tray, ms.
     pub tray_interval: u64,
-    #[serde(deserialize_with = "lenient_monitor")]
-    pub desktop_monitor: DesktopMonitor,
-    #[serde(
-        deserialize_with = "read_taskbar_monitor",
-        serialize_with = "write_taskbar_monitor"
-    )]
-    pub taskbar_monitor: TaskbarMonitor,
-    /// When the readings of the monitors and the tray icon count as high or
-    /// critical; only the limits changed from the built-in ones.
-    #[serde(deserialize_with = "lenient_monitor")]
-    pub thresholds: Thresholds,
     /// Global shortcut that shows/hides the window, e.g. `Ctrl+Alt+Escape`
     /// (see hotkey.rs); empty disables it.
     #[serde(deserialize_with = "lenient_hotkey")]
     pub hotkey: String,
     /// Whether `hotkey` is registered; turning it off keeps the combination.
     pub hotkey_enabled: bool,
-    /// Priority and efficiency mode rules, applied as programs start.
+    /// Process Governor profiles, Game Mode, and ProBalance configuration.
+    #[serde(deserialize_with = "lenient_default")]
+    pub governor: Governor,
+    /// Legacy flat rules saved before Governor profiles existed; migrated into
+    /// `governor.profiles[0].rules` on load and omitted when saving.
+    #[serde(default, skip_serializing)]
     pub rules: Vec<ProcessRule>,
     /// Record history for the history page.
     pub history: bool,
     pub history_keep_days: Option<u32>,
     pub history_keep_bytes: Option<u64>,
-    #[serde(deserialize_with = "lenient_monitor")]
+    #[serde(deserialize_with = "lenient_default")]
     pub history_detail: HistoryDetail,
     pub history_dir: Option<PathBuf>,
-    #[serde(deserialize_with = "lenient_monitor")]
+    #[serde(deserialize_with = "lenient_default")]
     pub history_record: RecordGroups,
     pub history_processes: u32,
     /// Opt-in CPU sensors; an explicit enable action prepares PawnIO if needed.
     pub kernel_sensors: bool,
-    /// A reminder only. Never authorizes setup, replacement or sampling.
-    pub sensor_setup_pending: bool,
-    /// Answer AI clients' read-only questions (`argus --mcp`) over the
-    /// user's local pipe; off, the pipe does not exist.
-    pub ai_access: bool,
     /// Check for updates in the background.
     pub update_check: bool,
     /// Say in a Windows notification that an update waits while the window
@@ -301,8 +575,20 @@ pub struct Settings {
     /// rasterizer draws it on the processor.
     pub hardware_acceleration: bool,
     /// Which graphics card draws the interface while `hardware_acceleration` is on.
-    #[serde(deserialize_with = "lenient_monitor")]
+    #[serde(deserialize_with = "lenient_default")]
     pub graphics_adapter: GraphicsAdapter,
+    /// Auto-start Windows services disabled from the Startup page, mapped to
+    /// their prior start type (`"auto"` or `"autoDelayed"`).
+    #[serde(deserialize_with = "lenient_default")]
+    pub disabled_startup_services: BTreeMap<String, String>,
+    /// DPC/ISR warning and critical latency thresholds (µs).
+    #[serde(deserialize_with = "lenient_default")]
+    pub dpc_thresholds: DpcThresholds,
+    /// Keep the DPC ETW session running in the background while the DPC page is closed.
+    pub dpc_background: bool,
+    /// Memory cleaner presets, automatic cleanup, history and hotkey.
+    #[serde(deserialize_with = "lenient_default")]
+    pub memory_cleaner: MemoryCleanerSettings,
 }
 
 impl Default for Settings {
@@ -315,15 +601,11 @@ impl Default for Settings {
             close_to_tray: true,
             tray_visible: true,
             tray_icon: TrayIcon::default(),
-            tray_card: true,
-            tray_menu: TrayMenu::default(),
             minimized_interval: DEFAULT_BACKGROUND_INTERVAL,
             tray_interval: DEFAULT_BACKGROUND_INTERVAL,
-            desktop_monitor: DesktopMonitor::default(),
-            taskbar_monitor: TaskbarMonitor::default(),
-            thresholds: Thresholds::default(),
             hotkey: DEFAULT_HOTKEY.into(),
             hotkey_enabled: true,
+            governor: Governor::default(),
             rules: Vec::new(),
             history: true,
             history_keep_days: HistoryLimit::default().days,
@@ -333,8 +615,6 @@ impl Default for Settings {
             history_record: RecordGroups::default(),
             history_processes: Recording::default().processes,
             kernel_sensors: false,
-            sensor_setup_pending: false,
-            ai_access: false,
             update_check: true,
             update_notify: true,
             update_channel: UpdateChannel::default(),
@@ -343,28 +623,12 @@ impl Default for Settings {
             whats_new: true,
             hardware_acceleration: true,
             graphics_adapter: GraphicsAdapter::default(),
+            disabled_startup_services: BTreeMap::new(),
+            dpc_thresholds: DpcThresholds::default(),
+            dpc_background: false,
+            memory_cleaner: MemoryCleanerSettings::default(),
         }
     }
-}
-
-fn read_taskbar_monitor<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<TaskbarMonitor, D::Error> {
-    let mut raw = serde_json::Value::deserialize(d)?;
-    // Earlier versions kept this choice even while another style was selected.
-    if raw.get("valueColorMode").is_none() && raw["colored"].as_bool() == Some(true) {
-        raw["valueColorMode"] = "colored".into();
-    }
-    Ok(serde_json::from_value(raw).unwrap_or_default())
-}
-
-fn write_taskbar_monitor<S: serde::Serializer>(
-    monitor: &TaskbarMonitor,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    let mut raw = serde_json::to_value(monitor).map_err(serde::ser::Error::custom)?;
-    raw["colored"] = (monitor.value_color_mode == argus_core::monitors::ColorMode::Colored).into();
-    raw.serialize(serializer)
 }
 
 /// A missing limit is unchanged. An explicit JSON null clears that limit.
@@ -473,7 +737,15 @@ impl Settings {
     /// Brings settings saved by an older version up to date, in memory; they
     /// are written back with the next change. It runs with every load, so it
     /// only puts right what no version saves on purpose.
-    pub(super) fn migrate(&mut self) {
+    fn migrate(&mut self) {
+        self.governor.normalize();
+        if !self.rules.is_empty() {
+            if self.governor.profiles[0].rules.is_empty() {
+                self.governor.profiles[0].rules = std::mem::take(&mut self.rules);
+            } else {
+                self.rules.clear();
+            }
+        }
         if !matches!(self.history_processes, 0 | 20 | 40) {
             self.history_processes = 20;
         }
@@ -483,37 +755,17 @@ impl Settings {
         if self.hotkey.trim().is_empty() {
             self.hotkey = DEFAULT_HOTKEY.into();
         }
-        // A hand edit to an interval on offer nowhere.
-        for ms in [&mut self.minimized_interval, &mut self.tray_interval] {
-            if !BACKGROUND_INTERVALS.contains(ms) {
-                *ms = DEFAULT_BACKGROUND_INTERVAL;
-            }
+        // A hand edit to an interval on offer nowhere; Governor also offers 250 ms in the tray.
+        if !BACKGROUND_INTERVALS.contains(&self.minimized_interval) {
+            self.minimized_interval = DEFAULT_BACKGROUND_INTERVAL;
         }
-        if !MONITOR_OPACITIES.contains(&self.desktop_monitor.opacity) {
-            self.desktop_monitor.opacity = 100;
+        if !BACKGROUND_INTERVALS.contains(&self.tray_interval)
+            && !GOVERNOR_INTERVALS.contains(&self.tray_interval)
+        {
+            self.tray_interval = DEFAULT_BACKGROUND_INTERVAL;
         }
-        if !MONITOR_OPACITIES.contains(&self.taskbar_monitor.opacity) {
-            self.taskbar_monitor.opacity = 100;
-        }
-        self.taskbar_monitor.rows = self.taskbar_monitor.rows.clamp(1, 2);
-        self.taskbar_monitor.format = self.taskbar_monitor.format.sanitized();
-        self.taskbar_monitor.names = taskbar_names(&self.taskbar_monitor.names);
-        self.taskbar_monitor.swapped = taskbar_swapped(&self.taskbar_monitor.swapped);
-        let norm_or =
-            |s: &str, fallback: &str| normalize_hex_color(s).unwrap_or_else(|| fallback.to_owned());
-        self.desktop_monitor.value_color =
-            norm_or(&self.desktop_monitor.value_color, DEFAULT_VALUE_COLOR);
-        self.taskbar_monitor.font = font_family(&self.taskbar_monitor.font).unwrap_or_default();
-        self.taskbar_monitor.label_color =
-            norm_or(&self.taskbar_monitor.label_color, DEFAULT_LABEL_COLOR);
-        self.taskbar_monitor.value_color =
-            norm_or(&self.taskbar_monitor.value_color, DEFAULT_VALUE_COLOR);
-        if !TASKBAR_FONT_WEIGHTS.contains(&self.taskbar_monitor.font_weight) {
-            self.taskbar_monitor.font_weight = 0;
-        }
-        // A hand edit to a limit: values that cannot be used, holds on offer
-        // nowhere.
-        self.thresholds = std::mem::take(&mut self.thresholds).sanitized();
+        self.dpc_thresholds.normalize();
+        self.memory_cleaner.normalize();
     }
 
     /// The sampler's cadences while minimized and while in the tray.
@@ -525,12 +777,49 @@ impl Settings {
     }
 }
 
+fn lenient_default<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned + Default,
+{
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
+}
+
 /// A hotkey that is not text (a hand edit) reads as the default instead of
 /// sending every other setting back to its default too.
 fn lenient_hotkey<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     Ok(match serde_json::Value::deserialize(d)? {
         serde_json::Value::String(hotkey) => hotkey,
         _ => DEFAULT_HOTKEY.into(),
+    })
+}
+
+fn lenient_gamemode_hotkey<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(hotkey) => hotkey,
+        _ => DEFAULT_GAMEMODE_HOTKEY.into(),
+    })
+}
+
+fn lenient_memory_hotkey<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(hotkey) => hotkey,
+        _ => DEFAULT_MEMORY_HOTKEY.into(),
+    })
+}
+
+fn lenient_memory_preset<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<MemoryCleanPreset, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(name) => match name.as_str() {
+            "gentle" => MemoryCleanPreset::Gentle,
+            "deep" => MemoryCleanPreset::Deep,
+            "workingSets" => MemoryCleanPreset::WorkingSets,
+            "custom" => MemoryCleanPreset::Custom,
+            _ => MemoryCleanPreset::Gentle,
+        },
+        _ => MemoryCleanPreset::Gentle,
     })
 }
 
@@ -637,403 +926,28 @@ mod tests {
     fn tray_choices_round_trip_and_unknown_names_read_as_defaults() {
         // Settings saved before the tray choices existed.
         let settings: Settings = serde_json::from_str(r#"{"closeToTray": false}"#).unwrap();
-        assert!(settings.tray_visible);
         assert_eq!(settings.tray_icon, TrayIcon::Logo);
-        assert!(settings.tray_card);
-        assert_eq!(settings.tray_menu, TrayMenu::Panel);
-        let hidden = Settings {
-            tray_visible: false,
-            ..Settings::default()
-        };
-        let read: Settings =
-            serde_json::from_str(&serde_json::to_string(&hidden).unwrap()).unwrap();
-        assert!(!read.tray_visible);
         // Names from a newer version keep the other settings.
         let settings: Settings = serde_json::from_str(
             r#"{"trayIcon": "sparkline", "trayMenu": "wheel", "closeToTray": false}"#,
         )
         .unwrap();
         assert_eq!(settings.tray_icon, TrayIcon::Logo);
-        assert_eq!(settings.tray_menu, TrayMenu::Panel);
         assert!(!settings.close_to_tray);
         for icon in [
             TrayIcon::Logo,
             TrayIcon::Load,
             TrayIcon::Share,
             TrayIcon::Number,
-            TrayIcon::Runner,
         ] {
-            for menu in [TrayMenu::Panel, TrayMenu::Menu] {
-                let saved = Settings {
-                    tray_icon: icon,
-                    tray_card: false,
-                    tray_menu: menu,
-                    ..Settings::default()
-                };
-                let read: Settings =
-                    serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
-                assert_eq!(
-                    (read.tray_icon, read.tray_card, read.tray_menu),
-                    (icon, false, menu)
-                );
-            }
+            let saved = Settings {
+                tray_icon: icon,
+                ..Settings::default()
+            };
+            let read: Settings =
+                serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+            assert_eq!(read.tray_icon, icon);
         }
-    }
-
-    #[test]
-    fn taskbar_font_weight_defaults_and_accepts_partial_updates() {
-        let mut settings: Settings =
-            serde_json::from_str(r#"{"taskbarMonitor":{"fontWeight":350}}"#).unwrap();
-        settings.migrate();
-        assert_eq!(settings.taskbar_monitor.font_weight, 0);
-
-        let mut patch = TaskbarMonitorPatch {
-            font_weight: Some(700),
-            ..Default::default()
-        };
-        assert!(patch.valid());
-        patch.merge(TaskbarMonitorPatch {
-            rows: Some(1),
-            ..Default::default()
-        });
-        patch.apply(&mut settings.taskbar_monitor);
-        assert_eq!(settings.taskbar_monitor.font_weight, 700);
-        assert_eq!(settings.taskbar_monitor.rows, 1);
-
-        let invalid = TaskbarMonitorPatch {
-            font_weight: Some(350),
-            ..Default::default()
-        };
-        assert!(!invalid.valid());
-
-        TaskbarMonitorPatch {
-            font_weight: Some(0),
-            ..Default::default()
-        }
-        .apply(&mut settings.taskbar_monitor);
-        assert_eq!(settings.taskbar_monitor.font_weight, 0);
-    }
-
-    #[test]
-    fn legacy_colored_only_sets_a_missing_value_mode() {
-        for (input, expected) in [
-            (r#"{"colored":false}"#, ColorMode::Monochrome),
-            (r#"{"colored":true}"#, ColorMode::Colored),
-            (
-                r#"{"style":"curves","colored":true,"valueColorMode":"monochrome"}"#,
-                ColorMode::Monochrome,
-            ),
-            (
-                r#"{"colored":true,"valueColorMode":"system"}"#,
-                ColorMode::Monochrome,
-            ),
-            (
-                r#"{"colored":true,"valueColorMode":"custom"}"#,
-                ColorMode::Custom,
-            ),
-        ] {
-            let settings: Settings =
-                serde_json::from_str(&format!(r#"{{"taskbarMonitor":{input}}}"#)).unwrap();
-            let monitor = settings.taskbar_monitor;
-            assert_eq!(monitor.value_color_mode, expected);
-            assert!(
-                serde_json::to_value(monitor)
-                    .unwrap()
-                    .get("colored")
-                    .is_none()
-            );
-        }
-    }
-
-    #[test]
-    fn legacy_color_survives_an_unrelated_save_and_return_to_labels() {
-        for style in ["labels", "curves", "capsules", "figures"] {
-            let mut settings: Settings = serde_json::from_value(serde_json::json!({
-                "taskbarMonitor": {"style": style, "colored": true}
-            }))
-            .unwrap();
-            settings.migrate();
-            settings.close_to_tray = !settings.close_to_tray;
-            let mut restored: Settings =
-                serde_json::from_slice(&saved(&settings).unwrap()).unwrap();
-            TaskbarMonitorPatch {
-                style: Some(TaskbarStyle::Labels),
-                ..Default::default()
-            }
-            .apply(&mut restored.taskbar_monitor);
-            assert_eq!(
-                restored.taskbar_monitor.value_color_mode,
-                ColorMode::Colored,
-                "{style}"
-            );
-        }
-    }
-
-    #[test]
-    fn saved_color_keeps_the_old_version_setting() {
-        for (mode, old_colored) in [
-            (ColorMode::Monochrome, false),
-            (ColorMode::Colored, true),
-            (ColorMode::Custom, false),
-        ] {
-            let mut settings = Settings::default();
-            settings.taskbar_monitor.value_color_mode = mode;
-            let saved = serde_json::to_value(&settings).unwrap();
-            assert_eq!(saved["taskbarMonitor"]["colored"], old_colored);
-            let read: Settings = serde_json::from_value(saved).unwrap();
-            assert_eq!(read.taskbar_monitor.value_color_mode, mode);
-            let stored: serde_json::Value =
-                serde_json::from_slice(&super::store::saved(&settings).unwrap()).unwrap();
-            assert_eq!(
-                stored["taskbarMonitor"]["colored"]
-                    .as_bool()
-                    .unwrap_or(false),
-                old_colored
-            );
-        }
-    }
-
-    #[test]
-    fn monitors_start_off_and_keep_what_they_know() {
-        // Settings saved before the monitors existed.
-        let old: Settings = serde_json::from_str(r#"{"closeToTray": false}"#).unwrap();
-        assert_eq!(old.desktop_monitor, DesktopMonitor::default());
-        assert_eq!(old.taskbar_monitor, TaskbarMonitor::default());
-        assert!(!old.desktop_monitor.enabled && !old.taskbar_monitor.enabled);
-        // Unknown and repeated metrics drop out; an unknown place reads as
-        // the tray; the rest of the monitor stays.
-        let newer: Settings = serde_json::from_str(
-            r#"{"desktopMonitor": {"enabled": true, "metrics": ["fps", "network", "cpu", "network"], "position": [-1200, 40]},
-                "taskbarMonitor": {"enabled": true, "metrics": [], "place": "middle"}}"#,
-        )
-        .unwrap();
-        assert!(newer.desktop_monitor.enabled);
-        assert_eq!(
-            newer.desktop_monitor.metrics,
-            [Metric::Network, Metric::Cpu].map(Reading::from)
-        );
-        assert_eq!(newer.desktop_monitor.position, Some([-1200, 40]));
-        assert!(newer.desktop_monitor.topmost);
-        assert!(newer.taskbar_monitor.enabled);
-        assert!(newer.taskbar_monitor.metrics.is_empty());
-        assert!(newer.desktop_monitor.order.is_empty() && newer.taskbar_monitor.order.is_empty());
-        assert_eq!(newer.taskbar_monitor.place, TaskbarPlace::Tray);
-        // An arrangement keeps the metrics it knows, each once.
-        let arranged: Settings = serde_json::from_str(
-            r#"{"taskbarMonitor": {"order": ["disk", "fps", "cpuPower", "disk", 3, "cpu"]}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            arranged.taskbar_monitor.order,
-            [Metric::Disk, Metric::CpuPower, Metric::Cpu]
-        );
-        assert_eq!(newer.taskbar_monitor.style, TaskbarStyle::Labels);
-        // Settings without the later appearance fields show the defaults.
-        assert_eq!(newer.taskbar_monitor.size, TaskbarSize::Medium);
-        assert_eq!(newer.taskbar_monitor.rows, 2);
-        assert_eq!(newer.taskbar_monitor.opacity, 100);
-        assert!(newer.taskbar_monitor.display.is_empty());
-        let styled: Settings =
-            serde_json::from_str(r#"{"taskbarMonitor": {"style": "figures"}}"#).unwrap();
-        assert_eq!(styled.taskbar_monitor.style, TaskbarStyle::Figures);
-        let sized: Settings = serde_json::from_str(
-            r#"{"taskbarMonitor": {"size": "large", "rows": 1, "colored": true, "opacity": 70}}"#,
-        )
-        .unwrap();
-        assert_eq!(sized.taskbar_monitor.size, TaskbarSize::Large);
-        assert_eq!(sized.taskbar_monitor.rows, 1);
-        assert_eq!(sized.taskbar_monitor.label_color_mode, ColorMode::Colored);
-        assert_eq!(sized.taskbar_monitor.value_color_mode, ColorMode::Colored);
-        assert_eq!(sized.taskbar_monitor.opacity, 70);
-        let unnamed: Settings =
-            serde_json::from_str(r#"{"taskbarMonitor": {"size": "huge"}}"#).unwrap();
-        assert_eq!(unnamed.taskbar_monitor.size, TaskbarSize::Medium);
-        let capsules: Settings =
-            serde_json::from_str(r#"{"taskbarMonitor": {"style": "capsules"}}"#).unwrap();
-        assert_eq!(capsules.taskbar_monitor.style, TaskbarStyle::Capsules);
-        let unknown: Settings =
-            serde_json::from_str(r#"{"taskbarMonitor": {"style": "neon"}}"#).unwrap();
-        assert_eq!(unknown.taskbar_monitor.style, TaskbarStyle::Labels);
-        // The desktop monitor's look: a panel of cards in a list unless
-        // saved otherwise; names it does not know read as those.
-        assert_eq!(
-            (
-                newer.desktop_monitor.layout,
-                newer.desktop_monitor.style,
-                newer.desktop_monitor.grouping
-            ),
-            (DeskLayout::Panel, DeskStyle::List, DeskGrouping::Cards)
-        );
-        let look: Settings = serde_json::from_str(
-            r#"{"desktopMonitor": {"layout": "strip", "style": "gauges", "grouping": "rules"}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            (
-                look.desktop_monitor.layout,
-                look.desktop_monitor.style,
-                look.desktop_monitor.grouping
-            ),
-            (DeskLayout::Strip, DeskStyle::Gauges, DeskGrouping::Rules)
-        );
-        let strange: Settings = serde_json::from_str(
-            r#"{"desktopMonitor": {"layout": "ring", "style": "3d", "grouping": "boxes"}}"#,
-        )
-        .unwrap();
-        assert_eq!(strange.desktop_monitor, DesktopMonitor::default());
-        assert_eq!(
-            serde_json::to_value(&look.desktop_monitor).unwrap()["grouping"],
-            "rules"
-        );
-        // A monitor that does not read at all keeps the other settings.
-        let mut edited: Settings = serde_json::from_str(
-            r#"{"desktopMonitor": {"opacity": "half"}, "taskbarMonitor": 3, "closeToTray": false}"#,
-        )
-        .unwrap();
-        edited.migrate();
-        assert_eq!(edited.desktop_monitor, DesktopMonitor::default());
-        assert_eq!(edited.taskbar_monitor, TaskbarMonitor::default());
-        assert!(!edited.close_to_tray);
-        // An opacity on offer nowhere reads as opaque, and rows clamp to 1..=2.
-        let mut odd: Settings =
-            serde_json::from_str(r#"{"desktopMonitor": {"opacity": 55, "locked": true}}"#).unwrap();
-        odd.migrate();
-        assert_eq!(odd.desktop_monitor.opacity, 100);
-        assert!(odd.desktop_monitor.locked);
-        let mut dim: Settings =
-            serde_json::from_str(r#"{"taskbarMonitor": {"opacity": 55, "rows": 0}}"#).unwrap();
-        dim.migrate();
-        assert_eq!(dim.taskbar_monitor.opacity, 100);
-        assert_eq!(dim.taskbar_monitor.rows, 1);
-        for (input, expected) in [(0, 1), (1, 1), (2, 2), (3, 2), (255, 2)] {
-            dim.taskbar_monitor.rows = input;
-            dim.migrate();
-            assert_eq!(dim.taskbar_monitor.rows, expected);
-        }
-        // Sparse saving keeps non-default taskbar appearance fields intact.
-        let mut sparse = Settings::default();
-        sparse.taskbar_monitor.size = TaskbarSize::Small;
-        sparse.taskbar_monitor.rows = 1;
-        sparse.taskbar_monitor.value_color_mode = ColorMode::Colored;
-        sparse.taskbar_monitor.opacity = 60;
-        sparse.taskbar_monitor.format.average = 3;
-        sparse
-            .taskbar_monitor
-            .names
-            .insert("cpuTemperature".into(), "CPU 温度".into());
-        sparse.taskbar_monitor.swapped.insert("network".into());
-        let written: serde_json::Value = serde_json::from_slice(&saved(&sparse).unwrap()).unwrap();
-        assert_eq!(
-            written["taskbarMonitor"]["format"],
-            serde_json::json!({ "average": 3 })
-        );
-        assert_eq!(
-            written["taskbarMonitor"]["names"],
-            serde_json::json!({ "cpuTemperature": "CPU 温度" })
-        );
-        assert_eq!(
-            written["taskbarMonitor"]["swapped"],
-            serde_json::json!(["network"])
-        );
-        let usual =
-            serde_json::from_slice::<serde_json::Value>(&saved(&Settings::default()).unwrap())
-                .unwrap();
-        assert!(usual.pointer("/taskbarMonitor/names").is_none());
-        assert!(usual.pointer("/taskbarMonitor/swapped").is_none());
-        let restored: Settings = serde_json::from_slice(&saved(&sparse).unwrap()).unwrap();
-        assert_eq!(restored.taskbar_monitor, sparse.taskbar_monitor);
-        // Everything round-trips.
-        let saved = Settings {
-            desktop_monitor: DesktopMonitor {
-                enabled: true,
-                metrics: Metric::ALL.map(Reading::from).to_vec(),
-                order: vec![Metric::Disk, Metric::DiskTemperature, Metric::Cpu],
-                layout: DeskLayout::Strip,
-                style: DeskStyle::Curves,
-                grouping: DeskGrouping::Stripes,
-                topmost: false,
-                locked: true,
-                click_through: true,
-                value_color_mode: ColorMode::Custom,
-                value_color: "#46CFF4".into(),
-                opacity: 70,
-                position: Some([10, 20]),
-            },
-            taskbar_monitor: TaskbarMonitor {
-                enabled: true,
-                metrics: vec![
-                    Reading::from(Metric::GpuTemperature),
-                    Reading::parse(
-                        "diskTemperature@disk:nvme|Samsung SSD 990 PRO 2TB|2000398934016#1",
-                    )
-                    .unwrap(),
-                ],
-                order: vec![Metric::Network, Metric::Memory],
-                place: TaskbarPlace::Start,
-                offsets: TaskbarOffsets {
-                    tray: 24,
-                    start: 112,
-                },
-                style: TaskbarStyle::Curves,
-                size: TaskbarSize::Large,
-                rows: 1,
-                label_color_mode: ColorMode::Custom,
-                label_color: "#111111".into(),
-                value_color_mode: ColorMode::Custom,
-                value_color: "#4FD18B".into(),
-                opacity: 70,
-                display: r"\\?\DISPLAY#ACM0001#5&1&UID4353#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}"
-                    .into(),
-                format: ValueFormat {
-                    brief: true,
-                    megabytes: true,
-                    decimals: Decimals::None,
-                    bare: true,
-                    average: 2,
-                },
-                names: std::collections::BTreeMap::from([("gpuTemperature".into(), "显卡".into())]),
-                swapped: std::collections::BTreeSet::from(["disk".into()]),
-                font: "Contoso Sans".into(),
-                font_weight: 700,
-            },
-            ..Settings::default()
-        };
-        let read: Settings = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
-        assert_eq!(read.desktop_monitor, saved.desktop_monitor);
-        assert_eq!(read.taskbar_monitor, saved.taskbar_monitor);
-    }
-
-    #[test]
-    fn readings_name_a_device_only_where_a_metric_reads_one() {
-        let keyed = Reading::parse("network@nic:Intel(R) Wi-Fi 6E AX211|WLAN").unwrap();
-        assert_eq!(keyed.metric, Metric::Network);
-        assert_eq!(
-            keyed.device.as_deref(),
-            Some("nic:Intel(R) Wi-Fi 6E AX211|WLAN")
-        );
-        assert_eq!(keyed.text(), "network@nic:Intel(R) Wi-Fi 6E AX211|WLAN");
-        // A key may hold the separator itself: only the first one counts.
-        assert_eq!(
-            Reading::parse("gpu@gpu:A@B").unwrap().device.as_deref(),
-            Some("gpu:A@B")
-        );
-        // The CPU and the rest read no device; an empty one is none.
-        assert_eq!(Reading::parse("cpu@x"), Some(Reading::from(Metric::Cpu)));
-        assert_eq!(Reading::parse("disk@"), Some(Reading::from(Metric::Disk)));
-        assert_eq!(Reading::parse("fps@x"), None);
-        // Saved lists keep a device's readings apart from the default's.
-        let saved: Settings = serde_json::from_str(
-            r#"{"taskbarMonitor": {"metrics": ["disk", "disk@disk:sata|WD|4", "disk", "cpu@gpu:x", 7]}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            saved.taskbar_monitor.metrics,
-            [
-                Reading::from(Metric::Disk),
-                Reading::parse("disk@disk:sata|WD|4").unwrap(),
-                Reading::from(Metric::Cpu),
-            ]
-        );
     }
 
     #[test]
@@ -1202,238 +1116,6 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[test]
-    fn monitor_patches_merge_validate_and_apply() {
-        let mut desktop = DesktopMonitorPatch {
-            enabled: Some(true),
-            opacity: Some(90),
-            ..Default::default()
-        };
-        assert!(desktop.valid());
-        desktop.merge(DesktopMonitorPatch {
-            opacity: Some(80),
-            metrics: Some(vec![Reading::from(Metric::Cpu), Reading::from(Metric::Cpu)]),
-            ..Default::default()
-        });
-        assert_eq!(desktop.enabled, Some(true));
-        assert_eq!(desktop.opacity, Some(80));
-        let mut state = DesktopMonitor::default();
-        desktop.apply(&mut state);
-        assert!(state.enabled);
-        assert_eq!(state.opacity, 80);
-        assert_eq!(state.metrics.len(), 1);
-        assert!(
-            !DesktopMonitorPatch {
-                opacity: Some(79),
-                ..Default::default()
-            }
-            .valid()
-        );
-
-        let mut taskbar = TaskbarMonitorPatch {
-            enabled: Some(true),
-            rows: Some(5),
-            ..Default::default()
-        };
-        taskbar.merge(TaskbarMonitorPatch {
-            value_color_mode: Some(ColorMode::Colored),
-            ..Default::default()
-        });
-        let mut tb_state = TaskbarMonitor::default();
-        taskbar.apply(&mut tb_state);
-        assert!(tb_state.enabled && tb_state.rows == 2);
-        assert_eq!(tb_state.value_color_mode, ColorMode::Colored);
-        // Names replace those saved, cut as kept.
-        tb_state.names.insert("memory".into(), "RAM".into());
-        TaskbarMonitorPatch {
-            names: Some([("cpu".to_owned(), " 处理器 ".to_owned())].into()),
-            ..Default::default()
-        }
-        .apply(&mut tb_state);
-        assert_eq!(
-            tb_state.names,
-            [("cpu".to_owned(), "处理器".to_owned())].into()
-        );
-        // Swapped pairs replace those saved, single values left out.
-        tb_state.swapped.insert("disk".into());
-        TaskbarMonitorPatch {
-            swapped: Some(["network".to_owned(), "memory".to_owned()].into()),
-            ..Default::default()
-        }
-        .apply(&mut tb_state);
-        assert_eq!(tb_state.swapped, ["network".to_owned()].into());
-        // Changed one by one: a reading renamed, another given back its
-        // usual name, a pair turned back and another the other way up.
-        tb_state.names.insert("memory".into(), "RAM".into());
-        let mut one_by_one = TaskbarMonitorPatch {
-            rename: Some([("cpu".to_owned(), Some(" CPU ".to_owned()))].into()),
-            swap: Some([("network".to_owned(), false)].into()),
-            ..Default::default()
-        };
-        one_by_one.merge(TaskbarMonitorPatch {
-            rename: Some([("memory".to_owned(), None)].into()),
-            swap: Some([("disk".to_owned(), true), ("cpu".to_owned(), true)].into()),
-            ..Default::default()
-        });
-        one_by_one.apply(&mut tb_state);
-        assert_eq!(
-            tb_state.names,
-            [("cpu".to_owned(), "CPU".to_owned())].into()
-        );
-        assert_eq!(tb_state.swapped, ["disk".to_owned()].into());
-        // A font by its trimmed name; an empty one is the default again.
-        let font = |name: &str, state: &mut TaskbarMonitor| {
-            TaskbarMonitorPatch {
-                font: Some(name.to_owned()),
-                ..Default::default()
-            }
-            .apply(state)
-        };
-        font(" Contoso Sans ", &mut tb_state);
-        assert_eq!(tb_state.font, "Contoso Sans");
-        font("", &mut tb_state);
-        assert_eq!(tb_state.font, "");
-    }
-
-    #[test]
-    fn taskbar_offsets_change_one_side_at_a_time_and_save_only_when_set() {
-        let mut state = TaskbarMonitor::default();
-        let mut patch = TaskbarMonitorPatch::offset(TaskbarPlace::Start, 112);
-        patch.merge(TaskbarMonitorPatch::offset(TaskbarPlace::Tray, 24));
-        patch.apply(&mut state);
-        assert_eq!((state.offsets.start, state.offsets.tray), (112, 24));
-        // One side changed keeps the other; past the most, the most.
-        TaskbarMonitorPatch::offset(TaskbarPlace::Tray, u16::MAX).apply(&mut state);
-        assert_eq!(state.offsets.start, 112);
-        assert_eq!(state.offsets.of(TaskbarPlace::Tray), MAX_TASKBAR_OFFSET);
-        // Saved, only the side set shows; none set, nothing does.
-        let mut settings = Settings::default();
-        settings.taskbar_monitor.offsets = TaskbarOffsets::default().with(TaskbarPlace::Tray, 24);
-        let file: serde_json::Value = serde_json::from_slice(&saved(&settings).unwrap()).unwrap();
-        assert_eq!(
-            file["taskbarMonitor"],
-            serde_json::json!({"offsets": {"tray": 24}})
-        );
-        settings.taskbar_monitor.offsets = TaskbarOffsets::default();
-        let file: serde_json::Value = serde_json::from_slice(&saved(&settings).unwrap()).unwrap();
-        assert!(file.get("taskbarMonitor").is_none());
-        // Offsets that do not read are none, the rest kept.
-        let read: TaskbarMonitor =
-            serde_json::from_str(r#"{"offsets": {"tray": -5}, "rows": 1}"#).unwrap();
-        assert_eq!((read.offsets, read.rows), (TaskbarOffsets::default(), 1));
-    }
-
-    #[test]
-    fn threshold_patches_set_put_back_and_reset_limits() {
-        let hot = Limit {
-            high: Some(85.),
-            critical: Some(95.),
-            hold: 5,
-            ..Default::default()
-        };
-        let mut patch = ThresholdsPatch {
-            limits: [("cpuTemperature".to_owned(), Some(hot))].into(),
-            ..Default::default()
-        };
-        assert!(patch.valid());
-        patch.merge(ThresholdsPatch {
-            limits: [
-                ("memory".to_owned(), Some(Limit::default())),
-                ("network".to_owned(), None),
-            ]
-            .into(),
-            ..Default::default()
-        });
-        let mut thresholds = Thresholds::default();
-        thresholds.0.insert(
-            "network".into(),
-            Limit {
-                high: Some(5e6),
-                ..Default::default()
-            },
-        );
-        patch.apply(&mut thresholds);
-        // The built-in limits are not kept as if set.
-        assert_eq!(thresholds.0.keys().collect::<Vec<_>>(), ["cpuTemperature"]);
-        assert_eq!(thresholds.limit(Metric::CpuTemperature), hot);
-
-        let mut reset = ThresholdsPatch {
-            limits: [("gpu".to_owned(), Some(hot))].into(),
-            ..Default::default()
-        };
-        reset.merge(ThresholdsPatch {
-            reset: true,
-            ..Default::default()
-        });
-        reset.apply(&mut thresholds);
-        assert!(thresholds.0.is_empty());
-
-        for wrong in [
-            ThresholdsPatch {
-                limits: [("uptime".to_owned(), Some(hot))].into(),
-                ..Default::default()
-            },
-            ThresholdsPatch {
-                limits: [("cpu".to_owned(), Some(Limit { hold: 4, ..hot }))].into(),
-                ..Default::default()
-            },
-            ThresholdsPatch {
-                limits: [(
-                    "cpu".to_owned(),
-                    Some(Limit {
-                        high: Some(f64::NAN),
-                        ..hot
-                    }),
-                )]
-                .into(),
-                ..Default::default()
-            },
-        ] {
-            assert!(!wrong.valid(), "{wrong:?}");
-        }
-    }
-
-    #[test]
-    fn settings_save_keeps_valid_limits_even_when_unsupported() {
-        let dir = scratch();
-        let path = dir.join("settings.json");
-        std::fs::write(
-            &path,
-            r#"{"thresholds": {"cpu": {"high": 90, "hold": 6}, "gpu": {"high": "hot"}}}"#,
-        )
-        .unwrap();
-        // One limit that does not read drops the group, as with the monitors.
-        assert!(
-            SettingsStore::load(path.clone())
-                .get()
-                .thresholds
-                .0
-                .is_empty()
-        );
-        std::fs::write(
-            &path,
-            r#"{"thresholds": {"cpu": {"high": 90, "hold": 6}, "uptime": {"high": 1}}}"#,
-        )
-        .unwrap();
-        let store = SettingsStore::load(path.clone());
-        store
-            .update(|settings| settings.close_to_tray = false)
-            .unwrap();
-        let loaded = SettingsStore::load(path).get();
-        assert_eq!(
-            loaded.thresholds.limit(Metric::Cpu),
-            Limit {
-                high: Some(90.),
-                critical: None,
-                hold: 0,
-                ..Default::default()
-            }
-        );
-        assert!(!loaded.close_to_tray);
-        assert_eq!(loaded.thresholds.limit(Metric::Uptime), Limit::default());
-        assert_eq!(loaded.thresholds.0["uptime"].high, Some(1.));
-        std::fs::remove_dir_all(dir).unwrap();
-    }
     fn scratch() -> PathBuf {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -1473,8 +1155,6 @@ mod tests {
             .update(|s| {
                 s.seen_version = "0.6.0".into();
                 s.history_keep_days = None;
-                s.desktop_monitor.locked = true;
-                s.taskbar_monitor.style = TaskbarStyle::Figures;
                 s.history_record.sensors = false;
             })
             .unwrap();
@@ -1485,8 +1165,6 @@ mod tests {
             serde_json::json!({
                 "theme": "dark", "onboarding": 1, "seenVersion": "0.6.0", "trayInterval": 30000,
                 "historyKeepDays": null,
-                "desktopMonitor": {"locked": true},
-                "taskbarMonitor": {"style": "figures"},
                 "historyRecord": {"sensors": false},
             })
         );
@@ -1498,21 +1176,8 @@ mod tests {
         );
         assert_eq!(again.history_keep_days, None);
         assert_eq!(again.history_keep_bytes, HistoryLimit::default().bytes);
-        assert!(again.desktop_monitor.locked && again.desktop_monitor.topmost);
-        assert_eq!(
-            again.taskbar_monitor.metrics,
-            TaskbarMonitor::default().metrics
-        );
         assert!(!again.history_record.sensors && again.history_record.disks);
         // Every group reads a missing field as its default.
-        assert_eq!(
-            serde_json::from_str::<DesktopMonitor>("{}").unwrap(),
-            DesktopMonitor::default()
-        );
-        assert_eq!(
-            serde_json::from_str::<TaskbarMonitor>("{}").unwrap(),
-            TaskbarMonitor::default()
-        );
         assert_eq!(
             serde_json::from_str::<RecordGroups>("{}").unwrap(),
             RecordGroups::default()
@@ -1560,5 +1225,68 @@ mod tests {
             std::fs::remove_file(&path).unwrap();
         }
         std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn theme_black_roundtrips_through_serde_and_settings_store() {
+        for (theme, raw) in [
+            (Theme::System, "system"),
+            (Theme::Light, "light"),
+            (Theme::Dark, "dark"),
+            (Theme::Black, "black"),
+        ] {
+            assert_eq!(serde_json::to_value(theme).unwrap(), serde_json::json!(raw));
+            assert_eq!(
+                serde_json::from_value::<Theme>(serde_json::json!(raw)).unwrap(),
+                theme
+            );
+            assert_eq!(theme.is_black(), matches!(theme, Theme::Black));
+        }
+        assert_eq!(
+            serde_json::from_value::<Theme>(serde_json::json!("unknown")).unwrap(),
+            Theme::System
+        );
+        let directory = scratch();
+        let path = directory.join("settings.json");
+        let store = SettingsStore::load(path.clone());
+        store.update(|s| s.theme = Theme::Black).unwrap();
+        assert_eq!(SettingsStore::load(path).get().theme, Theme::Black);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn legacy_rules_migrate_and_governor_profile_validation_rejects_bad_imports() {
+        let mut legacy: Settings = serde_json::from_str(
+            r#"{"rules":[{"id":"legacy","name":"old.exe","efficiency":true}]}"#,
+        )
+        .unwrap();
+        legacy.migrate();
+        assert!(legacy.rules.is_empty());
+        assert_eq!(legacy.governor.profiles.len(), PROFILE_COUNT);
+        assert_eq!(legacy.governor.profiles[0].rules.len(), 1);
+        assert_eq!(legacy.governor.profiles[0].rules[0].id, "legacy");
+        assert!(!legacy.dpc_background);
+        assert_eq!(legacy.dpc_thresholds, DpcThresholds::default());
+
+        // Game Mode exclusivity: when ON, only gamemode_rules are active.
+        legacy.governor.profiles[0].gamemode_rules = vec![ProcessRule {
+            id: "gm".into(),
+            name: "game.exe".into(),
+            ..ProcessRule::default()
+        }];
+        assert_eq!(legacy.governor.rules(false)[0].id, "legacy");
+        assert_eq!(legacy.governor.rules(true)[0].id, "gm");
+
+        // Invalid thread priority or reserved Critical I/O priority in imported profile is rejected.
+        let mut bad_profile = GovernorProfile {
+            rules: vec![ProcessRule {
+                id: "r1".into(),
+                name: "x.exe".into(),
+                io_priority: Some(argus_core::actions::IoPriority::Critical),
+                ..ProcessRule::default()
+            }],
+            ..GovernorProfile::default()
+        };
+        assert!(bad_profile.validate_and_normalize().is_err());
     }
 }

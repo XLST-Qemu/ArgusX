@@ -47,6 +47,19 @@ pub struct ProcessGpu {
     pub dedicated: Option<u64>,
     pub shared: Option<u64>,
     pub engines: Vec<ProcessGpuEngine>,
+    /// Per-adapter resident GPU memory for adapters where this process holds memory.
+    pub devices: Vec<ProcessGpuDevice>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ProcessGpuDevice {
+    /// Adapter LUID, as in `GpuInfo::id`; a string so JSON keeps all 64 bits.
+    pub id: Arc<str>,
+    #[serde(deserialize_with = "crate::serde_intern::flex_opt_u64")]
+    pub dedicated: Option<u64>,
+    #[serde(deserialize_with = "crate::serde_intern::flex_opt_u64")]
+    pub shared: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -63,32 +76,11 @@ pub struct ProcessGpuEngine {
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct GpuEngineUsage {
-    /// `<adapter LUID>:<physical adapter>:<node>` (`CollectorWith::attach_gpu_usage`).
     pub id: Arc<str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub luid: Option<Arc<str>>,
     pub name: Arc<str>,
     pub util: f32,
-}
-
-impl GpuEngineUsage {
-    /// The adapter the engine belongs to: its LUID, as in `GpuInfo::id`.
-    pub fn adapter(&self) -> Option<u64> {
-        self.id.split(':').next()?.parse().ok()
-    }
-}
-
-/// `VideoDecode` -> `Video Decode`; numbered duplicates like `Copy_1` stay distinct.
-#[cfg(any(windows, test))]
-pub(crate) fn pretty_engine(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len() + 4);
-    let mut prev_lower = false;
-    for c in raw.chars() {
-        if c.is_ascii_uppercase() && prev_lower {
-            out.push(' ');
-        }
-        prev_lower = c.is_ascii_lowercase();
-        out.push(c);
-    }
-    if out.is_empty() { "Engine".into() } else { out }
 }
 
 #[cfg(windows)]
@@ -101,9 +93,10 @@ mod native {
     use windows::core::w;
 
     use super::{
-        GpuAdapters, GpuMemoryLayout, ProcessGpu, ProcessGpuEngine, pretty_engine, utilization,
+        GpuAdapters, GpuMemoryLayout, ProcessGpu, ProcessGpuDevice, ProcessGpuEngine, utilization,
     };
     use crate::bounded_worker::{BoundedWorker, SampleOutcome};
+    use crate::hardware::pretty_engine;
     use crate::pdh::{self, Query};
     use crate::util::AlignedBuf;
 
@@ -116,7 +109,6 @@ mod native {
 
     #[derive(Clone, Default)]
     struct GpuSample {
-        started: Option<Instant>,
         usage: HashMap<u32, ProcessGpu>,
         memory_available: [bool; 2],
         unknown: HashSet<u64>,
@@ -134,6 +126,7 @@ mod native {
         buf: AlignedBuf,
         /// Pretty engine names by counter engine type (`VideoDecode` -> `Video Decode`).
         names: HashMap<String, Arc<str>>,
+        luid_names: HashMap<u64, Arc<str>>,
         memory_available: [bool; 2],
         memory: [MemoryReadings; 3],
         last_active: usize,
@@ -167,6 +160,7 @@ mod native {
                 memory_counters,
                 buf: AlignedBuf::with_capacity(256 * 1024),
                 names: HashMap::new(),
+                luid_names: HashMap::new(),
                 memory_available: [false; 2],
                 memory: Default::default(),
                 last_active: 0,
@@ -180,14 +174,18 @@ mod native {
             self.adapters = adapters;
         }
 
+        /// GPU usage of every process that has any, by PID.
         fn sample(&mut self) -> GpuSample {
-            let started = Instant::now();
             let mut out: HashMap<u32, ProcessGpu> =
                 HashMap::with_capacity(self.last_active.max(16));
             self.memory_available = [false; 2];
             self.unknown.clear();
             if !self.query.collect() {
-                return GpuSample::default();
+                return GpuSample {
+                    usage: out,
+                    memory_available: self.memory_available,
+                    unknown: self.unknown.clone(),
+                };
             }
             let (buf, names, adapters, unknown) = (
                 &mut self.buf,
@@ -296,17 +294,35 @@ mod native {
                     .zip(dedicated)
                     .map(|(a, b)| a.saturating_add(b));
                 entry.shared = entry.shared.zip(shared).map(|(a, b)| a.saturating_add(b));
+                if dedicated.unwrap_or(0) > 0 || shared.unwrap_or(0) > 0 {
+                    let luid_str = self
+                        .luid_names
+                        .entry(luid)
+                        .or_insert_with(|| luid.to_string().into())
+                        .clone();
+                    if let Some(dev) = entry.devices.iter_mut().find(|d| d.id == luid_str) {
+                        if let Some(d) = dedicated {
+                            dev.dedicated = Some(dev.dedicated.unwrap_or(0).saturating_add(d));
+                        }
+                        if let Some(s) = shared {
+                            dev.shared = Some(dev.shared.unwrap_or(0).saturating_add(s));
+                        }
+                    } else {
+                        entry.devices.push(ProcessGpuDevice {
+                            id: luid_str,
+                            dedicated,
+                            shared,
+                        });
+                    }
+                }
+            }
+            for entry in out.values_mut() {
+                if entry.devices.len() > 1 {
+                    entry.devices.sort_by(|a, b| a.id.cmp(&b.id));
+                }
             }
             self.last_active = out.len();
-            use crate::diagnostics::memory::{Estimate, GPU_COUNTERS};
-            let mut size = Estimate::map(&self.names);
-            size.bytes += self.buf.len();
-            for readings in &self.memory {
-                size += Estimate::map(readings);
-            }
-            GPU_COUNTERS.publish(size);
             GpuSample {
-                started: Some(started),
                 usage: out,
                 memory_available: self.memory_available,
                 unknown: self.unknown.clone(),
@@ -316,7 +332,6 @@ mod native {
 
     pub struct GpuProcessTracker {
         worker: BoundedWorker<(), GpuSample>,
-        reading_started: Option<Instant>,
         pending_adapters: Arc<Mutex<Option<GpuAdapters>>>,
         memory_available: [bool; 2],
         unknown: HashSet<u64>,
@@ -353,7 +368,6 @@ mod native {
             )?;
             Some(Self {
                 worker,
-                reading_started: None,
                 pending_adapters,
                 memory_available: [false; 2],
                 unknown: HashSet::new(),
@@ -364,32 +378,22 @@ mod native {
             self.worker.defer_init();
         }
 
-        pub fn is_stopped(&self) -> bool {
-            self.worker.is_stopped()
-        }
-
         /// GPU usage of every process that has any, by PID.
         pub fn sample(&mut self) -> HashMap<u32, ProcessGpu> {
             let started = Instant::now();
             self.worker.start_poll(());
             match self.worker.finish_poll(started, || ()) {
                 Some(reading) => {
-                    self.reading_started = reading.value.started;
                     self.memory_available = reading.value.memory_available;
                     self.unknown = reading.value.unknown.clone();
                     reading.value.usage.clone()
                 }
                 None => {
-                    self.reading_started = None;
                     self.memory_available = [false; 2];
                     self.unknown.clear();
                     HashMap::new()
                 }
             }
-        }
-
-        pub(crate) fn reading_started(&self) -> Option<Instant> {
-            self.reading_started
         }
 
         pub fn memory_available(&self) -> [bool; 2] {

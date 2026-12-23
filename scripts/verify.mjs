@@ -16,7 +16,6 @@ import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import assert from "node:assert/strict";
-import { scheduleSweep } from "./lib/build-cache.mjs";
 import { changedPaths, dependentsOf, plan } from "./lib/verify.mjs";
 
 const root = resolve(import.meta.dirname, "..");
@@ -70,6 +69,4 @@ for (const check of checks) {
 }
 console.log("\n| check | result | seconds |\n|---|---|---|");
 for (const o of outcomes) console.log(`| ${o.name} | ${o.passed ? "passed" : "**failed**"} | ${o.seconds} |`);
-const passed = outcomes.every((o) => o.passed);
-if (passed && checks.some((check) => check.name === "rust tests")) scheduleSweep();
-process.exit(passed ? 0 : 1);
+process.exit(outcomes.every((o) => o.passed) ? 0 : 1);

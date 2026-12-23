@@ -7,12 +7,10 @@ export const INSPECTIONS = {
   columns: ["inspectColumns", "ui-process-columns"],
   menu: ["inspectMenu", "ui-menu"],
   layout: ["inspectLayout", "ui-layout"],
-  charts: ["inspectLayout", "ui-chart-states"],
   vitals: ["inspectVitals", "ui-vitals"],
 };
 
-const KINDS = ["note", "control", "probe", "record", "wait", "settle", "inspect", "expect", "expectNot", "expectSame", "capture", "captureFlyout", "captureWindow", "audit", "crop", "sheet"];
-const CHANGES_WINDOW = ["control", "probe", "record", "wait"];
+const KINDS = ["note", "control", "probe", "record", "wait", "settle", "inspect", "expect", "expectNot", "expectSame", "capture", "captureFlyout", "captureWindow", "crop", "sheet"];
 const NAME = /^[\w.-]+$/;
 
 /**
@@ -43,42 +41,7 @@ function expandDrag({ drag, ...rest }, where) {
  */
 export function settles(step, live) {
   if (typeof step.settle === "boolean") return step.settle;
-  return !live && CHANGES_WINDOW.some((kind) => kind in step);
-}
-
-/**
- * For each step, the `inspectText` target `{ label, capture, mainCapture }` or `null`.
- * Under a fixture (`!live`), the instance settles at start and after every window-changing
- * step unless `settle: false`, so bare capture or `audit: true` steps while settled are
- * audited too. A fixture step with `settle: false` that says `audit: true` is audited
- * all the same: it does not wait for what keeps moving on purpose (a held request's
- * spinner). Under live data, only steps with `settle: true` are audited.
- */
-export function stepAudits(steps, live) {
-  let windowSettled = !live;
-  return steps.map((step, index) => {
-    const didSettle = settles(step, live);
-    const changes = CHANGES_WINDOW.some((kind) => kind in step);
-    if (!live) {
-      if (didSettle) windowSettled = true;
-      else if (step.settle === false && changes) windowSettled = false;
-    }
-    const settledForAudit = live ? didSettle : step.settle !== false && windowSettled;
-    const forced = !live && step.settle === false && step.audit === true;
-    if ((!settledForAudit && !forced) || step.audit === false) return null;
-    const capture = step.capture ?? step.captureFlyout ?? step.captureWindow?.name ?? null;
-    if (capture) return { label: capture, capture, mainCapture: Boolean(step.capture) };
-    if (step.audit === true) return { label: `step-${index + 1}`, capture: null, mainCapture: false };
-    return null;
-  });
-}
-
-/**
- * Whether a step resizes the window with the probe's `size`: logical pixels
- * like the file's `window`, which only a probe that says `logicalSize` takes.
- */
-export function resizes(step) {
-  return /^size\b/.test(step.probe ?? "");
+  return !live && ["control", "probe", "record", "wait"].some((kind) => kind in step);
 }
 
 const region = (value, where) => {
@@ -112,11 +75,8 @@ export function parseSteps(value) {
     const step = { ...raw };
     if ("control" in step) assert(step.control && typeof step.control === "object", `${where}: control must be an object`);
     if ("probe" in step) assert(typeof step.probe === "string" && !/^(stop|record)\b/.test(step.probe), `${where}: probe takes a command other than stop or record`);
-    if (resizes(step))
-      assert(/^size [1-9]\d* [1-9]\d*( px)?$/.test(step.probe), `${where}: size takes a width and a height in logical pixels, or in physical ones followed by px`);
     if ("wait" in step) assert(Number.isFinite(step.wait) && step.wait >= 0, `${where}: wait is milliseconds`);
     if ("settle" in step) assert(typeof step.settle === "boolean", `${where}: settle is true or false`);
-    if ("audit" in step) assert(typeof step.audit === "boolean", `${where}: audit is true or false`);
     if ("inspect" in step) {
       assert(step.inspect in INSPECTIONS, `${where}: inspect one of ${Object.keys(INSPECTIONS).join(", ")}`);
       step.label ??= `step-${index + 1}`;
@@ -211,9 +171,8 @@ export function aboutOf(plan) {
 export function runOptions(plan) {
   const run = Array.isArray(plan) ? {} : (plan.run ?? {});
   assert(run && typeof run === "object" && !Array.isArray(run), "run must be an object");
-  for (const key of Object.keys(run)) assert(["live", "env", "parity", "settings", "audit"].includes(key), `run: unknown "${key}"`);
+  for (const key of Object.keys(run)) assert(["live", "env", "parity", "settings"].includes(key), `run: unknown "${key}"`);
   assert(run.live === undefined || typeof run.live === "boolean", "run.live is true or false");
-  assert(run.audit === undefined || typeof run.audit === "boolean", "run.audit is true or false");
   const settings = run.settings ?? {};
   assert(settings && typeof settings === "object" && !Array.isArray(settings), "run.settings is an object of settings");
   const switches = (key) => {
@@ -222,7 +181,7 @@ export function runOptions(plan) {
     for (const [name, text] of Object.entries(value)) assert(/^ARGUS_[A-Z0-9_]+$/.test(name) && typeof text === "string", `run.${key}: ${name} must be an ARGUS_ switch with a string value`);
     return value;
   };
-  return { live: run.live === true, audit: run.audit !== false, env: switches("env"), parity: switches("parity"), settings };
+  return { live: run.live === true, env: switches("env"), parity: switches("parity"), settings };
 }
 
 /**
@@ -268,21 +227,6 @@ export function unlike(event, expectSame, earlier) {
     .map(([path, label]) => [path, label, valueAt(earlier.get(label), path), valueAt(event, path)])
     .filter(([, , want, got]) => want === undefined || !isDeepStrictEqual(got, want))
     .map(([path, label, want, got]) => `${path}: expected ${JSON.stringify(want)} as in ${label}, got ${JSON.stringify(got)}`);
-}
-
-/**
- * What the instance refused of what it was given, as messages: an entry of
- * the fixture or of a `data` control it could not take (`key`), or a command
- * of a `hold` or `resolve` it could not build (`command`). The steps after
- * such a refusal ran without it, so the run fails even where they passed.
- */
-export function refusals(events) {
-  return events
-    .filter((event) => event.event === "ui-control-refused")
-    .map(({ control, key, command, reason, detail }) => {
-      const why = [reason, detail].filter(Boolean).join(": ");
-      return `${control} refused ${JSON.stringify(key ?? command)}${why ? ` (${why})` : ""}`;
-    });
 }
 
 /** Which of `count` frames a sheet shows: every `every`th, the last always, at most `limit`. */

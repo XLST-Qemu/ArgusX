@@ -1,4 +1,4 @@
-//! Static GPU metadata, matched by adapter LUID. DirectX can be queried later.
+//! Static GPU metadata, matched by adapter LUID and collected once at enumeration.
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,11 +113,6 @@ mod native {
         pub fn direct_x(&self, luid: LUID) -> Option<DirectXInfo> {
             let adapter: IDXGIAdapter =
                 unsafe { self.factory.as_ref()?.EnumAdapterByLuid(luid) }.ok()?;
-            // Even the null-output capability query can load a presentation
-            // provider, independently of the adapter used to draw windows.
-            if crate::hardware::smooth_motion_enabled(unsafe { adapter.GetDesc() }.ok()?.VendorId) {
-                return None;
-            }
             // A null output tests capability without creating/retaining a D3D12 device.
             for level in [
                 D3D_FEATURE_LEVEL_12_2,

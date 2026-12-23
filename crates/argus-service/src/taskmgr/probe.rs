@@ -17,7 +17,7 @@ pub const RECORD: &str = "taskmgr-probe.txt";
 /// The test program, a copy of the launcher. Argus 0.5 and earlier gave each
 /// one a name of its own, `ArgusTaskmgrProbe-<GUID>.exe`, which a record left
 /// by an interrupted self-test may still name.
-pub const PROGRAM: &str = "argus-taskmgr-probe.exe";
+pub const PROGRAM: &str = "argusx-taskmgr-probe.exe";
 
 /// What the self-test touches.
 pub trait Probe {
@@ -159,7 +159,7 @@ fn valid(name: &str) -> bool {
 
 /// The names Argus 0.5 and earlier gave the test program in `taskmgr-probe.txt`.
 fn legacy(name: &str) -> bool {
-    name.strip_prefix("ArgusTaskmgrProbe-")
+    name.strip_prefix("ArgusXTaskmgrProbe-")
         .and_then(|s| s.strip_suffix(".exe"))
         .is_some_and(|s| s.len() == 36 && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
 }
@@ -258,7 +258,7 @@ mod tests {
         }
 
         fn legacy() -> Self {
-            let name = format!("ArgusTaskmgrProbe-{}.exe", super::super::id().unwrap());
+            let name = format!("ArgusXTaskmgrProbe-{}.exe", super::super::id().unwrap());
             Self {
                 record: Some(name.clone()),
                 program: Some(name),
@@ -350,11 +350,11 @@ mod tests {
         assert!(valid(m.record.as_deref().unwrap()));
         run(&mut m).unwrap();
         assert!(!m.left_anything());
-        assert!(!valid("argus-taskmgr-probe.old.exe") && !valid("ArgusTaskmgrProbe-x.exe"));
+        assert!(!valid("argusx-taskmgr-probe.old.exe") && !valid("ArgusXTaskmgrProbe-x.exe"));
 
         // A corrupt or path-traversal record fails at ProbeLeftover.
         let mut m = Memory {
-            record: Some(r"..\argus.exe".into()),
+            record: Some(r"..\argusx.exe".into()),
             ..Default::default()
         };
         assert_eq!(run(&mut m).unwrap_err().step, Step::ProbeLeftover);

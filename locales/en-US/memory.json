@@ -1,0 +1,147 @@
+{
+  "loading": "Loading memory settings…",
+  "lastClean": "Last cleanup: {time}",
+  "neverCleaned": "No cleanup yet",
+  "overview": {
+    "title": "Memory overview",
+    "desc": "Physical memory composition and reclaimable caches",
+    "summary": "{percent}% used",
+    "used": "In use",
+    "usedValue": "{used} / {total}",
+    "percentNote": "{percent}% of physical memory",
+    "reclaimable": "Reclaimable",
+    "reclaimableNote": "Standby + modified pages",
+    "cached": "Cache",
+    "commit": "Committed",
+    "commitNote": "Limit {limit}",
+    "kernel": "Kernel pool",
+    "kernelNote": "Paged / non-paged",
+    "compressed": "Compressed",
+    "compressedNote": "{stored} compressed store"
+  },
+  "composition": {
+    "used": "In use",
+    "modified": "Modified",
+    "standby": "Standby",
+    "free": "Free"
+  },
+  "cleaner": {
+    "title": "Memory cleanup",
+    "desc": "Trim process working sets and flush reclaimable kernel caches on demand"
+  },
+  "preset": {
+    "gentle": "Gentle",
+    "gentleDesc": "Trims process working sets only; leaves the standby list and file cache intact for responsive apps",
+    "deep": "Deep",
+    "deepDesc": "Trims working sets and flushes the standby list, low-priority standby, modified page list and system file cache",
+    "workingSets": "Working sets",
+    "workingSetsDesc": "Releases only unused pages from process working sets; no system cache flushing",
+    "custom": "Custom",
+    "customDesc": "Pick exactly which regions to clean below"
+  },
+  "actions": {
+    "cleaning": "Cleaning…",
+    "cleanNow": "Clean now",
+    "targetSummary": "{preset} · {count} targets",
+    "adminHint": "Some targets need admin rights",
+    "apply": "Apply",
+    "save": "Save"
+  },
+  "targets": {
+    "title": "Cleanup targets",
+    "hint": "Click a target to toggle it; editing switches the preset to Custom. Admin rights are required for standby and file-cache targets when running without the privileged service.",
+    "workingSets": {
+      "name": "Process working sets",
+      "desc": "Trim unused physical pages held by background processes (skips foreground, games, audio and protected processes)"
+    },
+    "lowPriorityStandby": {
+      "name": "Low-priority standby list",
+      "desc": "Discard cached pages marked as low priority first; low impact on active apps"
+    },
+    "standbyList": {
+      "name": "Standby list",
+      "desc": "Flush all cached standby pages; apps may need to reload files from disk afterward"
+    },
+    "systemFileCache": {
+      "name": "System file cache",
+      "desc": "Shrink the kernel file cache working set"
+    },
+    "modifiedPageList": {
+      "name": "Modified page list",
+      "desc": "Flush dirty pages to disk before reclaiming them"
+    },
+    "combinePages": {
+      "name": "Combine memory pages",
+      "desc": "Ask the kernel to merge identical pages and deduplicate memory"
+    }
+  },
+  "risk": {
+    "low": "Low impact",
+    "medium": "May stutter"
+  },
+  "result": {
+    "summary": "Freed {freed} · {before}% → {after}%"
+  },
+  "guard": {
+    "title": "Memory Guard",
+    "desc": "Automatically trims working sets of inactive high-memory background processes under sustained RAM pressure (skips foreground, game, audio, and protected processes)",
+    "enabled": "Enable auto-trim",
+    "highPercent": "High watermark (%)",
+    "sustainSecs": "Sustain (s)",
+    "minWorkingSetMb": "Process floor (MB)",
+    "cooldownSecs": "Cooldown (s)",
+    "stats": "Trimmed {count} · Reclaimed {reclaimed}",
+    "invalid": "Invalid parameters: watermark must be 50–99 and process floor must be at least 32 MB.",
+    "yieldedBadge": "Yielded to XLST-ACE cleaner",
+    "apply": "Apply"
+  },
+  "auto": {
+    "title": "Automatic cleanup",
+    "desc": "Clean in the background when memory pressure rises or on a fixed schedule; runs from the tray as well",
+    "summary": "Watermark {threshold}% · every {interval} min · cooldown {cooldown} s",
+    "threshold": "Clean at high memory watermark",
+    "thresholdDesc": "Trigger cleanup when physical memory usage reaches the watermark",
+    "thresholdPercent": "Trigger watermark (%)",
+    "interval": "Clean on a schedule",
+    "intervalDesc": "Trigger cleanup after the interval elapses",
+    "intervalMinutes": "Interval (minutes)",
+    "cooldown": "Cooldown (seconds)",
+    "invalid": "Invalid values: watermark 50–95, interval 5–1440 min, cooldown 10–3600 s.",
+    "nextHint": "Cooldown prevents repeated cleanups from back-to-back snapshots."
+  },
+  "hotkey": {
+    "title": "Cleanup shortcut",
+    "desc": "Global shortcut to run the current preset without opening ArgusX",
+    "placeholder": "e.g. Ctrl+Alt+M",
+    "enabled": "Enable shortcut",
+    "note": "Click Save after typing a combination; cleanup runs in the background and reports via notification.",
+    "error": {
+      "taken": "This shortcut is already used by another app.",
+      "conflict": "This shortcut conflicts with another ArgusX shortcut.",
+      "invalid": "Invalid shortcut combination.",
+      "failed": "Could not register the shortcut.",
+      "saveFailed": "Could not save the shortcut."
+    }
+  },
+  "history": {
+    "title": "Cleanup history",
+    "desc": "Recent cleanups, freed memory and whether elevation was incomplete",
+    "summary": "{count} records · {freed} freed",
+    "empty": "No cleanup records yet",
+    "totalNote": "Total freed across recent records: {freed}",
+    "triggers": {
+      "manual": "Manual",
+      "threshold": "Watermark",
+      "interval": "Schedule",
+      "hotkey": "Shortcut"
+    },
+    "delta": "{before}% → {after}%",
+    "duration": "{ms} ms",
+    "admin": "Needs admin"
+  },
+  "toast": {
+    "freed": "Freed {freed} · memory {before}% → {after}%",
+    "admin": "Freed {freed} · memory {before}% → {after}% (some targets need admin rights)",
+    "failed": "Memory cleanup failed: {error}"
+  }
+}

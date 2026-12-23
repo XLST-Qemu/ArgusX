@@ -1,14 +1,70 @@
-//! What travels over the service's pipe: requests, replies and the typed
-//! pairs of the two that clients use. Carrying a request out is in
-//! `operations`.
-
-use argus_core::actions::{ActionError, CpuSets, IoPriority, MemoryPriority, Priority};
-use argus_core::services::{ServiceAction, StartType};
+use argus_core::actions::{self, ActionError, IoPriority, MemoryPriority, Priority};
+use argus_core::connections;
+use argus_core::dpc::DpcThresholds;
+use argus_core::dpc_tweaks::{DpcTweakReport, DpcTweakState, DpcTweakTargets};
+use argus_core::memory::{MemoryCleanPreset, MemoryCleanReport, MemoryCleanTargets};
+use argus_core::rules::{self, ProcessRule};
+use argus_core::scheduling::{self, is_valid_thread_priority};
+pub use argus_core::scheduling::{SchedulingChange, ThreadAction};
+use argus_core::services::{ServiceAction, ServiceCatalog, StartType};
 use argus_core::{BirthTime, ProcessBirthMs};
 use serde::{Deserialize, Serialize};
 
-pub const MAX_FRAME: usize = 16 * 1024;
-pub const MAX_REPLY: usize = 1024 * 1024;
+pub const MAX_FRAME: usize = 64 * 1024;
+pub const MAX_REPLY: usize = 4 * 1024 * 1024;
+const MAX_CPU_SETS: usize = 1024;
+const MAX_THREAD_RULES: usize = 64;
+const MAX_PATTERN_LEN: usize = 256;
+
+pub(crate) struct Context {
+    services: ServiceCatalog,
+    network: crate::network::NetworkMonitor,
+    sensors: crate::sensors::SensorMonitor,
+    disk: crate::disk::DiskMonitor,
+    dpc: crate::dpc::ServiceDpcMonitor,
+    memory_timing: crate::memory_timing::MemoryTimingMonitor,
+}
+
+impl Context {
+    pub fn new() -> Self {
+        Self {
+            services: ServiceCatalog::default(),
+            network: crate::network::NetworkMonitor::spawn(),
+            sensors: crate::sensors::SensorMonitor::spawn(),
+            disk: crate::disk::DiskMonitor::new(),
+            dpc: crate::dpc::ServiceDpcMonitor::spawn(),
+            memory_timing: crate::memory_timing::MemoryTimingMonitor::new(),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn testing() -> Self {
+        Self {
+            services: ServiceCatalog::default(),
+            network: crate::network::NetworkMonitor::disabled(),
+            sensors: crate::sensors::SensorMonitor::disabled(),
+            disk: crate::disk::DiskMonitor::disabled(),
+            dpc: crate::dpc::ServiceDpcMonitor::disabled(),
+            memory_timing: crate::memory_timing::MemoryTimingMonitor::new(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_readers(
+        network: crate::network::NetworkMonitor,
+        sensors: crate::sensors::SensorMonitor,
+        disk: crate::disk::DiskMonitor,
+    ) -> Self {
+        Self {
+            services: ServiceCatalog::default(),
+            network,
+            sensors,
+            disk,
+            dpc: crate::dpc::ServiceDpcMonitor::disabled(),
+            memory_timing: crate::memory_timing::MemoryTimingMonitor::new(),
+        }
+    }
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
@@ -17,20 +73,91 @@ pub enum Operation {
     RestoreTaskManager,
     NetworkSnapshot,
     SensorSnapshot {},
-    MemorySnapshot {},
     DiskSnapshot {},
     DiskDetails {
         index: u32,
     },
+    MemoryTimingSnapshot,
     FindHandles {
         paths: Vec<String>,
     },
     ApplyRule {
         pid: u32,
         create_time: ProcessBirthMs,
-        priority: Option<Priority>,
-        efficiency: Option<bool>,
+        rule: Box<ProcessRule>,
     },
+    SchedulingState {
+        pid: u32,
+        create_time: ProcessBirthMs,
+    },
+    SetScheduling {
+        pid: u32,
+        create_time: ProcessBirthMs,
+        change: SchedulingChange,
+    },
+    SuspendProcess {
+        pid: u32,
+        create_time: ProcessBirthMs,
+        resume: bool,
+        tree: bool,
+    },
+    ProcessThreads {
+        pid: u32,
+        create_time: ProcessBirthMs,
+    },
+    WaitChains {
+        pid: u32,
+        create_time: ProcessBirthMs,
+    },
+    ProcessModules {
+        pid: u32,
+        create_time: ProcessBirthMs,
+    },
+    ProcessMemoryMap {
+        pid: u32,
+        create_time: ProcessBirthMs,
+    },
+    TrimWorkingSet {
+        pid: u32,
+        create_time: ProcessBirthMs,
+    },
+    CleanMemory {
+        preset: MemoryCleanPreset,
+        targets: MemoryCleanTargets,
+    },
+    SyncBlockedPrograms {
+        blocked: Vec<String>,
+        #[serde(default = "default_active_true")]
+        active: bool,
+    },
+    ThreadCpuSets {
+        pid: u32,
+        create_time: ProcessBirthMs,
+        tid: u32,
+    },
+    ThreadAction {
+        pid: u32,
+        create_time: ProcessBirthMs,
+        tid: u32,
+        action: ThreadAction,
+    },
+    DpcStart {
+        thresholds: DpcThresholds,
+        #[serde(default)]
+        background: bool,
+    },
+    DpcStop,
+    DpcSetThresholds {
+        thresholds: DpcThresholds,
+    },
+    DpcClearEvents,
+    DpcPoll,
+    DpcModules,
+    DpcTweaksStatus,
+    ApplyDpcTweaks {
+        targets: DpcTweakTargets,
+    },
+    RevertDpcTweaks,
     Terminate {
         pid: u32,
         create_time: ProcessBirthMs,
@@ -54,11 +181,6 @@ pub enum Operation {
         pid: u32,
         create_time: ProcessBirthMs,
         priority: MemoryPriority,
-    },
-    CpuSets {
-        pid: u32,
-        create_time: ProcessBirthMs,
-        sets: CpuSets,
     },
     Suspend {
         pid: u32,
@@ -89,6 +211,13 @@ pub enum Operation {
         remote_address: String,
         remote_port: u16,
     },
+    SetStartupEnabled {
+        id: String,
+        enabled: bool,
+    },
+    DeleteStartupItem {
+        id: String,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -96,6 +225,10 @@ pub enum Operation {
 pub struct Request {
     pub protocol: u32,
     pub operation: Operation,
+}
+
+fn default_active_true() -> bool {
+    true
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -115,10 +248,22 @@ pub enum Reply {
     /// The service's disk query failed: why, in fixed words and codes.
     DiskFailed(argus_core::disk_process::DiskFailure),
     DiskDetails(Box<argus_core::hardware::disk_details::DiskDetails>),
+    MemoryTimings(Box<argus_core::hardware::memory_timing::MemoryTimingReport>),
     Sensors(Box<argus_core::hardware::CpuSensors>),
-    Memory(Option<argus_core::hardware::MemorySensors>),
     Handles(argus_core::handles::HandleReport),
     Priority(Priority),
+    Scheduling(Box<argus_core::scheduling::SchedulingState>),
+    Threads(Vec<argus_core::scheduling::ThreadRow>),
+    WaitChains(Box<argus_core::inspect::WaitChainReport>),
+    ProcessModules(Vec<argus_core::inspect::ProcessModule>),
+    MemoryMap(Box<argus_core::inspect::MemoryMapReport>),
+    ReclaimedBytes(u64),
+    MemoryClean(Box<MemoryCleanReport>),
+    CpuSets(Vec<u32>),
+    DpcSnapshot(Box<argus_core::dpc::DpcSnapshot>),
+    DpcModules(Vec<argus_core::dpc::DpcModule>),
+    DpcTweaks(Vec<DpcTweakState>),
+    DpcTweakReport(Box<DpcTweakReport>),
     Error(ActionError),
     ProtocolMismatch {
         protocol: u32,
@@ -126,7 +271,7 @@ pub enum Reply {
 }
 
 /// Typed binding between a wire `Operation` and the `Reply` variant expected
-/// from the service (`PROTOCOL = 14`).
+/// from the service (`PROTOCOL = 13`).
 pub trait RpcOperation {
     type Output;
     fn into_operation(self) -> Operation;
@@ -164,20 +309,6 @@ impl RpcOperation for NetworkSnapshotOp {
     }
 }
 
-pub(crate) struct MemorySnapshotOp;
-impl RpcOperation for MemorySnapshotOp {
-    type Output = Option<argus_core::hardware::MemorySensors>;
-    fn into_operation(self) -> Operation {
-        Operation::MemorySnapshot {}
-    }
-    fn parse_reply(reply: Reply) -> crate::util::Result<Self::Output> {
-        match reply {
-            Reply::Memory(frame) => Ok(frame),
-            _ => Err(crate::util::INCOMPATIBLE),
-        }
-    }
-}
-
 pub(crate) struct SensorSnapshotOp;
 impl RpcOperation for SensorSnapshotOp {
     type Output = Box<argus_core::hardware::CpuSensors>;
@@ -206,17 +337,16 @@ impl RpcOperation for DiskSnapshotOp {
 pub(crate) struct ApplyRuleOp {
     pub pid: u32,
     pub create_time: ProcessBirthMs,
-    pub priority: Option<Priority>,
-    pub efficiency: Option<bool>,
+    pub rule: ProcessRule,
 }
 impl RpcOperation for ApplyRuleOp {
     type Output = Result<(), ActionError>;
-    fn into_operation(self) -> Operation {
+    fn into_operation(mut self) -> Operation {
+        self.rule.launch = None;
         Operation::ApplyRule {
             pid: self.pid,
             create_time: self.create_time,
-            priority: self.priority,
-            efficiency: self.efficiency,
+            rule: Box::new(self.rule),
         }
     }
     fn parse_reply(reply: Reply) -> crate::util::Result<Self::Output> {
@@ -226,6 +356,89 @@ impl RpcOperation for ApplyRuleOp {
             _ => Err(crate::util::INCOMPATIBLE),
         }
     }
+}
+
+pub(crate) struct SchedulingStateOp {
+    pub pid: u32,
+    pub create_time: ProcessBirthMs,
+}
+impl RpcOperation for SchedulingStateOp {
+    type Output = Result<Box<argus_core::scheduling::SchedulingState>, ActionError>;
+    fn into_operation(self) -> Operation {
+        Operation::SchedulingState {
+            pid: self.pid,
+            create_time: self.create_time,
+        }
+    }
+    fn parse_reply(reply: Reply) -> crate::util::Result<Self::Output> {
+        match reply {
+            Reply::Scheduling(state) => Ok(Ok(state)),
+            Reply::Error(e) => Ok(Err(e)),
+            _ => Err(crate::util::INCOMPATIBLE),
+        }
+    }
+}
+
+pub(crate) struct TrimWorkingSetOp {
+    pub pid: u32,
+    pub create_time: ProcessBirthMs,
+}
+impl RpcOperation for TrimWorkingSetOp {
+    type Output = Result<u64, ActionError>;
+    fn into_operation(self) -> Operation {
+        Operation::TrimWorkingSet {
+            pid: self.pid,
+            create_time: self.create_time,
+        }
+    }
+    fn parse_reply(reply: Reply) -> crate::util::Result<Self::Output> {
+        match reply {
+            Reply::ReclaimedBytes(bytes) => Ok(Ok(bytes)),
+            Reply::Error(e) => Ok(Err(e)),
+            _ => Err(crate::util::INCOMPATIBLE),
+        }
+    }
+}
+
+fn validate_rule(rule: &ProcessRule) -> Result<(), ActionError> {
+    if rule.id.len() > MAX_PATTERN_LEN
+        || rule.name.len() > MAX_PATTERN_LEN
+        || rule
+            .service
+            .as_ref()
+            .is_some_and(|s| s.len() > MAX_PATTERN_LEN)
+        || rule
+            .cpu_sets
+            .as_ref()
+            .is_some_and(|v| v.len() > MAX_CPU_SETS)
+        || rule.io_priority.is_some_and(|p| !p.settable())
+        || rule
+            .cpu_cap
+            .is_some_and(|p| !p.is_finite() || !(0.1..=100.0).contains(&p))
+        || rule
+            .memory_cap_mb
+            .is_some_and(|mb| mb == 0 || mb > 16 * 1024 * 1024)
+        || rule.when.is_some_and(|cond| {
+            cond.cpu_above
+                .is_some_and(|c| !c.is_finite() || !(0.1..=100.0).contains(&c))
+                || cond
+                    .memory_above_mb
+                    .is_some_and(|mb| mb == 0 || mb > 16 * 1024 * 1024)
+        })
+        || rule.threads.len() > MAX_THREAD_RULES
+    {
+        return Err(ActionError::Refused);
+    }
+    for tr in &rule.threads {
+        if tr.description.len() > MAX_PATTERN_LEN
+            || tr.module.len() > MAX_PATTERN_LEN
+            || tr.priority.is_some_and(|p| !is_valid_thread_priority(p))
+            || tr.cpu_sets.as_ref().is_some_and(|v| v.len() > MAX_CPU_SETS)
+        {
+            return Err(ActionError::Refused);
+        }
+    }
+    Ok(())
 }
 
 impl Operation {
@@ -238,9 +451,116 @@ impl Operation {
             }
             Self::FindHandles { paths } => argus_core::handles::validate_paths(paths)?,
             Self::ApplyRule {
-                pid, create_time, ..
+                pid,
+                create_time,
+                rule,
+            } => {
+                if *pid <= 4
+                    || *pid == std::process::id()
+                    || !matches!(create_time.birth(), BirthTime::Verified(_))
+                {
+                    return Err(ActionError::Refused);
+                }
+                validate_rule(rule)?;
             }
-            | Self::Terminate { pid, create_time }
+            Self::SchedulingState { pid, create_time }
+            | Self::ProcessThreads { pid, create_time } => {
+                if *pid == 0 || create_time.is_pending() {
+                    return Err(ActionError::Refused);
+                }
+            }
+            Self::ProcessModules { pid, create_time }
+            | Self::ProcessMemoryMap { pid, create_time } => {
+                if *pid <= 4 || create_time.is_pending() {
+                    return Err(ActionError::Refused);
+                }
+            }
+            Self::WaitChains { pid, create_time } => {
+                if *pid <= 4 || *pid == std::process::id() || create_time.is_pending() {
+                    return Err(ActionError::Refused);
+                }
+            }
+            Self::TrimWorkingSet { pid, create_time } => {
+                if *pid <= 4
+                    || *pid == std::process::id()
+                    || !matches!(create_time.birth(), BirthTime::Verified(_))
+                {
+                    return Err(ActionError::Refused);
+                }
+            }
+            Self::CleanMemory { targets, .. } => {
+                if !targets.any() {
+                    return Err(ActionError::Refused);
+                }
+            }
+            Self::ApplyDpcTweaks { targets } => {
+                if !targets.any() {
+                    return Err(ActionError::Refused);
+                }
+            }
+            Self::SyncBlockedPrograms { blocked, .. } => {
+                argus_core::block::normalize_blocked_list(blocked)?;
+            }
+            Self::ThreadCpuSets {
+                pid,
+                create_time,
+                tid,
+            } => {
+                if *pid == 0 || *tid == 0 || create_time.is_pending() {
+                    return Err(ActionError::Refused);
+                }
+            }
+            Self::SetScheduling {
+                pid,
+                create_time,
+                change,
+            } => {
+                if *pid <= 4
+                    || *pid == std::process::id()
+                    || !matches!(create_time.birth(), BirthTime::Verified(_))
+                {
+                    return Err(ActionError::Refused);
+                }
+                match change {
+                    SchedulingChange::Affinity { mask } if *mask == 0 => {
+                        return Err(ActionError::Refused);
+                    }
+                    SchedulingChange::CpuSets { cpu_sets } if cpu_sets.len() > MAX_CPU_SETS => {
+                        return Err(ActionError::Refused);
+                    }
+                    SchedulingChange::IoPriority { priority } if !priority.settable() => {
+                        return Err(ActionError::Refused);
+                    }
+                    SchedulingChange::JobQuota { quota } if quota.normalized().is_err() => {
+                        return Err(ActionError::Refused);
+                    }
+                    _ => {}
+                }
+            }
+            Self::ThreadAction {
+                pid,
+                create_time,
+                tid,
+                action,
+            } => {
+                if *pid <= 4
+                    || *pid == std::process::id()
+                    || *tid == 0
+                    || !matches!(create_time.birth(), BirthTime::Verified(_))
+                {
+                    return Err(ActionError::Refused);
+                }
+                match action {
+                    ThreadAction::Priority { priority } if !is_valid_thread_priority(*priority) => {
+                        return Err(ActionError::Refused);
+                    }
+                    ThreadAction::CpuSets { cpu_sets } if cpu_sets.len() > MAX_CPU_SETS => {
+                        return Err(ActionError::Refused);
+                    }
+                    _ => {}
+                }
+            }
+            Self::Terminate { pid, create_time }
             | Self::Priority {
                 pid, create_time, ..
             }
@@ -252,6 +572,9 @@ impl Operation {
             }
             | Self::Suspend {
                 pid, create_time, ..
+            }
+            | Self::SuspendProcess {
+                pid, create_time, ..
             } => {
                 if *pid <= 4
                     || *pid == std::process::id()
@@ -260,21 +583,7 @@ impl Operation {
                     return Err(ActionError::Refused);
                 }
             }
-            // A custom set is only read, never sent.
-            Self::CpuSets {
-                pid,
-                create_time,
-                sets,
-            } => {
-                if *pid <= 4
-                    || *pid == std::process::id()
-                    || !matches!(create_time.birth(), BirthTime::Verified(_))
-                    || !sets.settable()
-                {
-                    return Err(ActionError::Refused);
-                }
-            }
-            // High and critical I/O are Windows's own levels.
+            // Kernel-reserved Critical I/O priority is rejected.
             Self::IoPriority {
                 pid,
                 create_time,
@@ -285,6 +594,11 @@ impl Operation {
                     || !matches!(create_time.birth(), BirthTime::Verified(_))
                     || !priority.settable()
                 {
+                    return Err(ActionError::Refused);
+                }
+            }
+            Self::DpcStart { thresholds, .. } | Self::DpcSetThresholds { thresholds } => {
+                if !thresholds.is_valid() {
                     return Err(ActionError::Refused);
                 }
             }
@@ -311,15 +625,290 @@ impl Operation {
                     return Err(ActionError::Refused);
                 }
             }
+            Self::SetStartupEnabled { id, .. } | Self::DeleteStartupItem { id } => {
+                validate_startup_id(id)?;
+            }
             Self::Ping
             | Self::NetworkSnapshot
             | Self::SensorSnapshot {}
-            | Self::MemorySnapshot {}
             | Self::DiskSnapshot {}
-            | Self::RestoreTaskManager => {}
+            | Self::RestoreTaskManager
+            | Self::DpcStop
+            | Self::DpcClearEvents
+            | Self::DpcPoll
+            | Self::DpcModules
+            | Self::DpcTweaksStatus
+            | Self::RevertDpcTweaks
+            | Self::MemoryTimingSnapshot => {}
         }
         Ok(())
     }
+}
+
+fn validate_startup_id(id: &str) -> Result<(), ActionError> {
+    let Some((loc, entry)) = id.split_once('|') else {
+        return Err(ActionError::Refused);
+    };
+    if entry.is_empty() || entry.len() > 1024 || entry.contains('\0') {
+        return Err(ActionError::Refused);
+    }
+    match loc {
+        "hklmRun" | "hklmRun32" => Ok(()),
+        "commonFolder" => {
+            if matches!(entry, "." | "..") || entry.contains(['\\', '/', ':']) {
+                return Err(ActionError::Refused);
+            }
+            Ok(())
+        }
+        "commonTask" | "systemTask" | "otherTask" | "userTask" | "task" => {
+            if entry.len() < 2
+                || !entry.starts_with('\\')
+                || entry.ends_with('\\')
+                || entry.contains('/')
+                || entry.chars().any(char::is_control)
+                || entry[1..]
+                    .split('\\')
+                    .any(|part| part.is_empty() || part == "." || part == "..")
+            {
+                return Err(ActionError::Refused);
+            }
+            let lower = entry.to_ascii_lowercase();
+            if lower == r"\microsoft\windows" || lower.starts_with(r"\microsoft\windows\") {
+                return Err(ActionError::Refused);
+            }
+            Ok(())
+        }
+        _ => Err(ActionError::Refused),
+    }
+}
+
+pub fn execute(operation: Operation, context: &Context, client_pid: u32) -> Reply {
+    if let Err(e) = operation.validate() {
+        return Reply::Error(e);
+    }
+    let result = match operation {
+        Operation::DiskDetails { index } => {
+            // Bound hardware work across clients; a blocked storage driver must
+            // not consume every connection or start concurrent reads of a disk.
+            static READING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let Ok(_reading) = READING.try_lock() else {
+                return Reply::Error(ActionError::Refused);
+            };
+            return Reply::DiskDetails(Box::new(
+                argus_core::hardware::disk_details::query_privileged(index),
+            ));
+        }
+        Operation::MemoryTimingSnapshot => {
+            return Reply::MemoryTimings(Box::new(context.memory_timing.snapshot()));
+        }
+        Operation::RestoreTaskManager => crate::taskmgr::restore()
+            .map_err(|error| ActionError::Os(error.diagnostic().into_owned())),
+        Operation::FindHandles { paths } => {
+            return Reply::Handles(crate::handles::scan_local(paths));
+        }
+        Operation::NetworkSnapshot => return Reply::Network(context.network.snapshot()),
+        Operation::SensorSnapshot {} => {
+            return Reply::Sensors(Box::new(context.sensors.snapshot()));
+        }
+        Operation::DiskSnapshot {} => {
+            return match context.disk.snapshot() {
+                Some(Ok(frame)) => Reply::Disk(Some(frame)),
+                Some(Err(failure)) => Reply::DiskFailed(failure),
+                None => Reply::Disk(None),
+            };
+        }
+        Operation::ApplyRule { pid, .. } if pid == client_pid => Err(ActionError::Refused),
+        Operation::ApplyRule {
+            pid,
+            create_time,
+            mut rule,
+        } => {
+            // Never run LaunchAction inside the LocalSystem service.
+            rule.launch = None;
+            rules::apply_rule(&rule, pid, create_time)
+        }
+        Operation::SchedulingState { pid, create_time } => {
+            return Reply::Scheduling(Box::new(scheduling::query(pid, create_time)));
+        }
+        Operation::SetScheduling {
+            pid,
+            create_time,
+            change,
+        } => scheduling::apply_change(&change, pid, create_time),
+        Operation::SuspendProcess {
+            pid, resume: false, ..
+        } if pid == client_pid => Err(ActionError::Refused),
+        Operation::SuspendProcess {
+            pid,
+            create_time,
+            resume,
+            tree,
+        } => match (resume, tree) {
+            (false, false) => scheduling::suspend(pid, create_time),
+            (true, false) => scheduling::resume(pid, create_time),
+            (false, true) => scheduling::suspend_tree_guarded(pid, create_time, &[client_pid]),
+            (true, true) => scheduling::resume_tree(pid, create_time),
+        },
+        Operation::ProcessThreads { pid, create_time } => {
+            return match scheduling::threads(pid, create_time) {
+                Ok(rows) => Reply::Threads(rows),
+                Err(e) => Reply::Error(e),
+            };
+        }
+        Operation::WaitChains { pid, .. } if pid == client_pid => Err(ActionError::Refused),
+        Operation::WaitChains { pid, create_time } => {
+            return match argus_core::inspect::wait_chains(pid, create_time) {
+                Ok(report) => Reply::WaitChains(Box::new(report)),
+                Err(e) => Reply::Error(e),
+            };
+        }
+        Operation::ProcessModules { pid, create_time } => {
+            return match argus_core::inspect::process_modules(pid, create_time) {
+                Ok(modules) => Reply::ProcessModules(modules),
+                Err(e) => Reply::Error(e),
+            };
+        }
+        Operation::ProcessMemoryMap { pid, create_time } => {
+            return match argus_core::inspect::process_memory_map(pid, create_time) {
+                Ok(report) => Reply::MemoryMap(Box::new(report)),
+                Err(e) => Reply::Error(e),
+            };
+        }
+        Operation::TrimWorkingSet { pid, .. } if pid == client_pid => Err(ActionError::Refused),
+        Operation::TrimWorkingSet { pid, create_time } => {
+            return match actions::trim_working_set(pid, create_time) {
+                Ok(bytes) => Reply::ReclaimedBytes(bytes),
+                Err(e) => Reply::Error(e),
+            };
+        }
+        Operation::CleanMemory { preset, targets } => {
+            return Reply::MemoryClean(Box::new(argus_core::memory::clean_system_memory(
+                preset, targets,
+            )));
+        }
+        Operation::SyncBlockedPrograms { blocked, active } => match std::env::current_exe() {
+            Ok(exe) => argus_core::block::sync_blocked_programs(&blocked, &exe, active),
+            Err(e) => Err(ActionError::Os(e.to_string())),
+        },
+        Operation::ThreadCpuSets {
+            pid,
+            create_time,
+            tid,
+        } => {
+            return match scheduling::thread_cpu_sets(pid, create_time, tid) {
+                Ok(sets) => Reply::CpuSets(sets),
+                Err(e) => Reply::Error(e),
+            };
+        }
+        Operation::ThreadAction { pid, .. } if pid == client_pid => Err(ActionError::Refused),
+        Operation::ThreadAction {
+            pid,
+            create_time,
+            tid,
+            action,
+        } => scheduling::apply_thread(&action, pid, create_time, tid),
+        Operation::DpcStart {
+            thresholds,
+            background,
+        } => context.dpc.start(thresholds, background),
+        Operation::DpcStop => {
+            context.dpc.stop();
+            Ok(())
+        }
+        Operation::DpcSetThresholds { thresholds } => {
+            context.dpc.set_thresholds(thresholds);
+            Ok(())
+        }
+        Operation::DpcClearEvents => {
+            context.dpc.clear_events();
+            Ok(())
+        }
+        Operation::DpcPoll => {
+            return match context.dpc.poll() {
+                Ok(snapshot) => Reply::DpcSnapshot(Box::new(snapshot)),
+                Err(e) => Reply::Error(e),
+            };
+        }
+        Operation::DpcModules => {
+            return match context.dpc.modules() {
+                Ok(modules) => Reply::DpcModules(modules),
+                Err(e) => Reply::Error(e),
+            };
+        }
+        Operation::DpcTweaksStatus => {
+            return Reply::DpcTweaks(argus_core::dpc_tweaks::dpc_tweak_states());
+        }
+        Operation::ApplyDpcTweaks { targets } => {
+            return Reply::DpcTweakReport(Box::new(argus_core::dpc_tweaks::apply_dpc_tweaks(
+                targets,
+            )));
+        }
+        Operation::RevertDpcTweaks => {
+            return Reply::DpcTweakReport(Box::new(argus_core::dpc_tweaks::revert_dpc_tweaks()));
+        }
+        Operation::Ping => {
+            return Reply::Pong {
+                version: crate::VERSION.into(),
+                protocol: crate::PROTOCOL,
+                diagnostics: crate::diagnostics::snapshot(),
+                sensor_driver_version: crate::driver::running_device_version(),
+            };
+        }
+        // A client cannot ask the broker to bypass the host's self-protection.
+        Operation::Terminate { pid, .. } if pid == client_pid => Err(ActionError::Refused),
+        Operation::Terminate { pid, create_time } => actions::terminate(pid, create_time, false),
+        Operation::Priority {
+            pid,
+            create_time,
+            priority,
+        } => {
+            return match actions::set_priority(pid, create_time, priority) {
+                Ok(p) => Reply::Priority(p),
+                Err(e) => Reply::Error(e),
+            };
+        }
+        Operation::Efficiency {
+            pid,
+            create_time,
+            on,
+        } => actions::set_efficiency_mode(pid, create_time, on),
+        Operation::IoPriority {
+            pid,
+            create_time,
+            priority,
+        } => actions::set_io_priority(pid, create_time, priority).map(|_| ()),
+        Operation::MemoryPriority {
+            pid,
+            create_time,
+            priority,
+        } => actions::set_memory_priority(pid, create_time, priority).map(|_| ()),
+        // Suspending the host would freeze the window that asked.
+        Operation::Suspend { pid, .. } if pid == client_pid => Err(ActionError::Refused),
+        Operation::Suspend {
+            pid,
+            create_time,
+            suspend,
+        } => actions::set_suspended(pid, create_time, suspend),
+        Operation::ControlService { name, action } => context.services.control(&name, action),
+        Operation::ServiceStartType { name, start_type } => {
+            context.services.set_start_type(&name, start_type)
+        }
+        Operation::DeleteService { name } => context.services.delete(&name),
+        Operation::ServiceStartTypeRegistry { name, start_type } => context
+            .services
+            .set_start_type_in_registry(&name, start_type),
+        Operation::CloseConnection {
+            local_address,
+            local_port,
+            remote_address,
+            remote_port,
+        } => connections::close_tcp(&local_address, local_port, &remote_address, remote_port),
+        Operation::SetStartupEnabled { id, enabled } => {
+            argus_core::startup::set_enabled(&id, enabled)
+        }
+        Operation::DeleteStartupItem { id } => argus_core::startup::delete(&id),
+    };
+    result.map_or_else(Reply::Error, |_| Reply::Done)
 }
 
 #[cfg(test)]
@@ -334,8 +923,8 @@ mod tests {
         };
         for name in [
             "",
-            "ArgusPrivileged",
-            "argusprivilegeddev",
+            "ArgusXPrivileged",
+            "argusxprivilegeddev",
             r"Foo\..\Bar",
             "a/b",
             "x\0",
@@ -366,6 +955,29 @@ mod tests {
     }
 
     #[test]
+    fn suspend_refuses_system_service_unresolved_and_client_targets() {
+        let suspend = |pid, create_time| Operation::Suspend {
+            pid,
+            create_time: ProcessBirthMs::from_raw(create_time),
+            suspend: true,
+        };
+        for (pid, create_time) in [(0, 1), (4, 1), (std::process::id(), 1), (1234, 0)] {
+            assert!(matches!(
+                suspend(pid, create_time).validate(),
+                Err(ActionError::Refused)
+            ));
+        }
+        assert!(suspend(1234, 1).validate().is_ok());
+        assert!(matches!(
+            execute(suspend(1234, 1), &Context::testing(), 1234),
+            Reply::Error(ActionError::Refused)
+        ));
+        let valid = r#"{"op":"suspend","pid":1234,"create_time":1,"suspend":true"#;
+        assert!(serde_json::from_str::<Operation>(&format!("{valid}}}")).is_ok());
+        assert!(serde_json::from_str::<Operation>(&format!(r#"{valid},"tree":true}}"#)).is_err());
+    }
+
+    #[test]
     fn io_and_memory_priority_refuse_reserved_levels_and_protected_targets() {
         let io = |pid, create_time, priority| Operation::IoPriority {
             pid,
@@ -387,12 +999,11 @@ mod tests {
                 Err(ActionError::Refused)
             ));
         }
-        for priority in [IoPriority::High, IoPriority::Critical] {
-            assert!(matches!(
-                io(1234, 1, priority).validate(),
-                Err(ActionError::Refused)
-            ));
-        }
+        assert!(matches!(
+            io(1234, 1, IoPriority::Critical).validate(),
+            Err(ActionError::Refused)
+        ));
+        assert!(io(1234, 1, IoPriority::High).validate().is_ok());
         assert!(io(1234, 1, IoPriority::VeryLow).validate().is_ok());
         assert!(memory(1234, 1).validate().is_ok());
         for valid in [
@@ -405,41 +1016,6 @@ mod tests {
             r#"{"op":"ioPriority","pid":1234,"create_time":1,"priority":"idle"}"#,
             r#"{"op":"memoryPriority","pid":1234,"create_time":1,"priority":6}"#,
             r#"{"op":"memoryPriority","pid":1234,"create_time":1,"priority":"low","tree":true}"#,
-        ] {
-            assert!(serde_json::from_str::<Operation>(invalid).is_err());
-        }
-    }
-
-    #[test]
-    fn cpu_sets_refuse_custom_sets_and_protected_targets() {
-        let sets = |pid, create_time, sets| Operation::CpuSets {
-            pid,
-            create_time: ProcessBirthMs::from_raw(create_time),
-            sets,
-        };
-        for (pid, create_time) in [(0, 1), (4, 1), (std::process::id(), 1), (1234, 0)] {
-            assert!(matches!(
-                sets(pid, create_time, CpuSets::Performance).validate(),
-                Err(ActionError::Refused)
-            ));
-        }
-        assert!(matches!(
-            sets(1234, 1, CpuSets::Custom).validate(),
-            Err(ActionError::Refused)
-        ));
-        for choice in [CpuSets::All, CpuSets::Performance, CpuSets::Efficient] {
-            assert!(sets(1234, 1, choice).validate().is_ok());
-        }
-        assert!(
-            serde_json::from_str::<Operation>(
-                r#"{"op":"cpuSets","pid":1234,"create_time":1,"sets":"efficient"}"#
-            )
-            .is_ok()
-        );
-        for invalid in [
-            r#"{"op":"cpuSets","pid":1234,"create_time":1,"sets":"pCores"}"#,
-            r#"{"op":"cpuSets","pid":1234,"create_time":1,"sets":[1,2]}"#,
-            r#"{"op":"cpuSets","pid":1234,"create_time":1,"sets":"all","mask":3}"#,
         ] {
             assert!(serde_json::from_str::<Operation>(invalid).is_err());
         }
@@ -468,6 +1044,52 @@ mod tests {
         assert_eq!(health.predict_failure, None);
         assert_eq!(health.attributes[0].raw, [1, 2, 3, 4, 5, 6]);
         assert_eq!(health.attributes[0].threshold, None);
+    }
+
+    #[test]
+    fn disk_snapshot_is_fixed_and_fits_the_reply_budget() {
+        assert!(serde_json::from_str::<Operation>(r#"{"op":"diskSnapshot","pid":42}"#).is_err());
+        let reply = Reply::Disk(Some(argus_core::disk_process::DiskSnapshot {
+            sampled_at_ms: u64::MAX,
+            counters: vec![
+                (
+                    u32::MAX,
+                    ProcessBirthMs::from_raw(i64::MAX),
+                    u64::MAX,
+                    u64::MAX
+                );
+                argus_core::disk_process::MAX_PROCESSES
+            ],
+            operations: vec![(u64::MAX, u64::MAX); argus_core::disk_process::MAX_PROCESSES],
+        }));
+        let bytes = serde_json::to_vec(&reply).unwrap();
+        assert!(bytes.len() < MAX_REPLY);
+        assert!(serde_json::from_slice::<Reply>(&bytes).is_ok());
+        assert!(matches!(
+            execute(Operation::DiskSnapshot {}, &Context::testing(), 123),
+            Reply::Disk(None)
+        ));
+        // A failure crosses as its category and code, nothing else.
+        use argus_core::disk_process::DiskFailure;
+        for failure in [
+            DiskFailure::Query(0xC000_0022_u32 as i32),
+            DiskFailure::Length,
+            DiskFailure::Misaligned,
+            DiskFailure::Truncated,
+            DiskFailure::ProcessId,
+            DiskFailure::TooMany,
+        ] {
+            let bytes = serde_json::to_vec(&Reply::DiskFailed(failure)).unwrap();
+            assert!(matches!(
+                serde_json::from_slice::<Reply>(&bytes).unwrap(),
+                Reply::DiskFailed(back) if back == failure
+            ));
+        }
+        assert_eq!(
+            serde_json::to_string(&Reply::DiskFailed(DiskFailure::Query(-1073741790))).unwrap(),
+            r#"{"kind":"diskFailed","value":{"query":-1073741790}}"#
+        );
+        assert!(serde_json::from_str::<Reply>(r#"{"kind":"diskFailed","value":"path"}"#).is_err());
     }
 
     #[test]
@@ -606,7 +1228,7 @@ mod tests {
         );
         assert!(
             Operation::ControlService {
-                name: "argusprivilegedDEV".into(),
+                name: "argusxprivilegedDEV".into(),
                 action: ServiceAction::Stop
             }
             .validate()
@@ -620,8 +1242,8 @@ mod tests {
             .validate()
             .is_err()
         );
-        // Argus's own service is never deleted through itself.
-        for name in ["ArgusPrivileged", "argusprivilegeddev", "", r"a\b"] {
+        // ArgusX's own service is never deleted through itself.
+        for name in ["ArgusXPrivileged", "argusxprivilegeddev", "", r"a\b"] {
             assert!(
                 Operation::DeleteService { name: name.into() }
                     .validate()
@@ -665,6 +1287,240 @@ mod tests {
                 r#"{"op":"terminate","pid":5,"create_time":1,"force":true}"#
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn startup_operations_allow_machine_entries_and_reject_packages_per_user_and_os_tasks() {
+        for allowed in [
+            "hklmRun|VendorUpdater",
+            "hklmRun32|LegacyHelper",
+            "commonFolder|Vendor Tray.lnk",
+            r"commonTask|\Vendor\AutoUpdater",
+            r"task|\ContosoTask",
+            r"systemTask|\Microsoft\EdgeUpdate\MicrosoftEdgeUpdateTaskMachineCore",
+        ] {
+            assert!(
+                Operation::SetStartupEnabled {
+                    id: allowed.into(),
+                    enabled: false,
+                }
+                .validate()
+                .is_ok(),
+                "{allowed}"
+            );
+            assert!(
+                Operation::DeleteStartupItem { id: allowed.into() }
+                    .validate()
+                    .is_ok(),
+                "{allowed}"
+            );
+        }
+        for rejected in [
+            "",
+            "no_separator",
+            "package|Contoso.App!Startup",
+            "service|Spooler",
+            "hkcuRun|UserEntry",
+            "hkcuRun32|UserEntry32",
+            "userFolder|Shortcut.lnk",
+            r"commonFolder|..\Shortcut.lnk",
+            "commonFolder|sub/Shortcut.lnk",
+            r"commonTask|\Microsoft\Windows\Defrag\ScheduledDefrag",
+            r"task|\Microsoft\Windows\Shell\CreateObjectTask",
+            r"task|\Microsoft\Windows",
+            r"task|\Vendor\..\Microsoft\Windows\Foo",
+            "hklmRun|",
+            "hklmRun|bad\0name",
+        ] {
+            assert!(
+                matches!(
+                    Operation::SetStartupEnabled {
+                        id: rejected.into(),
+                        enabled: true,
+                    }
+                    .validate(),
+                    Err(ActionError::Refused)
+                ),
+                "{rejected}"
+            );
+            assert!(
+                matches!(
+                    Operation::DeleteStartupItem {
+                        id: rejected.into(),
+                    }
+                    .validate(),
+                    Err(ActionError::Refused)
+                ),
+                "{rejected}"
+            );
+        }
+    }
+
+    #[test]
+    fn scheduling_threads_and_dpc_operations_validate_self_protection_and_bounds() {
+        let birth = ProcessBirthMs::from_raw(100);
+        let me = std::process::id();
+
+        // SuspendProcess blocks system, service, and client_pid (including tree).
+        for bad_pid in [0, 4, me] {
+            assert_eq!(
+                Operation::SuspendProcess {
+                    pid: bad_pid,
+                    create_time: birth,
+                    resume: false,
+                    tree: false,
+                }
+                .validate(),
+                Err(ActionError::Refused)
+            );
+        }
+        assert!(matches!(
+            execute(
+                Operation::SuspendProcess {
+                    pid: 2222,
+                    create_time: birth,
+                    resume: false,
+                    tree: true,
+                },
+                &Context::testing(),
+                2222,
+            ),
+            Reply::Error(ActionError::Refused)
+        ));
+
+        // ThreadAction validates tid != 0, legal thread priority, CPU set length, and client_pid.
+        assert_eq!(
+            Operation::ThreadAction {
+                pid: 2222,
+                create_time: birth,
+                tid: 0,
+                action: ThreadAction::Suspend,
+            }
+            .validate(),
+            Err(ActionError::Refused)
+        );
+        assert_eq!(
+            Operation::ThreadAction {
+                pid: 2222,
+                create_time: birth,
+                tid: 9,
+                action: ThreadAction::Priority { priority: 7 },
+            }
+            .validate(),
+            Err(ActionError::Refused)
+        );
+        assert!(
+            Operation::ThreadAction {
+                pid: 2222,
+                create_time: birth,
+                tid: 9,
+                action: ThreadAction::Priority { priority: -15 },
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(matches!(
+            execute(
+                Operation::ThreadAction {
+                    pid: 2222,
+                    create_time: birth,
+                    tid: 9,
+                    action: ThreadAction::Terminate,
+                },
+                &Context::testing(),
+                2222,
+            ),
+            Reply::Error(ActionError::Refused)
+        ));
+
+        // ApplyRule blocks oversized cpu_sets, illegal thread priorities, and client_pid.
+        let oversized = ProcessRule {
+            cpu_sets: Some(vec![0; MAX_CPU_SETS + 1]),
+            ..ProcessRule::default()
+        };
+        assert_eq!(
+            Operation::ApplyRule {
+                pid: 2222,
+                create_time: birth,
+                rule: Box::new(oversized),
+            }
+            .validate(),
+            Err(ActionError::Refused)
+        );
+        assert!(matches!(
+            execute(
+                Operation::ApplyRule {
+                    pid: 2222,
+                    create_time: birth,
+                    rule: Box::new(ProcessRule {
+                        priority: Some(Priority::BelowNormal),
+                        launch: Some(argus_core::rules::LaunchAction {
+                            command: "should-be-stripped".into(),
+                            ..Default::default()
+                        }),
+                        ..ProcessRule::default()
+                    }),
+                },
+                &Context::testing(),
+                2222,
+            ),
+            Reply::Error(ActionError::Refused)
+        ));
+
+        // DpcPoll on stopped monitor returns NotFound; malformed DpcStart thresholds are refused.
+        assert!(matches!(
+            execute(Operation::DpcPoll, &Context::testing(), 2222),
+            Reply::Error(ActionError::NotFound)
+        ));
+        assert_eq!(
+            Operation::DpcStart {
+                thresholds: DpcThresholds {
+                    warning: 2000.0,
+                    critical: 500.0,
+                    ..DpcThresholds::default()
+                },
+                background: false,
+            }
+            .validate(),
+            Err(ActionError::Refused)
+        );
+
+        // WaitChains, TrimWorkingSet, and SyncBlockedPrograms enforce strict guards.
+        assert_eq!(
+            Operation::WaitChains {
+                pid: std::process::id(),
+                create_time: birth,
+            }
+            .validate(),
+            Err(ActionError::Refused)
+        );
+        assert!(matches!(
+            execute(
+                Operation::TrimWorkingSet {
+                    pid: 2222,
+                    create_time: birth,
+                },
+                &Context::testing(),
+                2222,
+            ),
+            Reply::Error(ActionError::Refused)
+        ));
+        assert_eq!(
+            Operation::SyncBlockedPrograms {
+                blocked: vec!["explorer.exe".into()],
+                active: true,
+            }
+            .validate(),
+            Err(ActionError::Refused)
+        );
+        assert!(
+            Operation::SyncBlockedPrograms {
+                blocked: vec!["bloat.exe".into()],
+                active: true,
+            }
+            .validate()
+            .is_ok()
         );
     }
 }

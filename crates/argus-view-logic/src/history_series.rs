@@ -2,6 +2,7 @@
 //! time (so a sliding window moves the curve without cutting it anew), kept
 //! and merged as newer answers arrive, and the clock arithmetic around them.
 //! The page reaches it as `pages/history/series.rs`.
+use serde_json::Value;
 use std::collections::HashMap;
 
 pub const SECOND: i64 = 1_000;
@@ -38,7 +39,7 @@ pub const BANDED: i64 = 10 * SECOND;
 pub const STEP_CORNER: f32 = 2.5;
 /// The widest spacing of readings recorded while running: the slowest background
 /// refresh plus a frame. Points further apart than this break the line.
-const MAX_CADENCE: i64 = argus_core::history::MAX_CADENCE_MS;
+const MAX_CADENCE: i64 = 35 * SECOND;
 
 /// The bucket for a window of `span` drawn `width` pixels wide.
 pub fn bucket_for(span: i64, width: f32) -> i64 {
@@ -168,10 +169,122 @@ pub struct Points {
     reach: std::cell::OnceCell<Vec<i64>>,
 }
 
+fn number(value: &Value) -> Option<f64> {
+    value.as_f64().filter(|v| v.is_finite())
+}
+
+fn numbers(value: &Value) -> Vec<Option<f64>> {
+    value
+        .as_array()
+        .map(|list| list.iter().map(number).collect())
+        .unwrap_or_default()
+}
+
+fn times(value: &Value) -> Vec<i64> {
+    value
+        .as_array()
+        .map(|list| list.iter().map(|v| v.as_i64().unwrap_or(0)).collect())
+        .unwrap_or_default()
+}
+
 impl Points {
-    /// The points of an answer to `history_points` or `watch_points`, asked
-    /// for the window `from`–`to` in buckets of `bucket` from `origin`, with
-    /// the readings `keys`.
+    /// Reads an answer to `history_points` asked with `args`.
+    pub fn parse(answer: &Value, args: &Value) -> Self {
+        let ts = times(&answer["ts"]);
+        let n = ts.len();
+        let fit = |mut list: Vec<Option<f64>>| {
+            list.resize(n, None);
+            list
+        };
+        let mut span = times(&answer["span"]);
+        let bucket = answer["bucket"]
+            .as_i64()
+            .or_else(|| args["bucket"].as_i64())
+            .unwrap_or(FRAME)
+            .max(1);
+        span.resize(n, bucket.max(SECOND));
+        let mut sample: Vec<bool> = answer["sample"]
+            .as_array()
+            .map(|list| list.iter().map(|v| v.as_bool() == Some(true)).collect())
+            .unwrap_or_default();
+        sample.resize(n, false);
+        let mut frame = times(&answer["frame"]);
+        frame.resize(n, 0);
+        let mut peak = answer["peak"]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .map(|v| v.as_i64().filter(|at| *at > 0))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        peak.resize(n, None);
+        let columns = answer["series"]
+            .as_object()
+            .map(|series| {
+                series
+                    .iter()
+                    .map(|(key, column)| {
+                        (
+                            key.clone(),
+                            Column {
+                                mean: fit(numbers(&column["mean"])),
+                                low: fit(numbers(&column["low"])),
+                                high: fit(numbers(&column["high"])),
+                            },
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let gaps = answer["gaps"]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .filter_map(|gap| {
+                        Some(Gap {
+                            from: gap["from"].as_i64()?,
+                            to: gap["to"].as_i64()?,
+                            reason: GapReason::parse(gap["reason"].as_str().unwrap_or("")),
+                        })
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let mut gaps = gaps;
+        gaps.sort_by_key(|gap| gap.from);
+        let keys = args["keys"]
+            .as_array()
+            .map(|keys| {
+                keys.iter()
+                    .filter_map(|k| k.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let from = args["from"].as_i64().unwrap_or(0);
+        let to = args["to"].as_i64().unwrap_or(from);
+        Self {
+            bucket,
+            origin: args["origin"].as_i64().unwrap_or(0),
+            keys,
+            from,
+            to,
+            settled: answer["settled"]
+                .as_i64()
+                .unwrap_or_else(|| ts.last().copied().unwrap_or(from)),
+            ts,
+            span,
+            sample,
+            frame,
+            peak,
+            columns,
+            gaps,
+            reach: Default::default(),
+        }
+    }
+
+    /// Converts a typed [`argus_core::history::HistorySeries`] answer directly
+    /// without going through JSON.
     pub fn from_series(
         answer: argus_core::history::HistorySeries,
         from: i64,
@@ -530,17 +643,17 @@ impl Points {
     }
 
     /// Whether the line joins point `i` to the next: not across a recorded gap,
-    /// backward timestamp jump, or a hole wider than the slowest cadence and three points.
+    /// nor across a hole wider than the slowest cadence and three points.
     pub fn joins(&self, i: usize) -> bool {
-        let Some(&next) = self.ts.get(i + 1) else {
+        let Some(next) = self.ts.get(i + 1) else {
             return false;
         };
-        if next < self.ts[i] || self.gaps_after_at(i).next().is_some() {
+        let end = self.ts[i] + self.span[i];
+        if self.gaps_after_at(i).next().is_some() {
             return false;
         }
-        let end = self.ts[i].saturating_add(self.span[i]);
         let widest = self.span[i].max(self.span[i + 1]);
-        next.saturating_sub(end) <= widest.saturating_mul(3).max(MAX_CADENCE)
+        next - end <= (3 * widest).max(MAX_CADENCE)
     }
 
     /// The recorded gaps the lanes show hatched: those the line breaks for,
@@ -597,7 +710,7 @@ impl Points {
         let after = if self.single(i) {
             self.ts[i]
         } else {
-            self.ts[i].saturating_add(self.span[i]).saturating_sub(1)
+            self.ts[i] + self.span[i] - 1
         };
         self.gaps_across_at(after, before)
     }
@@ -969,34 +1082,6 @@ mod tests {
 
     fn args(from: i64, to: i64, bucket: i64) -> serde_json::Value {
         json!({"from": from, "to": to, "bucket": bucket, "origin": 0, "keys": ["cpu"]})
-    }
-
-    impl Points {
-        /// The points of `answer`, read as the host tells a series, to the
-        /// request `args`. An answer that leaves `settled` out is settled up
-        /// to its last point.
-        fn parse(answer: &serde_json::Value, args: &serde_json::Value) -> Self {
-            let mut series: argus_core::history::HistorySeries =
-                serde_json::from_value(answer.clone()).expect("a series as the host tells it");
-            let from = args["from"].as_i64().unwrap_or(0);
-            if answer.get("settled").is_none() {
-                series.settled = series.ts.last().copied().unwrap_or(from);
-            }
-            let keys = args["keys"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|key| key.as_str().map(str::to_owned))
-                .collect();
-            Points::from_series(
-                series,
-                from,
-                args["to"].as_i64().unwrap_or(from),
-                args["bucket"].as_i64().unwrap_or(FRAME),
-                args["origin"].as_i64().unwrap_or(0),
-                keys,
-            )
-        }
     }
 
     #[test]

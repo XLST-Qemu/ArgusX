@@ -6,8 +6,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use argus_core::Snapshot;
-use argus_core::disk_process::{DiskFailure, DiskQuery, DiskSnapshot};
-use argus_core::process::disk::DiskRates;
+use argus_core::disk_process::{DiskFailure, DiskQuery, DiskRates, DiskSnapshot};
 
 use crate::poller::HostSnapshotPoller;
 
@@ -38,10 +37,6 @@ impl DiskMonitor {
     /// (`DiskClient::new_failure`). None without a query.
     pub fn snapshot(&self) -> Option<Result<DiskSnapshot, DiskFailure>> {
         self.reader.snapshot().map(|frame| (*frame).clone())
-    }
-
-    pub fn shutdown(&self) {
-        self.reader.stop();
     }
 
     #[cfg(test)]
@@ -145,8 +140,11 @@ impl DiskClient {
             if let Some(query) = &mut local {
                 return query.read().map_err(|e| Some(DiskUnavailable::Local(e)));
             }
-            match crate::service().call(crate::PIPE_NAME, crate::protocol::DiskSnapshotOp, TIMEOUT)
-            {
+            match crate::verified::global().call(
+                crate::PIPE_NAME,
+                crate::protocol::DiskSnapshotOp,
+                TIMEOUT,
+            ) {
                 Ok(Some(reply)) => from_service(Ok(reply)),
                 Ok(None) => Err(None),
                 Err(code) => from_service(Err(code)),
@@ -201,7 +199,7 @@ impl DiskClient {
         } else {
             self.rates = DiskRates::default();
             for process in &mut snapshot.processes {
-                argus_core::process::disk::fill(process, None, None);
+                argus_core::disk_process::fill(process, None, None);
             }
         }
     }
@@ -232,9 +230,7 @@ mod tests {
             processes: Vec::new(),
             sessions: Vec::new(),
             leaks: Vec::new(),
-            windows: Vec::new(),
             process_network: false,
-            local_network: Default::default(),
         };
         client.enrich(&mut snapshot, Duration::from_secs(1));
         wait_entered.recv_timeout(Duration::from_secs(2)).unwrap();
@@ -270,9 +266,7 @@ mod tests {
             processes,
             sessions: Vec::new(),
             leaks: Vec::new(),
-            windows: Vec::new(),
             process_network: false,
-            local_network: Default::default(),
         }
     }
 
@@ -352,9 +346,9 @@ mod tests {
     #[test]
     fn service_replies_map_to_snapshots_or_reasons() {
         let failure = DiskFailure::Query(0xC000_0022_u32 as i32);
-        let reply = crate::operations::execute(
+        let reply = crate::protocol::execute(
             crate::Operation::DiskSnapshot {},
-            &crate::operations::Context::testing(),
+            &crate::protocol::Context::testing(),
             1,
         );
         assert_eq!(

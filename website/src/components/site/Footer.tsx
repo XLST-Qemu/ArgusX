@@ -1,13 +1,10 @@
 import { copyFor, localize } from "@/lib/site-i18n";
-import { docsEditionsFor, localized, repo, site, text, type Language } from "@/lib/site";
-import { scopeSvgIds, sponsorName, sponsors, sponsorTagline } from "@/lib/sponsors";
+import { development, localized, repo, site, stable, text, type Language } from "@/lib/site";
 import { SiteLink } from "./SiteLink";
 
 export function Footer({ lang = "zh" }: { lang?: Language }) {
   const t = text[lang],
     en = lang !== "zh";
-  const { stable: docsStable, development: docsDev } = docsEditionsFor(lang);
-  const guideGroup = docsStable.nav.find((group) => group.label === "使用指南" || group.label === "User guide") ?? docsStable.nav[0];
   const columns = localize(lang, [
     {
       title: localize(lang, en ? "Product" : "产品"),
@@ -18,12 +15,12 @@ export function Footer({ lang = "zh" }: { lang?: Language }) {
       ],
     },
     {
-      title: localize(lang, en ? "Documentation" : "文档"),
+      title: localize(lang, en ? "Documentation (Chinese)" : "文档"),
       links: [
-        [docsStable.base, localize(lang, en ? "Stable" : "稳定版") + " " + site.release.tag],
-        [docsDev.base, localize(lang, en ? "Development" : "开发版")],
+        [stable.base, localize(lang, en ? "Stable" : "稳定版") + " " + site.release.tag],
+        [development.base, localize(lang, en ? "Development" : "开发版")],
         [
-          guideGroup?.items[0]?.path ?? docsStable.base,
+          (stable.nav.find((group) => group.label === "使用指南") ?? stable.nav[0])?.items[0]?.path ?? stable.base,
           localize(lang, en ? "User guide" : "使用指南"),
         ],
       ],
@@ -40,6 +37,7 @@ export function Footer({ lang = "zh" }: { lang?: Language }) {
       title: localize(lang, en ? "Policies" : "政策"),
       links: [
         [localized(lang, "/privacy/"), t.privacy],
+        [localized(lang, "/signing/"), t.signing],
         [localized(lang, "/security/"), t.security],
       ],
     },
@@ -69,42 +67,6 @@ export function Footer({ lang = "zh" }: { lang?: Language }) {
           </div>
         ))}
       </nav>
-      {sponsors.length ? (
-        <div className="footer-sponsors" id="sponsors-footer">
-          <span>{localize(lang, en ? "Sponsors" : "赞助商")}</span>
-          <ul>
-            {sponsors.map((s) => {
-              const name = sponsorName(s, lang);
-              const say = sponsorTagline(s, lang);
-              return (
-                <li key={s.id}>
-                  <a
-                    href={s.url}
-                    target="_blank"
-                    rel="sponsored noopener"
-                    title={`${name} — ${say}`}
-                    aria-label={`${localize(lang, en ? "Sponsors" : "赞助商")}: ${name}`}
-                  >
-                    <span
-                      className="sponsor-logo sponsor-logo-light"
-                      aria-hidden="true"
-                      dangerouslySetInnerHTML={{ __html: scopeSvgIds(s.light, `foot-l-${s.id}`) }}
-                    />
-                    <span
-                      className="sponsor-logo sponsor-logo-dark"
-                      aria-hidden="true"
-                      dangerouslySetInnerHTML={{ __html: scopeSvgIds(s.dark, `foot-d-${s.id}`) }}
-                    />
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
-          <a className="footer-sponsors-cta" href={site.contact ? "mailto:contact@argustask.com" : repo + "/issues"}>
-            {localize(lang, en ? "Become a sponsor" : "成为赞助商")} →
-          </a>
-        </div>
-      ) : null}
       <p className="footer-fine">
         © Argus contributors ·
         <a href={site.contact ? "mailto:contact@argustask.com" : repo + "/issues"}>{t.contact}</a>

@@ -17,14 +17,11 @@
 use std::fs;
 use std::os::windows::io::FromRawHandle;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use windows::Win32::Storage::FileSystem::{
     CREATE_NEW, CreateDirectoryW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE,
     FILE_SHARE_READ, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
-use windows::Win32::System::Com::CoTaskMemFree;
-use windows::Win32::UI::Shell::{FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 use windows::core::PCWSTR;
 
 use crate::security;
@@ -34,26 +31,16 @@ use crate::util::{Handle, Result, io, wide, win};
 pub(crate) const RUNTIME: &str = "runtime";
 /// The sensor driver's setup: its staging, lock and helper reports.
 pub(crate) const SETUP: &str = "setup";
-pub(crate) use crate::util::LEGACY_RUNTIME;
+/// Where Argus 0.5 and earlier kept administrator startup, beside the
+/// service's folder in Program Files.
+pub(crate) const LEGACY_RUNTIME: &str = "Argus Runtime";
 /// Where Argus 0.5 and earlier kept the sensor driver's setup.
 pub(crate) const LEGACY_SETUP: &str = "Argus Sensor Setup";
 /// How many replaced programs of one name may still be running.
 const ASIDE_LIMIT: u32 = 9;
 
-/// The folder itself: `Argus Privileged` in Program Files, or `Argus
-/// Privileged Dev` for a development build.
 pub(crate) fn root() -> Result<PathBuf> {
-    let raw = unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, None) }
-        .map_err(win)?;
-    let base = unsafe { raw.to_string() }.map_err(|_| 87u32);
-    unsafe {
-        CoTaskMemFree(Some(raw.0.cast()));
-    }
-    Ok(PathBuf::from(base?).join(if cfg!(debug_assertions) {
-        "Argus Privileged Dev"
-    } else {
-        "Argus Privileged"
-    }))
+    crate::install::directory()
 }
 
 /// A new file at `path` that only administrators and SYSTEM can change; an
@@ -122,11 +109,7 @@ fn create_protected_in(path: &Path, install_dir: &Path) -> Result<Handle> {
     } {
         let code = win(error);
         if code != 183 {
-            return crate::util::file_stage(
-                "protected directory CreateDirectoryW",
-                path,
-                Err(code),
-            );
+            return Err(code);
         }
     }
     security::protect_directory(path, install_dir)
@@ -174,38 +157,25 @@ pub(crate) fn is_aside(stem: &str, name: &str) -> bool {
     }
 }
 
-/// How long `rename` waits out a file held by another process.
-pub(crate) const RENAME_WAIT: Duration = Duration::from_secs(1);
-
 /// Renames `from` to `to`, in place of a file of that name, in one step that
 /// reaches the disk before it returns. A scanner that has just opened a new
 /// file, or the one it replaces, may hold it for a moment: refused access is
-/// retried for up to `RENAME_WAIT`.
+/// retried for up to a second.
 pub(crate) fn rename(from: &Path, to: &Path) -> Result<()> {
-    rename_within(from, to, RENAME_WAIT)
-}
-
-/// `rename`, retrying refused access for up to `wait`. A refusal that
-/// outlasts it is logged with what holds either file (`holders`).
-pub(crate) fn rename_within(from: &Path, to: &Path, wait: Duration) -> Result<()> {
-    let (wide_from, wide_to) = (wide(&from.to_string_lossy()), wide(&to.to_string_lossy()));
-    let deadline = std::time::Instant::now() + wait;
+    let (from, to) = (wide(&from.to_string_lossy()), wide(&to.to_string_lossy()));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
     loop {
         let result = unsafe {
             MoveFileExW(
-                PCWSTR(wide_from.as_ptr()),
-                PCWSTR(wide_to.as_ptr()),
+                PCWSTR(from.as_ptr()),
+                PCWSTR(to.as_ptr()),
                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
             )
         }
         .map_err(win);
         match result {
             Err(5 | 32) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            Err(code @ (5 | 32)) => {
-                crate::holders::log_refused_rename(from, to, code);
-                return Err(code);
+                std::thread::sleep(std::time::Duration::from_millis(50));
             }
             result => return result,
         }
@@ -248,23 +218,13 @@ impl Swapped {
 /// program that is running. A file `target` names keeps an `aside` name
 /// first, which `Swapped` undoes or releases.
 pub(crate) fn swap_in(staged: &Path, target: &Path, stem: &str) -> Result<Swapped> {
-    swap_in_within(staged, target, stem, RENAME_WAIT)
-}
-
-/// `swap_in`, waiting up to `wait` for the rename (`rename_within`).
-pub(crate) fn swap_in_within(
-    staged: &Path,
-    target: &Path,
-    stem: &str,
-    wait: Duration,
-) -> Result<Swapped> {
     let dir = target.parent().ok_or(87u32)?;
     let aside = match fs::symlink_metadata(target) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(io(error)),
         Ok(_) => Some(link_aside(dir, target, stem)?),
     };
-    if let Err(code) = rename_within(staged, target, wait) {
+    if let Err(code) = rename(staged, target) {
         if let Some(aside) = &aside {
             let _ = fs::remove_file(aside);
         }
@@ -294,20 +254,20 @@ pub(crate) fn link_aside(dir: &Path, target: &Path, stem: &str) -> Result<PathBu
 }
 
 #[cfg(test)]
-pub(crate) mod test_files {
+mod tests {
     use super::*;
     use std::os::windows::process::CommandExt;
     use std::process::{Child, Command, Stdio};
 
-    pub(crate) struct Scratch(pub(crate) PathBuf);
+    struct Scratch(PathBuf);
     impl Scratch {
-        pub(crate) fn new() -> Self {
+        fn new() -> Self {
             let dir = std::env::temp_dir()
                 .join(format!("argus-layout-{}", crate::taskmgr::id().unwrap()));
             fs::create_dir(&dir).unwrap();
             Self(dir)
         }
-        pub(crate) fn names(&self) -> Vec<String> {
+        fn names(&self) -> Vec<String> {
             let mut names: Vec<_> = fs::read_dir(&self.0)
                 .unwrap()
                 .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -325,7 +285,7 @@ pub(crate) mod test_files {
     /// A copy of a system console program in `dir`, started and waiting: a
     /// program that is running, as an interface copy is during an update.
     /// Its image is mapped by the time `spawn` returns.
-    pub(crate) fn running(dir: &Path, name: &str) -> (PathBuf, Child) {
+    fn running(dir: &Path, name: &str) -> (PathBuf, Child) {
         let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
         let path = dir.join(name);
         fs::copy(system.join("PING.EXE"), &path).unwrap();
@@ -338,33 +298,27 @@ pub(crate) mod test_files {
             .unwrap();
         (path, child)
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::test_files::{Scratch, running};
-    use super::*;
 
     #[test]
     fn aside_names_are_numbered_and_recognized() {
-        assert_eq!(aside("argus-taskmgr-ui", 1), "argus-taskmgr-ui.old.exe");
-        assert_eq!(aside("argus-taskmgr-ui", 3), "argus-taskmgr-ui.old-3.exe");
+        assert_eq!(aside("argusx-taskmgr-ui", 1), "argusx-taskmgr-ui.old.exe");
+        assert_eq!(aside("argusx-taskmgr-ui", 3), "argusx-taskmgr-ui.old-3.exe");
         for nth in 1..=ASIDE_LIMIT {
-            assert!(is_aside("argus-admin", &aside("argus-admin", nth)));
+            assert!(is_aside("argusx-admin", &aside("argusx-admin", nth)));
         }
-        assert!(is_aside("argus-admin", "ARGUS-ADMIN.OLD.EXE"));
+        assert!(is_aside("argusx-admin", "ARGUSX-ADMIN.OLD.EXE"));
         for name in [
-            "argus-admin.exe",
-            "argus-admin.old",
-            "argus-admin.old-1.exe",
-            "argus-admin.old-02.exe",
-            "argus-admin.old-10.exe",
-            "argus-admin.old-x.exe",
-            "argus-admin.old.exe.tmp",
-            "argus-service.old.exe",
-            "other-argus-admin.old.exe",
+            "argusx-admin.exe",
+            "argusx-admin.old",
+            "argusx-admin.old-1.exe",
+            "argusx-admin.old-02.exe",
+            "argusx-admin.old-10.exe",
+            "argusx-admin.old-x.exe",
+            "argusx-admin.old.exe.tmp",
+            "argusx-service.old.exe",
+            "other-argusx-admin.old.exe",
         ] {
-            assert!(!is_aside("argus-admin", name), "{name}");
+            assert!(!is_aside("argusx-admin", name), "{name}");
         }
     }
 

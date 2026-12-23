@@ -1,0 +1,147 @@
+{
+  "loading": "Speichereinstellungen werden geladen…",
+  "lastClean": "Letzte Bereinigung: {time}",
+  "neverCleaned": "Noch keine Bereinigung",
+  "overview": {
+    "title": "Speicherübersicht",
+    "desc": "Zusammensetzung des physischen Speichers und rückgewinnbare Caches",
+    "summary": "{percent} % belegt",
+    "used": "Belegt",
+    "usedValue": "{used} / {total}",
+    "percentNote": "{percent} % des physischen Speichers",
+    "reclaimable": "Rückgewinnbar",
+    "reclaimableNote": "Standbyliste + geänderte Seiten",
+    "cached": "Cache",
+    "commit": "Zugesichert",
+    "commitNote": "Grenze {limit}",
+    "kernel": "Kernel-Pool",
+    "kernelNote": "Auslagerbar / nicht auslagerbar",
+    "compressed": "Komprimiert",
+    "compressedNote": "Komprimierter Speicher {stored}"
+  },
+  "composition": {
+    "used": "Belegt",
+    "modified": "Geändert",
+    "standby": "Standby",
+    "free": "Frei"
+  },
+  "cleaner": {
+    "title": "Speicherbereinigung",
+    "desc": "Prozess-Working-Sets kürzen und rückgewinnbare Kernel-Caches bei Bedarf leeren"
+  },
+  "preset": {
+    "gentle": "Schonend",
+    "gentleDesc": "Kürzt nur Prozess-Working-Sets; Standbyliste und Dateicache bleiben für reaktionsschnelle Apps erhalten",
+    "deep": "Gründlich",
+    "deepDesc": "Kürzt Working-Sets und leert Standbyliste, Standby mit niedriger Priorität, Liste geänderter Seiten und Systemdateicache",
+    "workingSets": "Nur Working-Sets",
+    "workingSetsDesc": "Gibt nur ungenutzte Seiten der Prozess-Working-Sets frei; kein Leeren des Systemcaches",
+    "custom": "Benutzerdefiniert",
+    "customDesc": "Wählen Sie unten genau aus, welche Bereiche bereinigt werden"
+  },
+  "actions": {
+    "cleaning": "Bereinigung…",
+    "cleanNow": "Jetzt bereinigen",
+    "targetSummary": "{preset} · {count} Ziele",
+    "adminHint": "Einige Ziele benötigen Administratorrechte",
+    "apply": "Anwenden",
+    "save": "Speichern"
+  },
+  "targets": {
+    "title": "Bereinigungsziele",
+    "hint": "Klicken Sie auf ein Ziel, um es umzuschalten; Änderungen wechseln das Profil auf Benutzerdefiniert. Ohne privilegierten Dienst sind für Standbyliste und Dateicache Administratorrechte erforderlich.",
+    "workingSets": {
+      "name": "Prozess-Working-Sets",
+      "desc": "Gibt ungenutzte physische Seiten von Hintergrundprozessen frei (überspringt Vordergrund, Spiele, Audio und geschützte Prozesse)"
+    },
+    "lowPriorityStandby": {
+      "name": "Standby mit niedriger Priorität",
+      "desc": "Verwirft zuerst als niedrig priorisiert markierte Cache-Seiten; geringe Auswirkung auf aktive Apps"
+    },
+    "standbyList": {
+      "name": "Standbyliste",
+      "desc": "Leert alle zwischengespeicherten Standby-Seiten; Apps müssen danach Dateien möglicherweise erneut von der Festplatte laden"
+    },
+    "systemFileCache": {
+      "name": "Systemdateicache",
+      "desc": "Verkleinert das Working Set des Kernel-Dateicaches"
+    },
+    "modifiedPageList": {
+      "name": "Liste geänderter Seiten",
+      "desc": "Schreibt geänderte Seiten auf die Festplatte zurück und gibt sie danach frei"
+    },
+    "combinePages": {
+      "name": "Speicherseiten kombinieren",
+      "desc": "Fordert den Kernel auf, identische Seiten zusammenzuführen und Speicher zu deduplizieren"
+    }
+  },
+  "risk": {
+    "low": "Geringe Auswirkung",
+    "medium": "Ruckler möglich"
+  },
+  "result": {
+    "summary": "{freed} freigegeben · {before} % → {after} %"
+  },
+  "guard": {
+    "title": "Speicherschutz",
+    "desc": "Kürzt bei anhaltend hoher Speicherauslastung automatisch das Working Set inaktiver Hintergrundprozesse (überspringt Vordergrund-, Spiel-, Audio- und geschützte Prozesse)",
+    "enabled": "Auto-Kürzung aktivieren",
+    "highPercent": "Schwellenwert (%)",
+    "sustainSecs": "Dauer (s)",
+    "minWorkingSetMb": "Untergrenze (MB)",
+    "cooldownSecs": "Abklingzeit (s)",
+    "stats": "{count} gekürzt · {reclaimed} freigegeben",
+    "invalid": "Ungültige Parameter: Schwellenwert muss 50–99 sein, Untergrenze mindestens 32 MB.",
+    "yieldedBadge": "An XLST-ACE-Bereinigung übergeben",
+    "apply": "Anwenden"
+  },
+  "auto": {
+    "title": "Automatische Bereinigung",
+    "desc": "Bereinigt im Hintergrund bei steigendem Speicherdruck oder nach festem Zeitplan; funktioniert auch aus dem Infobereich",
+    "summary": "Schwellenwert {threshold} % · alle {interval} Min. · Abklingzeit {cooldown} s",
+    "threshold": "Bei hohem Speicherschwellenwert bereinigen",
+    "thresholdDesc": "Bereinigung auslösen, wenn die Speichernutzung den Schwellenwert erreicht",
+    "thresholdPercent": "Auslöseschwelle (%)",
+    "interval": "Nach Zeitplan bereinigen",
+    "intervalDesc": "Bereinigung nach Ablauf des Intervalls auslösen",
+    "intervalMinutes": "Intervall (Minuten)",
+    "cooldown": "Abklingzeit (Sekunden)",
+    "invalid": "Ungültige Werte: Schwellenwert 50–95, Intervall 5–1440 Min., Abklingzeit 10–3600 s.",
+    "nextHint": "Die Abklingzeit verhindert wiederholte Bereinigungen durch aufeinanderfolgende Momentaufnahmen."
+  },
+  "hotkey": {
+    "title": "Bereinigungs-Tastenkürzel",
+    "desc": "Globales Tastenkürzel, um das aktuelle Profil ohne Öffnen von ArgusX auszuführen",
+    "placeholder": "z. B. Ctrl+Alt+M",
+    "enabled": "Tastenkürzel aktivieren",
+    "note": "Nach Eingabe einer Kombination auf Speichern klicken; die Bereinigung läuft im Hintergrund und meldet sich per Benachrichtigung.",
+    "error": {
+      "taken": "Dieses Tastenkürzel wird bereits von einer anderen App verwendet.",
+      "conflict": "Dieses Tastenkürzel steht im Konflikt mit einem anderen ArgusX-Tastenkürzel.",
+      "invalid": "Ungültige Tastenkombination.",
+      "failed": "Das Tastenkürzel konnte nicht registriert werden.",
+      "saveFailed": "Das Tastenkürzel konnte nicht gespeichert werden."
+    }
+  },
+  "history": {
+    "title": "Bereinigungsverlauf",
+    "desc": "Letzte Bereinigungen, freigegebener Speicher und ob die Erhöhung unvollständig war",
+    "summary": "{count} Einträge · {freed} freigegeben",
+    "empty": "Noch keine Bereinigungsdatensätze",
+    "totalNote": "Insgesamt freigegeben in letzten Einträgen: {freed}",
+    "triggers": {
+      "manual": "Manuell",
+      "threshold": "Schwellenwert",
+      "interval": "Zeitplan",
+      "hotkey": "Tastenkürzel"
+    },
+    "delta": "{before} % → {after} %",
+    "duration": "{ms} ms",
+    "admin": "Admin nötig"
+  },
+  "toast": {
+    "freed": "{freed} freigegeben · Speicher {before} % → {after} %",
+    "admin": "{freed} freigegeben · Speicher {before} % → {after} % (einige Ziele benötigen Administratorrechte)",
+    "failed": "Speicherbereinigung fehlgeschlagen: {error}"
+  }
+}

@@ -178,9 +178,7 @@ html:is(:lang(zh-TW), :lang(ja), :lang(ko)) .argus-app { font-family: var(--font
 .argus-app:focus {
   outline: none;
 }
-/* Not around a menu or a dialog: they take the keyboard as they open, and the
-   app shows the lit item or the dialog's own field, keeping their corners. */
-.argus-app :focus-visible:where(:not(.a-menu, .a-dialog)) {
+.argus-app :focus-visible {
   outline: 2px solid var(--a-ink);
   outline-offset: 1px;
   border-radius: 4px;
@@ -224,7 +222,7 @@ html:is(:lang(zh-TW), :lang(ja), :lang(ko)) .argus-app { font-family: var(--font
   display: flex;
   flex-direction: column;
   height: 100%;
-  overflow: clip;
+  overflow: hidden;
   border: 1px solid var(--a-stroke-strong);
   border-radius: 8px;
   background: var(--a-window);
@@ -313,7 +311,6 @@ html:is(:lang(zh-TW), :lang(ja), :lang(ko)) .argus-app { font-family: var(--font
   border-radius: 4px;
   background: var(--a-control);
   color: var(--a-ink);
-  text-decoration: none;
   white-space: nowrap;
   transition: background-color 83ms linear;
 }
@@ -340,7 +337,7 @@ html:is(:lang(zh-TW), :lang(ja), :lang(ko)) .argus-app { font-family: var(--font
 }
 /* The switch that hides system processes is tinted in the accent while it is on. */
 .a-btn.a-hide-system[aria-pressed="true"] {
-  border-color: var(--a-accent);
+  border-color: color-mix(in srgb, var(--a-accent) 50%, transparent);
   background: color-mix(in srgb, var(--a-accent) 14%, transparent);
 }
 .a-btn.is-accent,
@@ -641,7 +638,7 @@ html:is(:lang(zh-TW), :lang(ja), :lang(ko)) .argus-app { font-family: var(--font
 .a-listbox [role="option"][aria-selected="true"]::before {
   content: "";
   position: absolute;
-  inset-inline-start: 0;
+  left: 0;
   top: 8px;
   width: 3px;
   height: 16px;
@@ -928,8 +925,10 @@ html:is(:lang(zh-TW), :lang(ja), :lang(ko)) .argus-app { font-family: var(--font
 .is-nav-resizing .a-nav-pane {
   transition: none;
 }
-.is-nav-moved .a-nav-splitter {
-  display: none;
+@container argus (max-width: 760px) {
+  .a-nav-splitter {
+    display: none;
+  }
 }
 
 /* Body: the page above the status bar. */
@@ -953,51 +952,6 @@ html:is(:lang(zh-TW), :lang(ja), :lang(ko)) .argus-app { font-family: var(--font
   flex: 1;
   min-width: 0;
   min-height: 0;
-  overflow: clip;
-}
-/* Keep visited heavy tabs (Processes, Performance) alive as compositor-only layers:
-   the active pane sits opaque at z-index: 1 covering inset: 0, while hidden panes
-   drop to z-index: 0 + opacity: 0 (both non-inherited, avoiding ~800-element style
-   recalc and full repaint on switch, and avoiding off-screen transform/zoom bugs). */
-.a-page-pane,
-.a-content > .a-processes {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  background: var(--a-window);
-  contain: layout style;
-}
-.a-page-pane[data-pane-hidden],
-.a-content > .a-processes[data-pane-hidden] {
-  z-index: 0;
-  opacity: 0;
-  pointer-events: none;
-  user-select: none;
-}
-/* The processes page sets these on the elements that read them (Replica.tsx).
-   Registered as not inherited, a new value restyles only that element and
-   not the table inside it. */
-@property --a-process-table-min {
-  syntax: "*";
-  inherits: false;
-}
-@property --a-process-bar-max {
-  syntax: "*";
-  inherits: false;
-}
-.a-body.has-process-table {
-  overflow-y: auto;
-}
-.a-body.has-process-table > .a-content {
-  min-height: min(var(--a-process-table-min, 0px), 100%);
-}
-.a-body.has-process-table > .a-page-bar:not(.is-measuring) {
-  max-height: var(--a-process-bar-max, none);
-  overflow-y: auto;
 }
 @keyframes a-fade {
   from {
@@ -1016,28 +970,18 @@ html:is(:lang(zh-TW), :lang(ja), :lang(ko)) .argus-app { font-family: var(--font
   font-size: calc(12px * var(--a-text));
   white-space: nowrap;
 }
-/* One line, growing with the font size (`theme::text_growth`): figures that
-   do not fit drop out whole. The line's first item, as high as it and no
-   wider, makes the first figure too wrap out of sight rather than be cut off
-   (layout.rs `statusbar`). */
 .a-status-figures {
   display: flex;
   flex: 1;
   flex-wrap: wrap;
+  gap: 0 20px;
   min-width: 0;
-  height: calc(17px + (12px * var(--a-text) - 12px) * 1.4);
+  height: 17px;
   overflow: hidden;
-}
-.a-status-figures::before {
-  content: "";
-  height: 100%;
 }
 .a-status-figures > span {
   display: flex;
   gap: 4px;
-}
-.a-status-figures > span + span {
-  padding-left: 20px;
 }
 .a-status-figures b {
   color: var(--a-ink-2);
@@ -1274,76 +1218,8 @@ html:is(:lang(zh-TW), :lang(ja), :lang(ko)) .argus-app { font-family: var(--font
   display: flex;
   flex: 1;
   min-width: 0;
-  overflow: clip;
+  overflow: hidden;
   border-radius: 7px;
-}
-.a-treemap,
-.a-map-panel {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-  overflow: clip;
-}
-.a-treemap {
-  gap: 6px;
-}
-.a-treemap[data-mode="stacked"] {
-  flex-direction: column;
-}
-.a-map-panel {
-  position: relative;
-}
-.a-map-panel .a-map-tile {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  overflow: clip;
-  padding: 0;
-  border: 1px solid var(--seam, rgb(0 0 0 / 0.09));
-  border-radius: 0;
-  white-space: nowrap;
-  color: var(--a-ink);
-  font-size: calc(13px * var(--a-text));
-  line-height: 1.5;
-}
-.a-map-panel .a-map-tile.is-named {
-  padding: 4px;
-  align-items: flex-start;
-  justify-content: flex-start;
-}
-.a-map-tile small {
-  opacity: 0.72;
-  font-size: calc(11px * var(--a-text));
-}
-.a-map-tile i {
-  display: flex;
-}
-.a-map-tile.is-named i {
-  position: absolute;
-  inset-inline-end: 4px;
-  bottom: 4px;
-}
-:root[data-theme="dark"] .argus-app:not([data-mode="light"]) .a-map-panel,
-.argus-app[data-mode="dark"] .a-map-panel {
-  --seam: rgb(0 0 0 / 0.35);
-}
-.a-map-panel .a-map-tile:is(:hover, :focus-visible, [aria-pressed="true"]) {
-  border-color: var(--a-accent);
-}
-.a-map-tip {
-  position: absolute;
-  pointer-events: none;
-  padding: 4px 8px;
-  border-radius: 4px;
-  border: 1px solid var(--a-stroke);
-  background: var(--a-flyout);
-  max-width: calc(100% - 8px);
-  font-size: calc(12px * var(--a-text));
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 .a-work.is-filtered {
   border-color: color-mix(in srgb, var(--a-accent) 70%, transparent);
@@ -1373,9 +1249,6 @@ html:is(:lang(zh-TW), :lang(ja), :lang(ko)) .argus-app { font-family: var(--font
   display: grid;
   grid-template-columns: var(--cols);
   align-items: stretch;
-}
-.a-tbody .a-tr {
-  contain: layout style;
 }
 .a-thead {
   position: relative;
@@ -1416,11 +1289,6 @@ html:is(:lang(zh-TW), :lang(ja), :lang(ko)) .argus-app { font-family: var(--font
   white-space: nowrap;
   transition: background-color 83ms linear;
 }
-/* A header that is a button would take the app's 13 px through `.argus-app
-   button`; it keeps the 12 px that Columns.tsx sizes the columns by. */
-.argus-app button.a-th {
-  font-size: calc(12px * var(--a-text));
-}
 button.a-th:hover {
   background: var(--a-hover);
 }
@@ -1456,13 +1324,8 @@ button.a-th:active {
   height: 48px;
   padding: 4px 10px 8px;
 }
-/* Kept whole: with overflow hidden it could shrink below its line and clip
-   the leak mark's border. */
 .a-th-total {
-  padding-block: 0.2em;
-  margin-block: -0.2em;
   display: flex;
-  flex: none;
   align-items: center;
   gap: 4px;
   max-width: 100%;
@@ -1508,9 +1371,9 @@ button.a-th:active {
   content: "";
   position: absolute;
   z-index: 1;
-  inset-inline-start: 0;
-  top: calc(50% - 8px);
-  height: 16px;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
   width: 3px;
   border-radius: 2px;
   background: var(--a-accent);
@@ -1626,18 +1489,6 @@ button.a-th:active {
   font-size: calc(11px * var(--a-text));
   line-height: 16px;
   white-space: nowrap;
-}
-.a-shield {
-  display: inline-flex;
-  flex: none;
-  color: var(--a-ink-2);
-}
-.a-tag.is-chip {
-  padding-inline: 5px;
-  border: 0;
-  border-radius: 4px;
-  line-height: 18px;
-  background: var(--a-hover-strong);
 }
 .a-tag.is-warn,
 .a-badge.is-warn {
@@ -1936,7 +1787,7 @@ button.a-th:active {
   min-width: 0;
   height: 74px;
   padding: 8px 10px;
-  overflow: clip;
+  overflow: hidden;
   border: 1px solid var(--a-stroke);
   border-radius: 6px;
   background: var(--a-surface);
@@ -2097,18 +1948,25 @@ button.a-th:active {
   font-size: calc(12px * var(--a-text));
   line-height: 1.5;
 }
-/* The heading: 6 px above and below its line, as between tips. The close
-   button's glyph sits 12 px in from the box, as the tips' icons do. */
+/* The heading folds the tips; 6 px above and below its line, as between tips. */
 .a-tips-head {
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
   height: 30px;
-  padding: 0 7px 0 12px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
   font-weight: 500;
+  text-align: start;
 }
-.a-tips-head > .a-icon-btn {
-  color: inherit;
+.a-tips-head:hover {
+  background: var(--a-hover);
+}
+.a-tips-head:active {
+  background: var(--a-press);
 }
 .a-tips-head > span {
   flex: 1;
@@ -2286,24 +2144,8 @@ button.a-th:active {
 .a-rail.is-dragging .a-rail-mark {
   transition: none;
 }
-/* Match native cpu.rs `cpu_graphs` flex container so switching overall <-> logical
-   keeps the ghost overlay strictly inside the graph region without jumping surrounding
-   header/legend/stats layout, while keeping min-height: auto so short windows scroll. */
 .a-cpu-graphs {
-  position: relative;
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  min-width: 0;
-  isolation: isolate;
-}
-.a-cpu-graphs > .a-graph-ghost {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  min-height: 0;
-  margin: 0;
-  pointer-events: none;
+  display: contents;
 }
 .a-rail-item:not([aria-current]):hover {
   background: var(--a-hover);
@@ -2333,7 +2175,7 @@ button.a-th:active {
   flex: none;
   width: 76px;
   height: 40px;
-  overflow: clip;
+  overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
   border-radius: 3px;
   background: var(--a-surface);
@@ -2341,10 +2183,6 @@ button.a-th:active {
 .a-rail-chart .curve {
   position: absolute;
   inset: 0;
-}
-.argus-app[data-performance-compact="true"] .a-rail,
-.argus-app[data-performance-compact="true"] .a-perf-gap {
-  display: none;
 }
 /* The line between the list and the card: dragged, it resizes the list. */
 .a-perf-gap {
@@ -2482,7 +2320,7 @@ button.a-th:active {
    7 px from the sides, 4 px from the top and 3 px from the bottom: over the
    curve, under its readout. */
 @container perf (max-height: 640px) {
-  .a-chart.is-boxed:not(.a-graph-ghost) {
+  .a-chart.is-boxed {
     position: relative;
   }
   .a-chart.is-boxed > .a-chart-caption {
@@ -2507,7 +2345,7 @@ button.a-th:active {
   position: relative;
   flex: none;
   height: 120px;
-  overflow: clip;
+  overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
   border-radius: 4px;
   background: var(--a-surface);
@@ -3349,7 +3187,7 @@ button.a-th:active {
   --cols: var(--col-display, 248px) var(--col-name, 120px) var(--col-pid, 64px) var(--col-state, 86px) var(--col-start, 124px) minmax(240px, 1fr);
 }
 .a-startup {
-  --cols: var(--col-name, 192px) var(--col-publisher, 152px) var(--col-enabled, 108px) var(--col-location, 184px) var(--col-trigger, 90px) minmax(240px, 1fr);
+  --cols: var(--col-name, 192px) var(--col-publisher, 152px) var(--col-enabled, 108px) var(--col-location, 184px) minmax(240px, 1fr);
 }
 .a-connections {
   --cols: var(--col-name, minmax(180px, 1.1fr)) var(--col-pid, 72px) var(--col-protocol, 104px) var(--col-local, minmax(130px, 0.9fr))
@@ -3511,15 +3349,9 @@ button.a-th:active {
   display: flex;
   justify-content: center;
   gap: 32px;
-  /* As wide as the page up to the rail, the gap and 780 px of cards, then
-     half of the room beyond, up to 960 px of cards; --rail is the rail's
-     width, set by SectionPage. */
-  width: min(100%, calc(50% + (var(--rail, 180px) + 812px) / 2), calc(var(--rail, 180px) + 992px));
+  width: min(100%, calc(50% + 496px), 1172px);
   margin: 0 auto;
   padding: 0;
-  /* --rail arrives after the first layout: with reduced motion every property
-     would ease from the 180 px width for a moment. */
-  transition-property: none;
 }
 .a-settings-rail {
   position: sticky;
@@ -3529,8 +3361,7 @@ button.a-th:active {
   flex-direction: column;
   align-self: flex-start;
   gap: 2px;
-  width: max-content;
-  min-width: 180px;
+  width: 180px;
   margin-top: 4px;
 }
 .a-settings-mark {
@@ -3683,39 +3514,6 @@ button.a-th:active {
 }
 .a-setting-text .is-error {
   color: var(--a-danger);
-}
-.a-setting-text .a-faint {
-  margin-top: 0;
-  color: var(--a-ink-3);
-}
-/* A card with text under its title (settings/cards.rs `setting_card`): the
-   head as a setting's, then the text 36 px in, framed as it will be copied
-   (settings/ai.rs `ai_copied_text`). */
-.a-setting.a-setting-card {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
-}
-.a-setting-head {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-height: 42px;
-}
-.a-setting-head > .ico {
-  flex: none;
-  width: 20px;
-  height: 20px;
-}
-.a-copied {
-  margin-left: 36px;
-  padding: 8px 10px;
-  border: 1px solid var(--a-stroke);
-  border-radius: 6px;
-  background: var(--a-layer-strong);
-  color: var(--a-ink);
-  font-size: calc(12px * var(--a-text));
-  overflow-wrap: anywhere;
 }
 .a-setting-text .h-place {
   display: flex;
@@ -3936,130 +3734,6 @@ button.a-th:active {
   font-weight: 500;
   letter-spacing: 0;
 }
-.a-page-bar.is-wrapped .a-map-choice {
-  order: 1;
-}
-.a-superseded:not(:hover, :focus-within) {
-  opacity: 0.5;
-}
-.a-setting.a-limits {
-  container-type: inline-size;
-  gap: 0;
-}
-.a-limits > .a-setting-text {
-  flex: none;
-  margin-bottom: 10px;
-}
-.a-limit-row, .a-limit-name, .a-limit-values, .a-limit-field, .a-limit-field > span {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.a-limit-row {
-  min-height: 44px;
-  padding: 6px 8px;
-  flex-wrap: wrap;
-  border-top: 1px solid var(--a-stroke);
-}
-.a-limit-legend, .a-limit-row small {
-  color: var(--a-ink-2);
-  font-size: calc(12px * var(--a-text));
-}
-.a-limit-name {
-  flex: 1 1 195px;
-}
-.a-limit-name > i {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-.a-limit-name > b {
-  margin-inline-start: auto;
-  font-weight: 500;
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
-.a-limit-name > b[data-level="high"] {
-  color: var(--a-io);
-}
-.a-limit-name > b[data-level="critical"] {
-  color: var(--a-danger);
-}
-.a-limit-values {
-  flex-wrap: wrap;
-  margin-inline-start: auto;
-}
-.a-limit-values > :nth-child(-n+2) {
-  width: 142px;
-}
-.a-limit-values > :nth-child(3) {
-  min-width: 96px;
-}
-.a-limit-values > :last-child {
-  width: 28px;
-}
-.a-limit-field {
-  gap: 6px;
-}
-.a-limit-field > span {
-  width: 30px;
-  justify-content: space-between;
-  accent-color: var(--a-accent);
-}
-.a-limit-field .a-number {
-  width: 60px;
-  padding: 0 5px;
-  text-align: end;
-}
-.a-limit-field[data-off] :is(.a-number, small) {
-  opacity: 0.45;
-}
-.a-limits .a-setting-head {
-  flex-wrap: wrap;
-  margin-top: 12px;
-}
-@container (width < 665px) {
-  .a-limit-name {
-    flex-basis: 100%;
-  }
-  .a-limit-values {
-    margin-inline-start: 16px;
-  }
-}
-.a-mark-settings button.a-setting-head {
-  text-align: start;
-  padding: 0;
-  color: inherit;
-}
-.a-mark-settings .a-setting-controls {
-  flex-wrap: wrap;
-  max-width: 48%;
-  justify-content: flex-end;
-}
-.a-mark-settings .a-setting-text b {
-  font-weight: 400;
-}
-.a-mark-settings .a-setting-controls small {
-  color: var(--a-ink-2);
-  font-size: calc(12px * var(--a-text));
-}
-.a-mark-settings > div {
-  padding-block-start: 10px;
-  padding-inline-start: 36px;
-  border-top: 1px solid var(--a-stroke);
-}
-.a-setting-text .a-manual-note {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--a-accent);
-}
-.a-about-hero .a-setting-controls {
-  flex-direction: column;
-  align-items: stretch;
-}
 .a-about-hero {
   display: flex;
   align-items: center;
@@ -4106,57 +3780,6 @@ button.a-th:active {
   color: var(--a-ink-2);
   font-size: calc(13px * var(--a-text));
   font-variant-numeric: tabular-nums;
-}
-/* Community destinations in one card (about/community.rs `community_links`). */
-.a-community {
-  display: flex;
-  flex-direction: column;
-  padding: 0 16px;
-  border: 1px solid var(--a-stroke);
-  border-radius: 6px;
-  background: var(--a-layer);
-}
-.a-community-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  padding: 8px 0;
-}
-.a-community-row + .a-community-row {
-  border-top: 1px solid var(--a-stroke);
-}
-.a-community-head {
-  display: flex;
-  flex: 1 1 240px;
-  align-items: center;
-  gap: 16px;
-  min-width: 0;
-}
-.a-community-head > .ico {
-  flex: none;
-  width: 20px;
-  height: 20px;
-}
-.a-community-name {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 24px;
-  min-width: 0;
-}
-.a-community-name > span {
-  min-width: 172px;
-}
-.a-community-name > small {
-  color: var(--a-ink-2);
-  font-size: calc(12px * var(--a-text));
-}
-.a-community-actions {
-  display: grid;
-  grid-template-columns: minmax(92px, auto) minmax(108px, auto);
-  gap: 8px;
 }
 /* The website and the repository side by side, each in its own colour: the
    accent under the app's mark, ink under GitHub's. The head is the link, its
@@ -4327,16 +3950,13 @@ button.a-th:active {
   z-index: 40;
   display: flex;
   flex-direction: column;
-  width: max-content;
-  min-width: min(220px, calc(100% - 16px));
-  max-width: calc(100% - 16px);
+  min-width: 220px;
   padding: 4px;
   border: 1px solid var(--a-stroke-strong);
   border-radius: 8px;
   background: var(--a-flyout);
   color: var(--a-ink);
   white-space: nowrap;
-  transition-property: none;
   animation: a-fade 167ms var(--a-ease);
 }
 .a-menu [role^="menuitem"] {
@@ -4371,11 +3991,6 @@ button.a-th:active {
   width: 16px;
   height: 16px;
 }
-.a-menu-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .a-menu kbd,
 .a-menu-more {
   margin-left: auto;
@@ -4385,7 +4000,6 @@ button.a-th:active {
 }
 .a-menu-more {
   display: grid;
-  flex: none;
 }
 .a-menu hr {
   flex: none;
@@ -4415,6 +4029,9 @@ button.a-th:active {
 .argus-app[data-motion-off] .a-scrim::before {
   animation: none;
 }
+.a-dialog:focus-visible {
+  outline: none;
+}
 .a-dialog {
   display: flex;
   flex-direction: column;
@@ -4426,32 +4043,6 @@ button.a-th:active {
   background: var(--a-flyout);
   box-shadow: var(--a-shadow);
   animation: a-fade 250ms var(--a-ease);
-}
-.a-dialog.is-close-quit .a-dialog-body {
-  display: flex;
-  gap: 14px;
-  padding: 22px 24px 20px;
-}
-.a-tray-badge {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 40px;
-  height: 40px;
-  color: var(--a-accent);
-  background: color-mix(in srgb, currentColor 12%, transparent);
-  border: 1px solid color-mix(in srgb, currentColor 34%, transparent);
-  border-radius: 10px;
-}
-.a-dialog.is-close-quit label {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-top: 14px;
-  accent-color: var(--a-accent);
-}
-.a-dialog.is-close-quit .a-dialog-foot {
-  flex-wrap: wrap;
 }
 .a-dialog.is-task {
   width: min(540px, 100%);
@@ -5117,12 +4708,6 @@ button.a-th:active {
 .a-whatsnew-items b {
   font-weight: 600;
 }
-.a-full-log {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 16px;
-}
 .a-whatsnew-github {
   margin-right: auto;
   color: var(--a-ink);
@@ -5581,9 +5166,9 @@ button.a-th:active {
 .a-ptable .a-tr.is-selected > .a-col-name::before {
   content: "";
   position: absolute;
-  top: calc(50% - 8px);
-  height: 16px;
-  inset-inline-start: 0;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
   width: 3px;
   border-radius: 2px;
   background: var(--a-accent);
@@ -6020,10 +5605,6 @@ button.a-th:active {
     flex-wrap: wrap;
     margin-left: 36px;
   }
-  .a-setting-head {
-    flex-wrap: wrap;
-    row-gap: 10px;
-  }
   .a-about-hero {
     flex-wrap: wrap;
     row-gap: 12px;
@@ -6034,35 +5615,31 @@ button.a-th:active {
   .a-about-hero .a-setting-controls {
     margin-left: 84px;
   }
-}
-/* A window narrower than the side navigation plus a 160 px page moves it to
-   the top, as the app does (`is-nav-moved`, set in Replica.tsx). */
-.is-nav-moved .a-frame {
-  flex-direction: column;
-}
-.is-nav-moved .a-brand {
-  min-width: 0;
-}
-.is-nav-moved .a-nav-pane {
-  flex-direction: row;
-  width: auto;
-  padding: 0 12px 6px;
-}
-.is-nav-moved .a-nav-toggle {
-  display: none;
-}
-.is-nav-moved .a-nav {
-  flex-direction: row;
-}
-.is-nav-moved .a-nav-label {
-  display: inline-grid;
-}
-.is-nav-moved .a-nav .a-nav-icon,
-.is-nav-moved .a-nav .a-nav-spacer,
-.is-nav-moved .a-nav-mark {
-  display: none;
+  .is-nav-left .a-frame {
+    flex-direction: column;
+  }
+  .is-nav-left .a-nav-pane {
+    flex-direction: row;
+    width: auto;
+    padding: 0 12px 6px;
+  }
+  .is-nav-left .a-nav-toggle {
+    display: none;
+  }
+  .is-nav-left .a-nav {
+    flex-direction: row;
+  }
+  .is-nav-left .a-nav-label {
+    display: inline-grid;
+  }
+  .is-nav-left .a-nav .a-nav-icon,
+  .is-nav-left .a-nav .a-nav-spacer,
+  .is-nav-left .a-nav-mark {
+    display: none;
+  }
 }
 @container argus (max-width: 520px) {
+  .a-brand span,
   .a-trailing .a-select-wrap {
     display: none;
   }
@@ -6090,35 +5667,9 @@ button.a-th:active {
   .a-history-axis {
     margin-left: 86px;
   }
-}
-.argus-app.is-caption-compact .a-titlebar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
-}
-.argus-app.is-caption-compact .a-titlebar .a-brand {
-  min-width: 0;
-  flex-shrink: 1;
-  margin-right: 4px;
-  overflow: hidden;
-}
-.argus-app.is-caption-compact .a-titlebar .a-brand img {
-  display: none;
-}
-.argus-app.is-caption-compact .a-titlebar .a-brand span {
-  display: inline;
-}
-/* The narrow status bar (`is-narrow`, Replica.tsx): closer together, the
-   figures gone, their room kept so that none come back into it, and the
-   badges and the refresh control without their names (layout.rs `statusbar`). */
-.a-status.is-narrow {
-  gap: 4px;
-  padding-inline: 8px;
-}
-.a-status.is-narrow .a-status-figures > * {
-  display: none;
-}
-.argus-app.is-caption-compact .a-caption > button[aria-pressed] {
-  display: none;
+  .a-caption button {
+    width: 30px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .argus-app *,
@@ -6395,7 +5946,7 @@ button.a-th:active {
   background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--a-mem) 55%, transparent) 0 2px, transparent 2px 5px);
 }
 .a-settings-inner {
-  max-width: calc(var(--rail, 180px) + 1000px);
+  max-width: 1180px;
 }
 .a-settings-body {
   max-width: 960px;
@@ -6449,7 +6000,7 @@ button.a-th:active {
   background: transparent;
   color: var(--a-ink-2);
   cursor: pointer;
-  font-size: inherit;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 .a-status .a-version:hover {
@@ -6592,6 +6143,9 @@ button.a-th:active {
 .w-styles > button {
   overflow: hidden;
 }
+.a-window:has(.h-scrim) .a-caption {
+  z-index: auto;
+}
 
 .a-sort-held {
   display: flex;
@@ -6671,7 +6225,7 @@ button.a-th:active {
     transition: none;
   }
 }
-.window:has(> .argus-app[data-pinned]:not(.is-tray)) {
+.window:has(.argus-app:not(.is-tray) [data-pinned]) {
   z-index: 5;
 }
 .argus-app[data-motion-off] * {
@@ -6764,8 +6318,7 @@ button.a-th:active {
   border: 1px solid var(--a-stroke);
   border-radius: 12px;
   padding: 0 8px;
-  /* The bar's size, following the font size as in the app (`theme::font`). */
-  font-size: inherit;
+  font-size: 12px;
 }
 .a-privilege {
   color: var(--a-accent);
@@ -6822,15 +6375,6 @@ button.a-th:active {
 .a-settings .w-setting.is-wide:has(.w-styles) > .a-setting-controls {
   padding-left: 36px;
 }
-/* A rail wider than 180 px hides sooner (SectionPage sets data-narrow). It
-   stays laid out, at its own width, for SectionPage to measure. */
-.a-settings[data-narrow] .a-settings-inner {
-  width: 100%;
-}
-.a-settings[data-narrow] .a-settings-rail {
-  position: absolute;
-  visibility: hidden;
-}
 @container argus (max-width: 930px) {
   .a-settings-inner {
     width: 100%;
@@ -6866,4 +6410,17 @@ button.a-th:active {
 /* Paused, it is a plain button with an arrow (history/mod.rs `history_controls`). */
 .h-follow:not([aria-pressed="true"]):before {
   display: none;
+}
+
+.a-cpu-graphs {
+  position: relative;
+  isolation: isolate;
+}
+.a-cpu-graphs > .a-graph-ghost {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
 }

@@ -61,8 +61,8 @@ impl Line {
     }
 }
 
-/// Whether `reading` answers a search for `query` (folded with
-/// `search_fold::fold`): its names, its device's, or its group's.
+/// Whether `reading` answers a search for `query` (lower case): its names,
+/// its device's, or its group's.
 fn found(reading: &Reading, query: &str) -> bool {
     let group = reading.group.label();
     [
@@ -74,7 +74,7 @@ fn found(reading: &Reading, query: &str) -> bool {
     ]
     .into_iter()
     .flatten()
-    .any(|text| argus_view_logic::search_fold::contains(text, query))
+    .any(|text| text.to_lowercase().contains(query))
 }
 
 impl Desktop {
@@ -149,7 +149,7 @@ impl Desktop {
         self.overlay
             .inputs
             .get(SEARCH)
-            .map(|input| argus_view_logic::search_fold::fold(input.read(cx).value().trim()))
+            .map(|input| input.read(cx).value().trim().to_lowercase())
             .unwrap_or_default()
     }
 
@@ -496,8 +496,7 @@ impl Desktop {
                 }
                 _ => {}
             }
-            let choice_at = choice;
-            let keyed = choice_at == highlight;
+            let keyed = choice == highlight;
             choice += 1;
             let (label_text, color, indent, service, recorded, id) = match &line {
                 Line::Reading {
@@ -540,18 +539,8 @@ impl Desktop {
                 .pr(px(4.))
                 .rounded(px(5.))
                 .cursor_pointer()
-                // One line lit, wherever the keys or the pointer last put it,
-                // as in a drop-down: a lit line of each would look the same.
                 .when(keyed, |d| d.bg(p.hover))
-                .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, window, cx| {
-                    if let Some(chooser) = &mut this.perf.history.chooser
-                        && chooser.highlight != Some(choice_at)
-                    {
-                        chooser.highlight = Some(choice_at);
-                        window.refresh();
-                        cx.notify();
-                    }
-                }))
+                .hover(move |s| s.bg(p.hover))
                 .child(
                     div()
                         .size(px(8.))
@@ -642,6 +631,7 @@ impl Desktop {
             .child(self.text_field(
                 &input,
                 widgets::input(&input),
+                widgets::Field::Boxed,
                 label("history.chooser.search").into(),
                 true,
                 window,
@@ -650,7 +640,7 @@ impl Desktop {
         let panel = div()
             .id("history-chooser")
             .absolute()
-            .left_at(left)
+            .left(left)
             .when(below, |d| d.top(anchor.bottom() + px(4.)))
             .when(!below, |d| {
                 d.bottom(viewport.height - anchor.top() + px(4.))

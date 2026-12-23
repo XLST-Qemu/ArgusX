@@ -39,11 +39,6 @@ pub fn contains(haystack: &str, needle: &str) -> bool {
     fold(haystack).contains(needle)
 }
 
-/// What a search box asks for: one or more terms separated by `|`, each
-/// trimmed and folded with [`fold`]. A text is found when it contains any of
-/// them, so `ar|claude` finds both Argus and Claude. Empty terms (`a||b`, a
-/// trailing `|` while typing) are left out; a query without terms finds
-/// everything.
 /// Checks whether decimal `pid` starts with `prefix` without heap allocation.
 pub fn pid_starts_with(mut pid: u32, prefix: &str) -> bool {
     let mut buf = [0u8; 10];
@@ -66,6 +61,11 @@ pub fn is_blank(text: &str) -> bool {
     text.split('|').all(|term| term.trim().is_empty())
 }
 
+/// What a search box asks for: one or more terms separated by `|`, each
+/// trimmed and folded with [`fold`]. A text is found when it contains any of
+/// them, so `ar|claude` finds both Argus and Claude. Empty terms (`a||b`, a
+/// trailing `|` while typing) are left out; a query without terms finds
+/// everything.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Query {
     terms: Vec<String>,

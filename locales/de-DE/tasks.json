@@ -6,6 +6,7 @@
   "browse": "Durchsuchen…",
   "administrator": "Als Administrator ausführen",
   "administratorHint": "Vor dem Start ist eine Windows-Autorisierung erforderlich.",
+  "standardHint": "Der neue Task wird mit Standardbenutzerrechten ausgeführt.",
   "run": "Ausführen",
   "running": "Wird gestartet…",
   "waiting": "Warten auf den Abschluss des Starts oder der Freigabe durch Windows.",
@@ -18,7 +19,6 @@
     "restarting": "Windows-Explorer wird neu gestartet…",
     "done": "Windows-Explorer wurde neu gestartet. Desktop und Taskleiste wurden wiederhergestellt.",
     "recover": "Windows-Explorer ausführen",
-    "errorCode": "{error} ({code})",
     "error": {
       "stale": "Windows-Explorer wurde beendet oder geändert. Aktualisieren Sie die Liste und versuchen Sie es erneut.",
       "unsupported": "Diese Explorer-Instanz unterstützt keinen sicheren Neustart. Sie wurde nicht beendet.",
@@ -53,6 +53,7 @@
   },
   "allPrivileges": "Alle Berechtigungen aktivieren",
   "allPrivilegesHint": "Aktiviert alle im Zieltoken vorhandenen Berechtigungen (Debuggen, Sichern, Wiederherstellen, Besitzübernahme u. a.).",
+  "administratorReadyHint": "Wird direkt mit den aktuellen Administratorrechten gestartet.",
   "otherUser": {
     "user": "Benutzername",
     "userPlaceholder": "DOMÄNE\\Benutzer oder lokales Konto",
@@ -61,12 +62,16 @@
     "passwordPlaceholder": "Kontokennwort (leer lassen, falls keines vorhanden)",
     "showPassword": "Kennwort anzeigen",
     "hidePassword": "Kennwort ausblenden",
+    "hint": "Wird auf dem aktuellen Desktop mit den angegebenen Anmeldeinformationen gestartet.",
     "elevatedHint": "Startet mit dem Administratortoken des Zielkontos; fragt bei Standardrechten zuerst Windows nach der Berechtigung."
   },
   "danger": {
-    "hint": "Diese Identität kann geschützte Systemdateien und die Registrierung ändern.",
+    "hint": "Systemberechtigungen mit hohem Risiko; vor dem Ausführen ist eine Bestätigung erforderlich.",
     "title": "Warnung vor hohen Berechtigungen",
-    "intro": "Die Aufgabe wird mit der gewählten Identität und allen Rechten ausgeführt und kann geschützte Systemdateien und die Registrierung ändern. Fehler können Windows beschädigen oder zu Datenverlust führen; prüfen Sie Befehl und Parameter unten vor dem Fortfahren.",
+    "intro": "Diese Aufgabe wird mit Berechtigungen gestartet, die normalen Zugriffsprüfungen und dem Systemdateischutz nicht unterliegen. Ungeeignete Befehle können Windows beschädigen oder zu Datenverlust führen. Beachten Sie die folgenden Grundsätze:",
+    "rule1": "Respektieren Sie die Privatsphäre anderer.",
+    "rule2": "Prüfen Sie Befehl und Parameter sorgfältig vor dem Ausführen.",
+    "rule3": "Mit großer Macht geht große Verantwortung einher.",
     "identityWithPrivileges": "{identity} · Alle Berechtigungen",
     "confirm": "Trotzdem ausführen"
   }

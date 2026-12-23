@@ -1,0 +1,99 @@
+{
+  "title": "VRAM",
+  "search": "Prozessname, PID, Beschreibung oder Pfad suchen",
+  "none": "Kein Grafikadapter erkannt",
+  "driver": "Treiber",
+  "adapter": "Grafikkarte",
+  "updated": "Aktualisiert",
+  "total": "VRAM-Budget",
+  "system": {
+    "title": "VRAM — Systemauslastung (dediziert)",
+    "unifiedTitle": "VRAM — Systemauslastung (Unified / gemeinsamer Speicher)"
+  },
+  "used": "Dediziert belegt",
+  "shared": "Gemeinsam belegt",
+  "available": "Verfügbar",
+  "diagnosis": {
+    "title": "Diagnose"
+  },
+  "health": {
+    "good": "Der VRAM-Zustand ist ausgezeichnet. Kein Eingriff erforderlich.",
+    "high": "Die VRAM-Auslastung ist erhöht, aber unkritisch. Das Schließen ungenutzter Overlays oder Browser-Tabs gibt Speicher frei.",
+    "saturated": "Der VRAM ist nahezu erschöpft; Spiele oder Kreativ-Apps können ruckeln. Beenden Sie bei Bedarf den größten Prozess."
+  },
+  "processes": {
+    "title": "VRAM-Prozesse",
+    "hint": "Nach Verbrauch sortiert; Rechtsklick für Aktionen"
+  },
+  "col": {
+    "process": "Prozess",
+    "pid": "PID",
+    "dedicated": "Dediziert",
+    "shared": "Gemeinsam",
+    "total": "Gesamt",
+    "gpu": "GPU",
+    "trend": "Trend",
+    "peak": "Spitze"
+  },
+  "empty": "Keine passenden Prozesse mit VRAM- oder GPU-Nutzung",
+  "legend": {
+    "leakers": "Bekannte VRAM-intensive Programme (Overlays / Browser / Aufnahme)",
+    "filter": "Zeigt Prozesse mit ≥ 1 MB VRAM oder ≥ 5% GPU"
+  },
+  "kill": {
+    "tip": "Prozess beenden…"
+  },
+  "tip": {
+    "dwm": "Der Desktopfenster-Manager setzt Fenster zusammen; seine VRAM-Nutzung ist normal.",
+    "csrss": "Das Client/Server-Laufzeitsubsystem übernimmt Aufgaben im Grafiksubsystem.",
+    "browser": "Hardwarebeschleunigung belegt VRAM; Deaktivieren oder Schließen überzähliger Tabs gibt Speicher frei.",
+    "chat": "Sprach- und Bildschirmfreigabe nutzen VRAM und zeichnen ggf. Overlays.",
+    "recorder": "Vorschau und Aufnahme belegen laufend VRAM."
+  },
+  "viewHistory": "Verlauf anzeigen",
+  "breakdown": {
+    "process": "Prozesse",
+    "shared": "Gemeinsam",
+    "unattributed": "Nicht zugeordnet",
+    "free": "Frei"
+  },
+  "trend": {
+    "title": "VRAM-Verlauf",
+    "window": "Zeitraum",
+    "1m": "1 Min.",
+    "5m": "5 Min.",
+    "15m": "15 Min.",
+    "collecting": "Proben werden gesammelt…",
+    "peak": "Spitze {percent}% um {time} · {name} {value}",
+    "toggleOn": "Prozesstrends ausblenden",
+    "toggleOff": "Prozesstrends anzeigen",
+    "legend": {
+      "used": "Verwendet",
+      "process": "Prozesse",
+      "threshold": "Warnschwelle"
+    }
+  },
+  "release": {
+    "button": "Sicher freigeben",
+    "tip": "Arbeitssätze von VRAM-intensiven, unkritischen Prozessen trimmen und VRAM vorher/nachher vergleichen.",
+    "none": "Keine Prozesse für die sichere Freigabe geeignet.",
+    "running": "Freigabe {done}/{total}…",
+    "done": "{count} Prozesse getrimmt; Arbeitssatz {ws} zurückgewonnen; VRAM {freed} freigegeben."
+  },
+  "alert": {
+    "label": "Druckwarnung",
+    "off": "Aus",
+    "banner": "VRAM-Nutzung {percent}% hat die Warnschwelle von {threshold}% erreicht. Spitze: {top}",
+    "notifyTitle": "VRAM-Druck",
+    "notifyBody": "{percent}% verwendet ({used} / {total}). Spitze: {top}"
+  },
+  "featured": {
+    "title": "Hervorgehobene Prozesse",
+    "hint": "Rechtsklick auf einen Prozess unten und „Zu hervorgehobenen Prozessen hinzufügen“ wählen.",
+    "notRunning": "Wird nicht ausgeführt",
+    "name": "Prozess",
+    "current": "Aktuell",
+    "peak": "Spitze",
+    "total": "Gesamt"
+  }
+}

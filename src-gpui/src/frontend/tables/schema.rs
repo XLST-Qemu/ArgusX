@@ -24,11 +24,8 @@ pub(super) enum CellKind {
     StartType,
     Enabled,
     StartupLocation,
-    StartupTrigger,
+    StartupTriggers,
     ProcessText,
-    /// Task Manager's type of a process, after a dot in the colour of its
-    /// category's heading.
-    ProcessType,
     Identifier,
     NetworkRate,
     Duration,
@@ -52,8 +49,8 @@ pub(super) enum Track {
 }
 /// Whether `page`'s table sizes its columns by their contents, its last
 /// column taking the room the others leave (`widths::fill`).
-pub(in crate::frontend) fn fills(page: Page) -> bool {
-    matches!(page, Page::Services | Page::Startup)
+pub(in crate::frontend) fn fills(page: &str) -> bool {
+    matches!(page, "services" | "startup")
 }
 #[derive(Clone)]
 pub(super) struct Field {
@@ -63,13 +60,13 @@ pub(super) struct Field {
     pub(super) track: Track,
     pub(super) end: bool,
 }
-pub(super) fn fields(page: Page, sources: columns::Sources, _available: f32) -> Vec<Field> {
+pub(super) fn fields(page: &str, sources: columns::Sources, _available: f32) -> Vec<Field> {
     use CellKind::*;
     use Track::*;
     // The lists' label columns are as wide as their widest label
     // (`fit_fixed`); the others follow the list (`widths::fill`).
     let definitions: Vec<(&str, &str, CellKind, Track)> = match page {
-        Page::Services => vec![
+        "services" => vec![
             (
                 "displayName",
                 "services.column.display",
@@ -97,7 +94,7 @@ pub(super) fn fields(page: Page, sources: columns::Sources, _available: f32) -> 
                 Fill(240.),
             ),
         ],
-        Page::Startup => vec![
+        "startup" => vec![
             ("name", "common.name", Name, Fit(160., 360.)),
             (
                 "publisher",
@@ -113,14 +110,14 @@ pub(super) fn fields(page: Page, sources: columns::Sources, _available: f32) -> 
                 Fit(100., 280.),
             ),
             (
-                "trigger",
-                "startup.column.trigger",
-                StartupTrigger,
-                Fit(60., 160.),
+                "triggers",
+                "startup.column.triggers",
+                StartupTriggers,
+                Fit(90., 220.),
             ),
             ("command", "common.command", MonoDim, Fill(240.)),
         ],
-        Page::Network => vec![
+        "network" => vec![
             ("name", "connections.column.process", Name, Flex(180., 1.1)),
             ("pid", "processes.column.pid.label", Pid, Fixed(72.)),
             (
@@ -184,7 +181,6 @@ pub(super) fn process_fields(
         .map(|column| {
             let kind = match column.format {
                 Format::Name => CellKind::Name,
-                Format::Text if column.key == "type" => CellKind::ProcessType,
                 Format::Text => CellKind::ProcessText,
                 Format::Identifier if column.key == "pid" => CellKind::Pid,
                 Format::Identifier => CellKind::Identifier,
@@ -269,7 +265,6 @@ pub(super) fn cell_labels(kind: CellKind) -> (&'static str, &'static [&'static s
             ],
             14.,
         ),
-        CellKind::ProcessType => ("processes.type", &["apps", "background", "windows"], 14.),
         _ => ("", &[], 0.),
     }
 }

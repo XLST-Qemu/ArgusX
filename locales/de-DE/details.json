@@ -11,7 +11,8 @@
     "selectTip": "App oder Prozess anklicken, um Details zu sehen. Erneut anklicken, um die Auswahl aufzuheben.",
     "closeTip": "Mit {icon} in der Seitenwerkzeugleiste lässt sich der Bereich einklappen.",
     "tips": "Hinweise",
-    "tipsDismiss": "Hinweise nicht mehr anzeigen",
+    "tipsCollapse": "Hinweise reduzieren",
+    "tipsExpand": "Hinweise erweitern",
     "cpu": "Prozessor",
     "cores": {
       "one": "{count} Kern",
@@ -47,14 +48,13 @@
     "open": "Details zu PID {pid} anzeigen"
   },
   "services": "Laufende Dienste ({count})",
-  "tasks": "Aufgaben ({count})",
   "section": {
     "process": "Prozess",
     "resources": "Ressourcen",
     "totals": "Gesamtwerte",
     "location": "Dateispeicherort",
     "commandLine": "Befehlszeile",
-    "version": "Version und Signatur"
+    "version": "Dateiversion"
   },
   "parent": "Übergeordneter Prozess",
   "parentLink": "{name} ({pid})",
@@ -96,10 +96,10 @@
   "gpuDedicated": "Dedizierter GPU-Speicher",
   "gpuShared": "Gemeinsamer GPU-Speicher",
   "powerTrend": "{level} · Trend: {trend}",
-  "netNeedsAdmin": "Führen Sie Argus als Administrator aus, um es anzuzeigen",
+  "netNeedsAdmin": "Führen Sie ArgusX als Administrator aus, um es anzuzeigen",
   "threads": "Threads",
   "handles": "Handles",
-  "noAccess": "Die aktuellen Rechte reichen zum Lesen von Befehlszeile und Benutzerinformationen nicht aus. Argus als Administrator starten und erneut versuchen.",
+  "noAccess": "Die aktuellen Rechte reichen zum Lesen von Befehlszeile und Benutzerinformationen nicht aus. ArgusX als Administrator starten und erneut versuchen.",
   "product": "Produkt",
   "version": "Version",
   "copy": {
@@ -107,46 +107,5 @@
     "heading": "[{name}]",
     "field": "{name}: {value}"
   },
-  "inspector": {
-    "title": "Prozess untersuchen",
-    "handles": "Handles",
-    "files": "Dateien",
-    "modules": "DLLs / Module",
-    "threads": "Threads",
-    "refresh": "Aktualisieren",
-    "loading": "Wird gelesen…",
-    "unavailable": "Dieser Prozess konnte nicht gelesen werden.",
-    "incomplete": "Unvollständige Ergebnisse: Zeitlimit, Mengenlimit oder nicht lesbare Daten.",
-    "entries": "Einträge",
-    "value": "Handle",
-    "type": "Typ",
-    "name": "Name",
-    "access": "Zugriffsmaske",
-    "address": "Adresse",
-    "size": "Größe (Bytes)",
-    "path": "Pfad",
-    "tid": "TID",
-    "priority": "Priorität",
-    "state": "Statuscode",
-    "wait": "Warteursachencode",
-    "cpu": "CPU-Zeit (ms)",
-    "switches": "Kontextwechsel"
-  },
-  "signature": {
-    "verified": "Verifiziert",
-    "signed": "Verifiziert · {signer}",
-    "catalog": " (Windows-Katalogsignatur)",
-    "package": "App-Paket",
-    "packageOf": "App-Paket · {signer}",
-    "installed": " (bei der Installation von Windows geprüft)",
-    "offline": "Die Signatur passt zur Datei, und dieser Computer vertraut dem Zertifikat. Geprüft wird auf diesem Computer; ob das Zertifikat gesperrt wurde, wird nicht online abgefragt.",
-    "invalid": "Ungültig: {reason}",
-    "modified": "die Datei wurde nach dem Signieren geändert",
-    "untrusted": "dieser Computer vertraut dem Zertifikat nicht",
-    "expired": "das Zertifikat ist abgelaufen",
-    "damaged": "die Signaturdaten oder das Zertifikat erfüllen die Anforderungen nicht",
-    "unconfirmed": "Nicht bestätigbar",
-    "unconfirmedHint": "Die Datei hat eine digitale Signatur, aber auf diesem Computer fehlen die ausstellenden Zertifikate, die zur Bestätigung nötig sind. Argus ruft sie nicht online ab.",
-    "checking": "Wird geprüft…"
-  }
+  "tasks": "Aufgaben ({count})"
 }

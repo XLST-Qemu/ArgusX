@@ -1,6 +1,5 @@
-//! The show/hide hotkey: which combinations are accepted, and what is
-//! registered when. The registration itself goes through `Registrar`, which
-//! `shell::hotkey` implements on the main window.
+//! The show/hide hotkey: which combinations are accepted, and their
+//! registration with Windows.
 //!
 //! RegisterHotKey compares the exact set of Ctrl, Alt, Shift and Win (either
 //! side of each) when the main key goes down. It cannot tell left from right,
@@ -9,10 +8,24 @@
 //! keys and the combinations refused are in `resources/hotkey-table.json`,
 //! which the settings page reads too; the page also warns about combinations
 //! this side accepts.
+//!
+//! Registration goes to the main window and runs on the main thread, which
+//! owns it; synchronous commands run there.
 
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, OnceLock};
+use std::thread::ThreadId;
+use std::time::Duration;
 
+use crate::native_runtime::{Host, HostEvent, NativeWindow};
 use serde::{Deserialize, Serialize};
+use windows::Win32::Foundation::{ERROR_HOTKEY_ALREADY_REGISTERED, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey,
+};
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+use windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY;
+
+use crate::settings::SettingsStore;
 
 mod input;
 pub(crate) use input::install_key_context;
@@ -28,6 +41,12 @@ const ALT: u32 = 1;
 const CTRL: u32 = 2;
 const SHIFT: u32 = 4;
 const WIN: u32 = 8;
+
+/// Tells the page that the hotkey changed without it asking (a suspended one
+/// came back, a retry succeeded).
+/// A suspended hotkey comes back on its own after this, should the page that
+/// suspended it never resume it.
+const SUSPEND_LIMIT: Duration = Duration::from_secs(60);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -138,19 +157,50 @@ impl Accelerator {
     }
 
     /// Within the 0x0000–0xBFFF that RegisterHotKey leaves to applications.
-    pub(crate) fn id(&self) -> i32 {
+    fn id(&self) -> i32 {
         1 + ((self.mods << 8) | u32::from(self.key().vk)) as i32
     }
+}
 
-    /// RegisterHotKey's modifier bits.
-    pub(crate) fn modifiers(&self) -> u32 {
-        self.mods
+const MAX_ACCELERATOR_ID: i32 = 0x1000;
+/// Distinct `RegisterHotKey` ID block for the Game Mode global shortcut (`0x8001..=0x9000`).
+pub const GAMEMODE_ID_OFFSET: i32 = 0x8000;
+/// Distinct `RegisterHotKey` ID block for the memory cleanup shortcut (`0x4001..=0x5000`).
+pub const MEMORY_ID_OFFSET: i32 = 0x4000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HotkeyTarget {
+    Main,
+    Gamemode,
+    Memory,
+}
+
+impl HotkeyTarget {
+    const fn id_offset(self) -> i32 {
+        match self {
+            Self::Main => 0,
+            Self::Gamemode => GAMEMODE_ID_OFFSET,
+            Self::Memory => MEMORY_ID_OFFSET,
+        }
     }
 
-    /// The virtual key RegisterHotKey takes.
-    pub(crate) fn virtual_key(&self) -> u16 {
-        self.key().vk
+    fn id_for(self, a: &Accelerator) -> i32 {
+        self.id_offset() + a.id()
     }
+}
+
+fn hotkey_target(id: isize) -> Option<HotkeyTarget> {
+    let id = i32::try_from(id).ok()?;
+    [
+        HotkeyTarget::Main,
+        HotkeyTarget::Gamemode,
+        HotkeyTarget::Memory,
+    ]
+    .into_iter()
+    .find(|target| {
+        let offset = target.id_offset();
+        (offset + 1..=offset + MAX_ACCELERATOR_ID).contains(&id)
+    })
 }
 
 /// Why a combination is refused; the page explains each.
@@ -173,22 +223,6 @@ pub enum Issue {
     TaskManager,
     /// Copy, paste and the like.
     Editing,
-}
-
-impl Issue {
-    /// The name the issue is told by, which the page's texts are keyed by.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Invalid => "invalid",
-            Self::NoKey => "noKey",
-            Self::Unsupported => "unsupported",
-            Self::LockKey => "lockKey",
-            Self::NeedsModifier => "needsModifier",
-            Self::Reserved => "reserved",
-            Self::TaskManager => "taskManager",
-            Self::Editing => "editing",
-        }
-    }
 }
 
 /// Reads a stored or hand-written combination: any case, a few aliases, and
@@ -281,6 +315,10 @@ pub enum HotkeyError {
     Taken {
         shortcut: String,
     },
+    /// Already used by ArgusX's other global shortcut (show/hide vs Game Mode).
+    SelfConflict {
+        shortcut: String,
+    },
     Failed {
         shortcut: String,
         code: u32,
@@ -290,17 +328,18 @@ pub enum HotkeyError {
 
 impl HotkeyError {
     /// For the log: the kind of failure, never the combination.
-    pub(crate) fn summary(&self) -> String {
+    fn summary(&self) -> String {
         match self {
             HotkeyError::Invalid { issue, .. } => format!("invalid ({issue:?})"),
             HotkeyError::Taken { .. } => "taken".into(),
+            HotkeyError::SelfConflict { .. } => "self conflict".into(),
             HotkeyError::Failed { code, .. } => format!("os error {code}"),
             HotkeyError::SaveFailed => "settings not saved".into(),
         }
     }
 }
 
-pub(crate) enum RegisterError {
+enum RegisterError {
     Taken,
     Os(u32),
 }
@@ -316,14 +355,14 @@ impl RegisterError {
 }
 
 /// Registers combinations with the system; tests use a fake.
-pub(crate) trait Registrar {
+trait Registrar {
     fn register(&mut self, a: &Accelerator) -> Result<(), RegisterError>;
     fn unregister(&mut self, a: &Accelerator);
 }
 
 /// What is registered now, which is not always what the settings say.
 #[derive(Debug, Default)]
-pub(crate) struct Hotkey {
+struct Hotkey {
     registered: Option<Accelerator>,
     /// Off while the settings page records a new combination, so that the
     /// current one reaches the page instead of hiding the window.
@@ -331,33 +370,9 @@ pub(crate) struct Hotkey {
     /// Bumped on every change, so a stale suspension timeout does nothing.
     generation: u64,
     error: Option<HotkeyError>,
-    /// While a change waits for its save: the combination it registered
-    /// besides the current one, if any.
-    pending: Option<Option<Accelerator>>,
-}
-
-/// A change registered but not yet saved: [`Hotkey::finish`] completes it,
-/// or undoes it if the save failed.
-#[derive(Debug)]
-#[must_use = "a staged change is completed with `Hotkey::finish`"]
-pub(crate) struct Staged {
-    next: Option<Accelerator>,
 }
 
 impl Hotkey {
-    /// Why the hotkey is not active, if it is not.
-    pub(crate) fn error(&self) -> Option<&HotkeyError> {
-        self.error.as_ref()
-    }
-
-    pub(crate) fn suspended(&self) -> bool {
-        self.suspended
-    }
-
-    pub(crate) fn generation(&self) -> u64 {
-        self.generation
-    }
-
     fn release(&mut self, reg: &mut impl Registrar) {
         if let Some(a) = self.registered.take() {
             reg.unregister(&a);
@@ -365,13 +380,24 @@ impl Hotkey {
     }
 
     /// Registers the saved combination, or nothing while the hotkey is off
-    /// (`None`): at startup, after a suspension, on a retry. Returns whether
-    /// anything changed.
-    pub(crate) fn restore(&mut self, reg: &mut impl Registrar, saved: Option<&str>) -> bool {
-        // The change waiting for its save decides what stays registered.
-        if self.pending.is_some() {
-            return false;
-        }
+    /// (`None`): at startup, after a suspension, on a retry. `other` names the
+    /// sibling global shortcut currently enabled in ArgusX so self-collision is
+    /// reported accurately instead of `"Taken by another program"`.
+    fn restore(
+        &mut self,
+        reg: &mut impl Registrar,
+        saved: Option<&str>,
+        other: Option<Accelerator>,
+    ) -> bool {
+        self.restore_when(reg, saved, |a| other == Some(*a))
+    }
+
+    fn restore_when(
+        &mut self,
+        reg: &mut impl Registrar,
+        saved: Option<&str>,
+        blocked: impl Fn(&Accelerator) -> bool,
+    ) -> bool {
         let before = (self.registered, self.suspended, self.error.clone());
         self.suspended = false;
         let target = saved
@@ -383,6 +409,12 @@ impl Hotkey {
                 self.error = Some(HotkeyError::Invalid {
                     shortcut: text.into(),
                     issue,
+                });
+            }
+            Ok(Some(a)) if blocked(&a) => {
+                self.release(reg);
+                self.error = Some(HotkeyError::SelfConflict {
+                    shortcut: a.canonical(),
                 });
             }
             Ok(target) if target == self.registered => self.error = None,
@@ -401,116 +433,86 @@ impl Hotkey {
         before != (self.registered, self.suspended, self.error.clone())
     }
 
-    pub(crate) fn suspend(&mut self, reg: &mut impl Registrar) {
+    fn suspend(&mut self, reg: &mut impl Registrar) {
         self.release(reg);
         self.suspended = true;
         self.generation += 1;
     }
 
     /// Checks, registers and saves `text`, which also turns the hotkey on.
-    #[cfg(test)]
-    pub(crate) fn change(
+    fn change(
         &mut self,
         reg: &mut impl Registrar,
         text: &str,
+        other: Option<Accelerator>,
         save: impl FnOnce(&str) -> std::io::Result<()>,
     ) -> Result<(), HotkeyError> {
-        let (staged, canonical) = self.stage_change(reg, text)?;
-        let saved = save(&canonical).is_ok();
-        self.finish(reg, staged, saved)
-    }
-
-    /// Turns the hotkey on (registering `saved`) or off; the combination
-    /// stays saved either way.
-    #[cfg(test)]
-    pub(crate) fn set_enabled(
-        &mut self,
-        reg: &mut impl Registrar,
-        enabled: bool,
-        saved: &str,
-        save: impl FnOnce() -> std::io::Result<()>,
-    ) -> Result<(), HotkeyError> {
-        let staged = self.stage_enabled(reg, enabled, saved)?;
-        let saved = save().is_ok();
-        self.finish(reg, staged, saved)
-    }
-
-    /// Checks and registers `text` for a change that turns the hotkey on;
-    /// returns it with the combination in its stored form, to save.
-    pub(crate) fn stage_change(
-        &mut self,
-        reg: &mut impl Registrar,
-        text: &str,
-    ) -> Result<(Staged, String), HotkeyError> {
         let a = parse(text)
             .and_then(|a| check(&a).map(|()| a))
             .map_err(|issue| HotkeyError::Invalid {
                 shortcut: text.into(),
                 issue,
             })?;
-        Ok((self.stage(reg, Some(a))?, a.canonical()))
+        if other == Some(a) {
+            return Err(HotkeyError::SelfConflict {
+                shortcut: a.canonical(),
+            });
+        }
+        self.replace(reg, Some(a), || save(&a.canonical()))
     }
 
-    /// Registers `saved` for turning the hotkey on, or nothing for turning
-    /// it off; the combination stays saved either way.
-    pub(crate) fn stage_enabled(
+    /// Turns the hotkey on (registering `saved`) or off; the combination
+    /// stays saved either way.
+    fn set_enabled(
         &mut self,
         reg: &mut impl Registrar,
         enabled: bool,
         saved: &str,
-    ) -> Result<Staged, HotkeyError> {
+        other: Option<Accelerator>,
+        save: impl FnOnce() -> std::io::Result<()>,
+    ) -> Result<(), HotkeyError> {
         let target = if enabled {
-            Some(parse(saved).map_err(|issue| HotkeyError::Invalid {
+            let a = parse(saved).map_err(|issue| HotkeyError::Invalid {
                 shortcut: saved.into(),
                 issue,
-            })?)
+            })?;
+            if other == Some(a) {
+                return Err(HotkeyError::SelfConflict {
+                    shortcut: a.canonical(),
+                });
+            }
+            Some(a)
         } else {
             None
         };
-        self.stage(reg, target)
+        self.replace(reg, target, save)
     }
 
-    /// Registers `next` beside the current combination, which stays until
-    /// the change is saved ([`finish`](Self::finish)), so a failed save
-    /// leaves everything as it was. One change at a time: the interface
-    /// waits for the answer to one before it sends the next.
-    fn stage(
+    /// Registers `next` and saves. The new combination is registered before
+    /// the old one goes, and dropped again if saving fails, so a failure
+    /// leaves everything as it was.
+    fn replace(
         &mut self,
         reg: &mut impl Registrar,
         next: Option<Accelerator>,
-    ) -> Result<Staged, HotkeyError> {
-        if self.pending.is_some() {
-            return Err(HotkeyError::SaveFailed);
-        }
+        save: impl FnOnce() -> std::io::Result<()>,
+    ) -> Result<(), HotkeyError> {
         let fresh = next.filter(|a| self.registered != Some(*a));
         if let Some(a) = fresh {
             reg.register(&a).map_err(|e| e.for_shortcut(&a))?;
         }
-        self.pending = Some(fresh);
-        Ok(Staged { next })
-    }
-
-    /// Completes a staged change once its save is over: the old combination
-    /// goes if it was saved, the new one if not.
-    pub(crate) fn finish(
-        &mut self,
-        reg: &mut impl Registrar,
-        staged: Staged,
-        saved: bool,
-    ) -> Result<(), HotkeyError> {
-        let fresh = self.pending.take().flatten();
-        if !saved {
+        if save().is_err() {
             if let Some(a) = fresh {
                 reg.unregister(&a);
             }
             return Err(HotkeyError::SaveFailed);
         }
         if let Some(old) = self.registered
-            && Some(old) != staged.next
+            && Some(old) != next
         {
             reg.unregister(&old);
         }
-        self.registered = staged.next;
+        self.registered = next;
         self.suspended = false;
         self.error = None;
         self.generation += 1;
@@ -518,9 +520,609 @@ impl Hotkey {
     }
 }
 
-/// The hotkey's state as `Host` holds it.
 #[derive(Default)]
-pub struct HotkeyState(pub(crate) Mutex<Hotkey>);
+pub struct HotkeyState(Mutex<Hotkey>);
+
+#[derive(Default)]
+pub struct GamemodeHotkeyState(Mutex<Hotkey>);
+
+#[derive(Default)]
+pub struct MemoryHotkeyState(Mutex<Hotkey>);
+
+/// RegisterHotKey on the main window, from the thread that owns it.
+struct System<'a> {
+    app: &'a Host,
+    target: HotkeyTarget,
+}
+
+impl<'a> System<'a> {
+    fn main(app: &'a Host) -> Self {
+        Self {
+            app,
+            target: HotkeyTarget::Main,
+        }
+    }
+
+    fn gamemode(app: &'a Host) -> Self {
+        Self {
+            app,
+            target: HotkeyTarget::Gamemode,
+        }
+    }
+
+    fn memory(app: &'a Host) -> Self {
+        Self {
+            app,
+            target: HotkeyTarget::Memory,
+        }
+    }
+}
+
+static MAIN_THREAD: OnceLock<ThreadId> = OnceLock::new();
+static APP: OnceLock<Host> = OnceLock::new();
+
+impl Registrar for System<'_> {
+    fn register(&mut self, a: &Accelerator) -> Result<(), RegisterError> {
+        debug_assert_eq!(MAIN_THREAD.get(), Some(&std::thread::current().id()));
+        let Some(hwnd) = self.app.hwnd() else {
+            return Err(RegisterError::Os(0));
+        };
+        let mods = HOT_KEY_MODIFIERS(a.mods) | MOD_NOREPEAT;
+        unsafe {
+            RegisterHotKey(
+                Some(hwnd),
+                self.target.id_for(a),
+                mods,
+                u32::from(a.key().vk),
+            )
+        }
+        .map_err(|e| {
+            let code = (e.code().0 as u32) & 0xFFFF;
+            if code == ERROR_HOTKEY_ALREADY_REGISTERED.0 {
+                RegisterError::Taken
+            } else {
+                RegisterError::Os(code)
+            }
+        })
+    }
+
+    fn unregister(&mut self, a: &Accelerator) {
+        if let Some(hwnd) = self.app.hwnd() {
+            let _ = unsafe { UnregisterHotKey(Some(hwnd), self.target.id_for(a)) };
+        }
+    }
+}
+
+const HOTKEY_SUBCLASS: usize = 1;
+
+/// Takes WM_HOTKEY on the main window and registers the saved hotkeys;
+/// called once from setup, on the main thread.
+pub fn init(app: &Host, window: &NativeWindow) {
+    let Ok(hwnd) = window.hwnd() else { return };
+    let hwnd = HWND(hwnd.0 as _);
+    let _ = MAIN_THREAD.set(std::thread::current().id());
+    let _ = APP.set(app.clone());
+    unsafe {
+        let _ = SetWindowSubclass(hwnd, Some(hotkey_proc), HOTKEY_SUBCLASS, 0);
+    }
+    let store = app.settings();
+    let saved = store.get().hotkey;
+    // A hand-written value reads the same from now on; it is written back
+    // with the next change.
+    if let Ok(a) = parse(&saved) {
+        store.amend(|settings| settings.hotkey = a.canonical());
+    }
+    let saved_gm = store.get().governor.gamemode.hotkey;
+    if let Ok(a) = parse(&saved_gm) {
+        store.amend(|settings| settings.governor.gamemode.hotkey = a.canonical());
+    }
+    let saved_memory = store.get().memory_cleaner.prefs.hotkey;
+    if let Ok(a) = parse(&saved_memory) {
+        store.amend(|settings| settings.memory_cleaner.prefs.hotkey = a.canonical());
+    }
+
+    let main_registered = {
+        let mut hotkey = app.hotkey().0.lock().unwrap();
+        hotkey.restore(&mut System::main(app), saved_hotkey(store).as_deref(), None);
+        if let Some(e) = &hotkey.error {
+            log::warn!("hotkey not registered: {}", e.summary());
+        }
+        hotkey.registered
+    };
+
+    let gamemode_registered = {
+        let mut gamemode = app.gamemode_hotkey().0.lock().unwrap();
+        gamemode.restore(
+            &mut System::gamemode(app),
+            saved_gamemode_hotkey(store).as_deref(),
+            main_registered.or_else(|| active_accelerator(saved_hotkey(store).as_deref())),
+        );
+        if let Some(e) = &gamemode.error {
+            log::warn!("game mode hotkey not registered: {}", e.summary());
+        }
+        gamemode.registered
+    };
+
+    let mut memory = app.memory_hotkey().0.lock().unwrap();
+    memory.restore_when(
+        &mut System::memory(app),
+        saved_memory_hotkey(store).as_deref(),
+        |a| Some(*a) == main_registered || Some(*a) == gamemode_registered,
+    );
+    if let Some(e) = &memory.error {
+        log::warn!("memory hotkey not registered: {}", e.summary());
+    }
+}
+
+unsafe extern "system" fn hotkey_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    // Negative ids are the system's own (snapshot hotkeys).
+    if msg == WM_HOTKEY
+        && (wparam.0 as isize) > 0
+        && let Some(app) = APP.get()
+    {
+        match hotkey_target(wparam.0 as isize) {
+            Some(HotkeyTarget::Main) => {
+                crate::shell::toggle_main(app);
+                return LRESULT(0);
+            }
+            Some(HotkeyTarget::Gamemode) => {
+                // Never run process spawns or settings I/O on the main UI message pump!
+                let app = app.clone();
+                let _ = std::thread::Builder::new()
+                    .name("argus-gamemode-hotkey".into())
+                    .spawn(move || {
+                        crate::commands::toggle_gamemode_from_hotkey(&app);
+                    });
+                return LRESULT(0);
+            }
+            Some(HotkeyTarget::Memory) => {
+                let app = app.clone();
+                let _ = std::thread::Builder::new()
+                    .name("argus-memory-hotkey".into())
+                    .spawn(move || {
+                        crate::commands::clean_memory_from_hotkey(&app);
+                    });
+                return LRESULT(0);
+            }
+            None => {}
+        }
+    }
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
+/// The combination to register; `None` while the hotkey is off.
+fn saved_hotkey(store: &SettingsStore) -> Option<String> {
+    let settings = store.get();
+    settings.hotkey_enabled.then_some(settings.hotkey)
+}
+
+fn saved_gamemode_hotkey(store: &SettingsStore) -> Option<String> {
+    let settings = store.get();
+    let gamemode = settings.governor.gamemode;
+    gamemode.hotkey_enabled.then_some(gamemode.hotkey)
+}
+
+fn saved_memory_hotkey(store: &SettingsStore) -> Option<String> {
+    let prefs = store.get().memory_cleaner.prefs;
+    prefs.hotkey_enabled.then_some(prefs.hotkey)
+}
+
+fn active_accelerator(saved: Option<&str>) -> Option<Accelerator> {
+    saved.and_then(|text| parse(text).ok())
+}
+
+fn registered_main(app: &Host) -> Option<Accelerator> {
+    app.hotkey().0.lock().unwrap().registered
+}
+
+fn registered_gamemode(app: &Host) -> Option<Accelerator> {
+    app.gamemode_hotkey().0.lock().unwrap().registered
+}
+
+fn registered_memory(app: &Host) -> Option<Accelerator> {
+    app.memory_hotkey().0.lock().unwrap().registered
+}
+
+/// Reports a self-conflict before touching the registration of another shortcut.
+fn precheck_conflict(text: &str, others: &[Option<Accelerator>]) -> Option<HotkeyError> {
+    let a = parse(text).and_then(|a| check(&a).map(|()| a)).ok()?;
+    others
+        .iter()
+        .flatten()
+        .any(|other| *other == a)
+        .then(|| HotkeyError::SelfConflict {
+            shortcut: a.canonical(),
+        })
+}
+
+pub fn error(app: &Host) -> Option<HotkeyError> {
+    app.hotkey().0.lock().unwrap().error.clone()
+}
+
+pub fn gamemode_error(app: &Host) -> Option<HotkeyError> {
+    app.gamemode_hotkey().0.lock().unwrap().error.clone()
+}
+
+pub fn memory_error(app: &Host) -> Option<HotkeyError> {
+    app.memory_hotkey().0.lock().unwrap().error.clone()
+}
+
+fn recover_sibling_self_conflict(app: &Host, target: HotkeyTarget) {
+    match target {
+        HotkeyTarget::Main => {
+            let conflicted = {
+                let hotkey = app.hotkey().0.lock().unwrap();
+                !hotkey.suspended && matches!(hotkey.error, Some(HotkeyError::SelfConflict { .. }))
+            };
+            if conflicted && resume(app) {
+                app.emit(HostEvent::HotkeyChanged);
+            }
+        }
+        HotkeyTarget::Gamemode => {
+            let conflicted = {
+                let hotkey = app.gamemode_hotkey().0.lock().unwrap();
+                !hotkey.suspended && matches!(hotkey.error, Some(HotkeyError::SelfConflict { .. }))
+            };
+            if conflicted && resume_gamemode(app) {
+                app.emit(HostEvent::HotkeyChanged);
+            }
+        }
+        HotkeyTarget::Memory => {
+            let conflicted = {
+                let hotkey = app.memory_hotkey().0.lock().unwrap();
+                !hotkey.suspended && matches!(hotkey.error, Some(HotkeyError::SelfConflict { .. }))
+            };
+            if conflicted && resume_memory(app) {
+                app.emit(HostEvent::HotkeyChanged);
+            }
+        }
+    }
+}
+
+fn recover_all_self_conflicts(app: &Host) {
+    recover_sibling_self_conflict(app, HotkeyTarget::Main);
+    recover_sibling_self_conflict(app, HotkeyTarget::Gamemode);
+    recover_sibling_self_conflict(app, HotkeyTarget::Memory);
+}
+
+/// Replaces the hotkey with `text`, turns it on and saves it.
+pub fn set(app: &Host, text: &str) -> Result<(), HotkeyError> {
+    let store = app.settings();
+    let other = active_accelerator(saved_gamemode_hotkey(store).as_deref());
+    if let Some(conflict) = precheck_conflict(text, &[registered_memory(app)]) {
+        return Err(conflict);
+    }
+    let state = app.hotkey();
+    let result = state
+        .0
+        .lock()
+        .unwrap()
+        .change(&mut System::main(app), text, other, |value| {
+            store
+                .update(|s| {
+                    s.hotkey = value.into();
+                    s.hotkey_enabled = true;
+                })
+                .map(|_| ())
+        });
+    if let Err(e) = &result {
+        log::warn!("hotkey not changed: {}", e.summary());
+    } else {
+        recover_all_self_conflicts(app);
+    }
+    result
+}
+
+/// Turns the hotkey on or off and saves that; the combination stays.
+pub fn set_enabled(app: &Host, enabled: bool) -> Result<(), HotkeyError> {
+    let store = app.settings();
+    let saved = store.get().hotkey;
+    let other = active_accelerator(saved_gamemode_hotkey(store).as_deref());
+    if enabled && let Some(conflict) = precheck_conflict(&saved, &[registered_memory(app)]) {
+        return Err(conflict);
+    }
+    let state = app.hotkey();
+    let result =
+        state
+            .0
+            .lock()
+            .unwrap()
+            .set_enabled(&mut System::main(app), enabled, &saved, other, || {
+                store.update(|s| s.hotkey_enabled = enabled).map(|_| ())
+            });
+    if let Err(e) = &result {
+        log::warn!("hotkey not turned on or off: {}", e.summary());
+    } else if !enabled {
+        recover_all_self_conflicts(app);
+    }
+    result
+}
+
+/// Replaces the Game Mode hotkey with `text`, turns it on, or disables it when `text` is empty.
+pub fn set_gamemode(app: &Host, text: &str) -> Result<(), HotkeyError> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return set_gamemode_enabled(app, false);
+    }
+    let store = app.settings();
+    let other = active_accelerator(saved_hotkey(store).as_deref());
+    if let Some(conflict) = precheck_conflict(trimmed, &[registered_memory(app)]) {
+        return Err(conflict);
+    }
+    let state = app.gamemode_hotkey();
+    let result =
+        state
+            .0
+            .lock()
+            .unwrap()
+            .change(&mut System::gamemode(app), trimmed, other, |value| {
+                store
+                    .update(|s| {
+                        let gamemode = &mut s.governor.gamemode;
+                        gamemode.hotkey = value.into();
+                        gamemode.hotkey_enabled = true;
+                    })
+                    .map(|_| ())
+            });
+    if let Err(e) = &result {
+        log::warn!("game mode hotkey not changed: {}", e.summary());
+    } else {
+        recover_all_self_conflicts(app);
+    }
+    result
+}
+
+/// Turns the Game Mode hotkey on or off and saves that; the combination stays.
+pub fn set_gamemode_enabled(app: &Host, enabled: bool) -> Result<(), HotkeyError> {
+    let store = app.settings();
+    let saved = store.get().governor.gamemode.hotkey;
+    let other = active_accelerator(saved_hotkey(store).as_deref());
+    if enabled && let Some(conflict) = precheck_conflict(&saved, &[registered_memory(app)]) {
+        return Err(conflict);
+    }
+    let state = app.gamemode_hotkey();
+    let result = state.0.lock().unwrap().set_enabled(
+        &mut System::gamemode(app),
+        enabled,
+        &saved,
+        other,
+        || {
+            store
+                .update(|s| s.governor.gamemode.hotkey_enabled = enabled)
+                .map(|_| ())
+        },
+    );
+    if let Err(e) = &result {
+        log::warn!("game mode hotkey not turned on or off: {}", e.summary());
+    } else if !enabled {
+        recover_all_self_conflicts(app);
+    }
+    result
+}
+
+/// Replaces the memory cleanup hotkey with `text`, turns it on, or disables it when `text` is empty.
+pub fn set_memory(app: &Host, text: &str) -> Result<(), HotkeyError> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return set_memory_enabled(app, false);
+    }
+    let store = app.settings();
+    if let Some(conflict) =
+        precheck_conflict(trimmed, &[registered_main(app), registered_gamemode(app)])
+    {
+        return Err(conflict);
+    }
+    let state = app.memory_hotkey();
+    let result = state
+        .0
+        .lock()
+        .unwrap()
+        .change(&mut System::memory(app), trimmed, None, |value| {
+            store
+                .update(|s| {
+                    let prefs = &mut s.memory_cleaner.prefs;
+                    prefs.hotkey = value.into();
+                    prefs.hotkey_enabled = true;
+                })
+                .map(|_| ())
+        });
+    if let Err(e) = &result {
+        log::warn!("memory hotkey not changed: {}", e.summary());
+    } else {
+        recover_all_self_conflicts(app);
+    }
+    result
+}
+
+/// Turns the memory cleanup hotkey on or off and saves that; the combination stays.
+pub fn set_memory_enabled(app: &Host, enabled: bool) -> Result<(), HotkeyError> {
+    let store = app.settings();
+    let saved = store.get().memory_cleaner.prefs.hotkey;
+    if enabled
+        && let Some(conflict) =
+            precheck_conflict(&saved, &[registered_main(app), registered_gamemode(app)])
+    {
+        return Err(conflict);
+    }
+    let state = app.memory_hotkey();
+    let result = state.0.lock().unwrap().set_enabled(
+        &mut System::memory(app),
+        enabled,
+        &saved,
+        None,
+        || {
+            store
+                .update(|s| s.memory_cleaner.prefs.hotkey_enabled = enabled)
+                .map(|_| ())
+        },
+    );
+    if let Err(e) = &result {
+        log::warn!("memory hotkey not turned on or off: {}", e.summary());
+    } else {
+        recover_all_self_conflicts(app);
+    }
+    result
+}
+
+/// Registers the saved memory cleanup shortcut again (ends a suspension or retries a failure).
+pub fn resume_memory(app: &Host) -> bool {
+    let store = app.settings();
+    let saved = saved_memory_hotkey(store);
+    let main = registered_main(app);
+    let gamemode = registered_gamemode(app);
+    app.memory_hotkey().0.lock().unwrap().restore_when(
+        &mut System::memory(app),
+        saved.as_deref(),
+        |a| main == Some(*a) || gamemode == Some(*a),
+    )
+}
+
+/// Unregisters the hotkey while the page records a new one; it comes back
+/// with [`resume`], when the window hides, or after [`SUSPEND_LIMIT`].
+pub fn suspend(app: &Host) {
+    let generation = {
+        let mut hotkey = app.hotkey().0.lock().unwrap();
+        hotkey.suspend(&mut System::main(app));
+        hotkey.generation
+    };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(SUSPEND_LIMIT);
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let stale = {
+                let hotkey = handle.hotkey().0.lock().unwrap();
+                !hotkey.suspended || hotkey.generation != generation
+            };
+            if !stale && resume(&handle) {
+                handle.emit(HostEvent::HotkeyChanged);
+            }
+        });
+    });
+}
+
+/// Registers the saved hotkey again (ends a suspension, retries a failure).
+/// Returns whether anything changed.
+pub fn resume(app: &Host) -> bool {
+    let store = app.settings();
+    let saved = saved_hotkey(store);
+    let other = active_accelerator(saved_gamemode_hotkey(store).as_deref());
+    let memory = registered_memory(app);
+    app.hotkey()
+        .0
+        .lock()
+        .unwrap()
+        .restore_when(&mut System::main(app), saved.as_deref(), |a| {
+            other == Some(*a) || memory == Some(*a)
+        })
+}
+
+/// Unregisters the Game Mode hotkey while recording; comes back via [`resume_gamemode`] or [`SUSPEND_LIMIT`].
+#[allow(dead_code)]
+pub fn suspend_gamemode(app: &Host) {
+    let generation = {
+        let mut hotkey = app.gamemode_hotkey().0.lock().unwrap();
+        hotkey.suspend(&mut System::gamemode(app));
+        hotkey.generation
+    };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(SUSPEND_LIMIT);
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let stale = {
+                let hotkey = handle.gamemode_hotkey().0.lock().unwrap();
+                !hotkey.suspended || hotkey.generation != generation
+            };
+            if !stale && resume_gamemode(&handle) {
+                handle.emit(HostEvent::HotkeyChanged);
+            }
+        });
+    });
+}
+
+/// Registers the saved Game Mode hotkey again (ends a suspension or retries a failure).
+pub fn resume_gamemode(app: &Host) -> bool {
+    let store = app.settings();
+    let saved = saved_gamemode_hotkey(store);
+    let other = active_accelerator(saved_hotkey(store).as_deref());
+    let memory = registered_memory(app);
+    app.gamemode_hotkey().0.lock().unwrap().restore_when(
+        &mut System::gamemode(app),
+        saved.as_deref(),
+        |a| other == Some(*a) || memory == Some(*a),
+    )
+}
+
+/// Ends a suspension the page left behind when the window hides.
+pub fn resume_if_suspended(app: &Host) {
+    let mut changed = false;
+    if app.hotkey().0.lock().unwrap().suspended && resume(app) {
+        changed = true;
+    }
+    if app.gamemode_hotkey().0.lock().unwrap().suspended && resume_gamemode(app) {
+        changed = true;
+    }
+    if changed {
+        app.emit(HostEvent::HotkeyChanged);
+    }
+}
+
+/// Tries again a hotkey that was taken or failed, as the window shows or
+/// comes to the front: the program holding it may have quit. Callers may be
+/// on any thread.
+pub fn retry_failed(app: &Host) {
+    let failed = |app: &Host| {
+        let hotkey = app.hotkey().0.lock().unwrap();
+        !hotkey.suspended
+            && matches!(
+                hotkey.error,
+                Some(HotkeyError::Taken { .. } | HotkeyError::Failed { .. })
+            )
+    };
+    let gamemode_failed = |app: &Host| {
+        let hotkey = app.gamemode_hotkey().0.lock().unwrap();
+        !hotkey.suspended
+            && matches!(
+                hotkey.error,
+                Some(HotkeyError::Taken { .. } | HotkeyError::Failed { .. })
+            )
+    };
+    let memory_failed = |app: &Host| {
+        let hotkey = app.memory_hotkey().0.lock().unwrap();
+        !hotkey.suspended
+            && matches!(
+                hotkey.error,
+                Some(HotkeyError::Taken { .. } | HotkeyError::Failed { .. })
+            )
+    };
+    if failed(app) || gamemode_failed(app) || memory_failed(app) {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            // Again on the main thread: a recording may have started since.
+            let mut changed = false;
+            if failed(&handle) && resume(&handle) {
+                changed = true;
+            }
+            if gamemode_failed(&handle) && resume_gamemode(&handle) {
+                changed = true;
+            }
+            if memory_failed(&handle) && resume_memory(&handle) {
+                changed = true;
+            }
+            if changed {
+                handle.emit(HostEvent::HotkeyChanged);
+            }
+        });
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -581,7 +1183,7 @@ mod tests {
     fn started(saved: &str) -> (Hotkey, Fake) {
         let mut hotkey = Hotkey::default();
         let mut fake = Fake::default();
-        hotkey.restore(&mut fake, Some(saved));
+        hotkey.restore(&mut fake, Some(saved), None);
         (hotkey, fake)
     }
 
@@ -637,7 +1239,7 @@ mod tests {
         let largest = (0..TABLE.keys.len())
             .map(|key| {
                 let mods = CTRL | ALT | SHIFT | WIN;
-                Accelerator { mods, key }.id()
+                HotkeyTarget::Gamemode.id_for(&Accelerator { mods, key })
             })
             .max()
             .unwrap();
@@ -712,7 +1314,7 @@ mod tests {
 
         let mut off = Hotkey::default();
         let mut fake = Fake::default();
-        off.restore(&mut fake, None);
+        off.restore(&mut fake, None, None);
         assert!(fake.registered.is_empty());
         assert_eq!(off.error, None);
     }
@@ -724,19 +1326,19 @@ mod tests {
             taken: vec!["Ctrl+Alt+Escape".into()],
             ..Fake::default()
         };
-        hotkey.restore(&mut fake, Some("Ctrl+Alt+Escape"));
+        hotkey.restore(&mut fake, Some("Ctrl+Alt+Escape"), None);
         assert!(matches!(hotkey.error, Some(HotkeyError::Taken { .. })));
         assert!(
-            !hotkey.restore(&mut fake, Some("Ctrl+Alt+Escape")),
+            !hotkey.restore(&mut fake, Some("Ctrl+Alt+Escape"), None),
             "nothing changed"
         );
 
         fake.taken.clear();
-        assert!(hotkey.restore(&mut fake, Some("Ctrl+Alt+Escape")));
+        assert!(hotkey.restore(&mut fake, Some("Ctrl+Alt+Escape"), None));
         assert_eq!(hotkey.error, None);
         assert_eq!(fake.registered, ["Ctrl+Alt+Escape"]);
         assert!(
-            !hotkey.restore(&mut fake, Some("Ctrl+Alt+Escape")),
+            !hotkey.restore(&mut fake, Some("Ctrl+Alt+Escape"), None),
             "already registered"
         );
         assert_eq!(fake.registered, ["Ctrl+Alt+Escape"]);
@@ -747,7 +1349,7 @@ mod tests {
         let (mut hotkey, mut fake) = started("Ctrl+Alt+Escape");
         let mut saved = String::new();
         hotkey
-            .change(&mut fake, "ctrl+alt+k", |v| {
+            .change(&mut fake, "ctrl+alt+k", None, |v| {
                 saved = v.into();
                 Ok(())
             })
@@ -756,10 +1358,12 @@ mod tests {
         assert_eq!(fake.registered, ["Ctrl+Alt+KeyK"]);
 
         // The same combination again: saved, not registered twice.
-        hotkey.change(&mut fake, "Ctrl+Alt+KeyK", ok_save).unwrap();
+        hotkey
+            .change(&mut fake, "Ctrl+Alt+KeyK", None, ok_save)
+            .unwrap();
         assert_eq!(fake.registered, ["Ctrl+Alt+KeyK"]);
 
-        assert!(hotkey.change(&mut fake, "", ok_save).is_err());
+        assert!(hotkey.change(&mut fake, "", None, ok_save).is_err());
         assert_eq!(fake.registered, ["Ctrl+Alt+KeyK"]);
     }
 
@@ -771,13 +1375,13 @@ mod tests {
     fn turning_off_keeps_the_combination_for_turning_on() {
         let (mut hotkey, mut fake) = started("Ctrl+Alt+Escape");
         hotkey
-            .set_enabled(&mut fake, false, "Ctrl+Alt+Escape", save_nothing)
+            .set_enabled(&mut fake, false, "Ctrl+Alt+Escape", None, save_nothing)
             .unwrap();
         assert!(fake.registered.is_empty());
         assert_eq!(hotkey.registered, None);
 
         hotkey
-            .set_enabled(&mut fake, true, "Ctrl+Alt+Escape", save_nothing)
+            .set_enabled(&mut fake, true, "Ctrl+Alt+Escape", None, save_nothing)
             .unwrap();
         assert_eq!(fake.registered, ["Ctrl+Alt+Escape"]);
     }
@@ -789,9 +1393,9 @@ mod tests {
             taken: vec!["Ctrl+Alt+Escape".into()],
             ..Fake::default()
         };
-        hotkey.restore(&mut fake, None);
+        hotkey.restore(&mut fake, None, None);
         let error = hotkey
-            .set_enabled(&mut fake, true, "Ctrl+Alt+Escape", save_nothing)
+            .set_enabled(&mut fake, true, "Ctrl+Alt+Escape", None, save_nothing)
             .unwrap_err();
         assert!(matches!(error, HotkeyError::Taken { .. }));
         assert_eq!(hotkey.registered, None);
@@ -802,16 +1406,16 @@ mod tests {
         let (mut hotkey, mut fake) = started("Ctrl+Alt+Escape");
         let failing = || Err(std::io::Error::other("read-only"));
         let error = hotkey
-            .set_enabled(&mut fake, false, "Ctrl+Alt+Escape", failing)
+            .set_enabled(&mut fake, false, "Ctrl+Alt+Escape", None, failing)
             .unwrap_err();
         assert_eq!(error, HotkeyError::SaveFailed);
         assert_eq!(fake.registered, ["Ctrl+Alt+Escape"]);
 
         hotkey
-            .set_enabled(&mut fake, false, "Ctrl+Alt+Escape", save_nothing)
+            .set_enabled(&mut fake, false, "Ctrl+Alt+Escape", None, save_nothing)
             .unwrap();
         let error = hotkey
-            .set_enabled(&mut fake, true, "Ctrl+Alt+Escape", failing)
+            .set_enabled(&mut fake, true, "Ctrl+Alt+Escape", None, failing)
             .unwrap_err();
         assert_eq!(error, HotkeyError::SaveFailed);
         assert!(fake.registered.is_empty());
@@ -821,15 +1425,19 @@ mod tests {
     fn recording_a_combination_while_off_turns_it_on() {
         let mut hotkey = Hotkey::default();
         let mut fake = Fake::default();
-        hotkey.restore(&mut fake, None);
-        hotkey.change(&mut fake, "Ctrl+Alt+KeyK", ok_save).unwrap();
+        hotkey.restore(&mut fake, None, None);
+        hotkey
+            .change(&mut fake, "Ctrl+Alt+KeyK", None, ok_save)
+            .unwrap();
         assert_eq!(fake.registered, ["Ctrl+Alt+KeyK"]);
     }
 
     #[test]
     fn change_refuses_combinations_against_the_rules() {
         let (mut hotkey, mut fake) = started("Ctrl+Alt+Escape");
-        let error = hotkey.change(&mut fake, "Shift+KeyA", ok_save).unwrap_err();
+        let error = hotkey
+            .change(&mut fake, "Shift+KeyA", None, ok_save)
+            .unwrap_err();
         assert_eq!(
             error,
             HotkeyError::Invalid {
@@ -845,7 +1453,7 @@ mod tests {
         let (mut hotkey, mut fake) = started("Ctrl+Alt+Escape");
         fake.taken.push("Ctrl+Alt+KeyA".into());
         let error = hotkey
-            .change(&mut fake, "Ctrl+Alt+KeyA", ok_save)
+            .change(&mut fake, "Ctrl+Alt+KeyA", None, ok_save)
             .unwrap_err();
         assert!(matches!(error, HotkeyError::Taken { .. }));
         assert_eq!(fake.registered, ["Ctrl+Alt+Escape"]);
@@ -853,46 +1461,10 @@ mod tests {
     }
 
     #[test]
-    fn a_change_waiting_for_its_save_keeps_the_old_combination_until_done() {
-        let (mut hotkey, mut fake) = started("Ctrl+Alt+Escape");
-        let (staged, canonical) = hotkey.stage_change(&mut fake, "Ctrl+Alt+KeyK").unwrap();
-        assert_eq!(canonical, "Ctrl+Alt+KeyK");
-        // Both are registered while the save runs; the change in progress
-        // decides what stays, so a resume or a retry meanwhile does nothing,
-        // and a second change waits its turn.
-        assert_eq!(fake.registered, ["Ctrl+Alt+Escape", "Ctrl+Alt+KeyK"]);
-        assert!(!hotkey.restore(&mut fake, Some("Ctrl+Alt+KeyK")));
-        assert!(!hotkey.restore(&mut fake, Some("Ctrl+Alt+Escape")));
-        assert_eq!(
-            hotkey
-                .stage_enabled(&mut fake, false, "Ctrl+Alt+Escape")
-                .unwrap_err(),
-            HotkeyError::SaveFailed
-        );
-        assert_eq!(fake.registered, ["Ctrl+Alt+Escape", "Ctrl+Alt+KeyK"]);
-        hotkey.finish(&mut fake, staged, true).unwrap();
-        assert_eq!(fake.registered, ["Ctrl+Alt+KeyK"]);
-        assert_eq!(hotkey.registered, parse("Ctrl+Alt+KeyK").ok());
-
-        // Saved or not, the next change may start once one is done.
-        let (staged, _) = hotkey.stage_change(&mut fake, "Ctrl+Alt+KeyJ").unwrap();
-        assert_eq!(
-            hotkey.finish(&mut fake, staged, false).unwrap_err(),
-            HotkeyError::SaveFailed
-        );
-        assert_eq!(fake.registered, ["Ctrl+Alt+KeyK"]);
-        let staged = hotkey
-            .stage_enabled(&mut fake, false, "Ctrl+Alt+KeyK")
-            .unwrap();
-        hotkey.finish(&mut fake, staged, true).unwrap();
-        assert!(fake.registered.is_empty());
-    }
-
-    #[test]
     fn a_failed_save_leaves_no_second_hotkey() {
         let (mut hotkey, mut fake) = started("Ctrl+Alt+Escape");
         let error = hotkey
-            .change(&mut fake, "Ctrl+Alt+KeyK", failing_save)
+            .change(&mut fake, "Ctrl+Alt+KeyK", None, failing_save)
             .unwrap_err();
         assert_eq!(error, HotkeyError::SaveFailed);
         assert_eq!(fake.registered, ["Ctrl+Alt+Escape"]);
@@ -909,18 +1481,22 @@ mod tests {
 
         // Recording the same combination while suspended registers it again.
         hotkey
-            .change(&mut fake, "Ctrl+Alt+Escape", ok_save)
+            .change(&mut fake, "Ctrl+Alt+Escape", None, ok_save)
             .unwrap();
         assert_eq!(fake.registered, ["Ctrl+Alt+Escape"]);
         assert!(!hotkey.suspended);
 
         hotkey.suspend(&mut fake);
         fake.taken.push("Ctrl+Alt+KeyA".into());
-        assert!(hotkey.change(&mut fake, "Ctrl+Alt+KeyA", ok_save).is_err());
+        assert!(
+            hotkey
+                .change(&mut fake, "Ctrl+Alt+KeyA", None, ok_save)
+                .is_err()
+        );
         assert!(hotkey.suspended, "still recording");
         assert!(fake.registered.is_empty());
 
-        assert!(hotkey.restore(&mut fake, Some("Ctrl+Alt+Escape")));
+        assert!(hotkey.restore(&mut fake, Some("Ctrl+Alt+Escape"), None));
         assert_eq!(fake.registered, ["Ctrl+Alt+Escape"]);
         assert!(!hotkey.suspended);
     }
@@ -930,10 +1506,58 @@ mod tests {
         let (mut hotkey, mut fake) = started("Ctrl+Alt+Escape");
         hotkey.suspend(&mut fake);
         let error = hotkey
-            .change(&mut fake, "Ctrl+Alt+KeyK", failing_save)
+            .change(&mut fake, "Ctrl+Alt+KeyK", None, failing_save)
             .unwrap_err();
         assert_eq!(error, HotkeyError::SaveFailed);
         assert!(fake.registered.is_empty());
         assert!(hotkey.suspended);
+    }
+
+    #[test]
+    fn self_collision_between_main_and_gamemode_reports_self_conflict_and_keeps_distinct_id_ranges()
+    {
+        let esc = parse("Ctrl+Alt+Escape").unwrap();
+        let gm = parse("Ctrl+Alt+KeyG").unwrap();
+        assert_eq!(
+            hotkey_target(HotkeyTarget::Main.id_for(&esc) as isize),
+            Some(HotkeyTarget::Main)
+        );
+        assert_eq!(
+            hotkey_target(HotkeyTarget::Gamemode.id_for(&gm) as isize),
+            Some(HotkeyTarget::Gamemode)
+        );
+        assert_eq!(hotkey_target(-1), None);
+        assert_eq!(hotkey_target(0), None);
+
+        let (mut gamemode, mut fake) = started("Ctrl+Alt+KeyG");
+        let err = gamemode
+            .change(&mut fake, "ctrl+alt+esc", Some(esc), ok_save)
+            .unwrap_err();
+        assert_eq!(
+            err,
+            HotkeyError::SelfConflict {
+                shortcut: "Ctrl+Alt+Escape".into()
+            }
+        );
+        assert_eq!(fake.registered, ["Ctrl+Alt+KeyG"]);
+
+        let mut off_gamemode = Hotkey::default();
+        let err = off_gamemode
+            .set_enabled(&mut fake, true, "Ctrl+Alt+Escape", Some(esc), save_nothing)
+            .unwrap_err();
+        assert_eq!(
+            err,
+            HotkeyError::SelfConflict {
+                shortcut: "Ctrl+Alt+Escape".into()
+            }
+        );
+
+        assert!(off_gamemode.restore(&mut fake, Some("Ctrl+Alt+Escape"), Some(esc)));
+        assert_eq!(
+            off_gamemode.error,
+            Some(HotkeyError::SelfConflict {
+                shortcut: "Ctrl+Alt+Escape".into()
+            })
+        );
     }
 }

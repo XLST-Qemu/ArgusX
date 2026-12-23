@@ -41,27 +41,6 @@ impl HeaderDrag {
 const EDGE_REACH: f32 = 5.;
 /// How long the pointer rests on a column's edge before its hint shows.
 const EDGE_HINT_DELAY: Duration = Duration::from_millis(700);
-
-/// Window x `x` in the frame the table's places use, where the scrolled
-/// columns run from the `lane`'s left edge: right to left, where they are laid
-/// out as its mirror image, its reflection across the lane. Maps both ways.
-fn lane_x(lane: Bounds<Pixels>, x: Pixels) -> Pixels {
-    if gpui_kit::gpui::is_right_to_left_interface() {
-        lane.left() + lane.right() - x
-    } else {
-        x
-    }
-}
-
-/// Where a box `width` wide that the table's places put at `left` (see
-/// `lane_x`) is drawn.
-fn placed_left(lane: Bounds<Pixels>, left: Pixels, width: Pixels) -> Pixels {
-    if gpui_kit::gpui::is_right_to_left_interface() {
-        lane_x(lane, left) - width
-    } else {
-        left
-    }
-}
 /// How long a column set back to its automatic width stays washed in the accent.
 const RESTORE_WASH: Duration = Duration::from_millis(700);
 
@@ -97,8 +76,8 @@ impl NativeTable {
     /// list or another list that sizes its columns by their contents: the
     /// column edge within reach is marked. Returns whether the mark changed.
     fn track_edge(state: &mut TableState<Self>, at: Point<Pixels>, band: Bounds<Pixels>) -> bool {
-        let page = state.delegate().page;
-        if page != Page::Processes && !fills(page) {
+        let page = &state.delegate().page;
+        if page != "processes" && !fills(page) {
             return false;
         }
         // While an edge is pressed, it stays the marked one.
@@ -106,14 +85,9 @@ impl NativeTable {
             return false;
         }
         let edges = Self::column_edges(state);
-        let lane = state
-            .delegate()
-            .horizontal
-            .as_ref()
-            .map(|handle| handle.bounds());
         let delegate = state.delegate_mut();
         let hover = if band.contains(&at) && delegate.header_drag.is_none() {
-            let pointer = f32::from(lane.map_or(at.x, |lane| lane_x(lane, at.x)));
+            let pointer = f32::from(at.x);
             edges
                 .iter()
                 .enumerate()
@@ -337,7 +311,6 @@ impl NativeTable {
         } else {
             lane.left() + px(place - name) + handle.offset().x
         };
-        let left = placed_left(lane, left, px(width(&self.columns[index])));
         // Quickly in, then out slowly as the width settles.
         let level = if t < 0.15 {
             theme::ease_out(t / 0.15)
@@ -398,7 +371,7 @@ impl NativeTable {
         cx: &mut Context<TableState<Self>>,
     ) -> Option<AnyElement> {
         let field = self.fields.get(index)?;
-        let filter = column_filter(self.page, field.key)?;
+        let filter = column_filter(&self.page, field.key)?;
         let column = field.key;
         let owner = self.owner.upgrade()?;
         let app = owner.read(cx);
@@ -470,14 +443,14 @@ impl NativeTable {
         window: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> AnyElement {
-        let movable = self.page == Page::Processes
+        let movable = self.page == "processes"
             && self.columns.get(index).is_some_and(|column| column.movable);
         let button = match self.fields.get(index).filter(|_| movable) {
             Some(field) => {
                 let key = field.key;
                 let table = cx.entity().downgrade();
                 button.on_drag(HeaderPayload, move |_, _, window, cx| {
-                    let pointer = mirror::logical_x(window.mouse_position().x);
+                    let pointer = f32::from(window.mouse_position().x);
                     let _ = table.update(cx, |state, cx| {
                         let places = Self::column_places(state);
                         let start = places.get(key).copied().unwrap_or(0.);
@@ -566,8 +539,7 @@ impl NativeTable {
         // The dragged column's cells go over its raised strip (`lifted_strip`),
         // which goes over the columns gliding past it.
         flip::escaping(
-            // The shift runs along the places, mirrored right to left.
-            super::shift::shifted(content, point(px(mirror::logical_x(px(dx))), px(0.)), 1.),
+            super::shift::shifted(content, point(px(dx), px(0.)), 1.),
             clip,
             if dragged { 3 } else { 1 },
         )
@@ -585,7 +557,7 @@ impl NativeTable {
         let Some(drag) = state.delegate_mut().header_drag.as_mut() else {
             return;
         };
-        drag.pointer = mirror::logical_x(event.event.position.x);
+        drag.pointer = f32::from(event.event.position.x);
         let key = drag.key;
         let now = Instant::now();
         loop {
@@ -680,7 +652,6 @@ impl NativeTable {
         let band = self.header_band.get();
         let bottom = self.list.as_ref()?.bounds().bottom();
         let left = lane.left() + px(place + offset - name) + handle.offset().x;
-        let left = placed_left(lane, left, px(width));
         let p = Palette::current(cx);
         Some(
             deferred(

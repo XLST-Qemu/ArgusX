@@ -1,0 +1,194 @@
+{
+  "tab": {
+    "live": "即時",
+    "drivers": "驅動程式",
+    "history": "歷史",
+    "tweaks": "延遲最佳化"
+  },
+  "eventsCount": "{count} 個事件",
+  "controls": {
+    "start": "開始擷取",
+    "pause": "暫停擷取",
+    "paused": "已暫停",
+    "background": "背景持續擷取",
+    "backgroundHint": "最小化或隱藏至系統匣時繼續擷取；關閉時視窗可見期間自動就緒，隱藏時暫停擷取"
+  },
+  "warmup": "正在初始化核心追蹤工作階段…",
+  "stopped": {
+    "hint": "即時擷取已暫停，點擊「開始擷取」繼續。"
+  },
+  "search": {
+    "drivers": "篩選驅動程式或模組…"
+  },
+  "privilege": {
+    "title": "需要特權服務或系統管理員權限",
+    "desc": "DPC 與中斷延遲透過 ETW 核心追蹤擷取，需要啟用特權服務或以系統管理員身分執行。",
+    "outdatedTitle": "特權服務需要更新",
+    "outdatedDesc": "目前執行的特權服務版本與本程式不符，請前往權限設定更新或重新啟動特權服務。",
+    "openSettings": "前往權限設定"
+  },
+  "failed": {
+    "title": "無法啟動 DPC 追蹤",
+    "desc": "核心追蹤工作階段未能啟動，可能被其他追蹤工具佔用。請再試一次。",
+    "retry": "重試"
+  },
+  "warning": "警告",
+  "critical": "嚴重",
+  "unit": "μs",
+  "series": {
+    "interrupts": "中斷",
+    "dpc": "DPC",
+    "timer": "計時器 DPC",
+    "threaded": "執行緒化 DPC",
+    "wake": "喚醒延遲"
+  },
+  "group": {
+    "dpc": "DPC",
+    "timer": "計時器 DPC",
+    "interrupt": "中斷",
+    "wake": "喚醒延遲"
+  },
+  "live": {
+    "title": "即時延遲",
+    "max": "最大"
+  },
+  "stats": {
+    "title": "事件統計",
+    "hint": "依驅動程式與常式彙總本次監控"
+  },
+  "col": {
+    "driver": "驅動程式",
+    "type": "事件類型",
+    "offset": "位移",
+    "current": "目前 (μs)",
+    "average": "平均 (μs)",
+    "max": "最大 (μs)",
+    "routine": "常式",
+    "base": "基底位址",
+    "version": "版本",
+    "warnings": "警告數",
+    "criticals": "嚴重數",
+    "total": "事件總數",
+    "time": "時間",
+    "duration": "持續時間 (μs)",
+    "cpu": "CPU",
+    "module": "模組名稱",
+    "size": "大小",
+    "imageLoad": "工作階段期間載入"
+  },
+  "empty": "尚無資料",
+  "log": {
+    "title": "延遲門檻日誌",
+    "count": "{count} 筆",
+    "clear": "清除",
+    "empty": "尚無超過門檻的延遲事件"
+  },
+  "modules": {
+    "title": "驅動模組",
+    "count": "{count} 個模組",
+    "empty": "尚無模組資訊"
+  },
+  "yes": "是",
+  "no": "否",
+  "history": {
+    "title": "延遲歷史",
+    "range": "範圍",
+    "peak": "峰值",
+    "chart": "延遲曲線",
+    "thresholds": "門檻",
+    "now": "現在",
+    "1min": "1 分鐘",
+    "5min": "5 分鐘",
+    "15min": "15 分鐘",
+    "ago": {
+      "1": "-1 分鐘",
+      "5": "-5 分鐘",
+      "15": "-15 分鐘"
+    }
+  },
+  "threadedDisabled": "系統已停用",
+  "threadedHint": "僅當驅動程式明確呼叫 KeInitializeThreadedDpc 且核心啟用執行緒化 DPC 時才會產生讀數；絕大多數常規驅動使用標準 DPC 與計時器 DPC，因此此處為 0 屬正常現象。",
+  "wake": {
+    "title": "排程喚醒延遲",
+    "current": "目前",
+    "average": "平均",
+    "min": "最小",
+    "max": "最大",
+    "samples": "取樣數",
+    "recent": "最近 60 秒峰值",
+    "unavailable": "等待首次取樣…",
+    "hint": "以 1 ms 高精確度計時器測量「計時器到期 → 執行緒被喚醒」的排程等待：包含 ISR/DPC 阻塞與高優先順序工作搶佔的時間，因此即使個別 DPC 常式很短，也能反映系統卡頓與高優先順序阻塞。",
+    "status": {
+      "normal": "正常",
+      "warning": "偏高",
+      "critical": "阻塞",
+      "unavailable": "未啟用"
+    }
+  },
+  "tweaks": {
+    "title": "DPC 延遲最佳化",
+    "desc": "針對 DPC 與中斷延遲的常用系統調整，套用與還原都需要系統管理員權限",
+    "loading": "正在讀取目前系統狀態…",
+    "status": {
+      "active": "已套用 {count}/{total} 項"
+    },
+    "preset": {
+      "gentle": "溫和",
+      "balanced": "均衡",
+      "deep": "深度",
+      "custom": "自訂"
+    },
+    "risk": {
+      "low": "低風險",
+      "medium": "中等風險",
+      "high": "高風險"
+    },
+    "state": {
+      "applied": "已套用",
+      "default": "預設",
+      "unavailable": "不可用"
+    },
+    "rebootBadge": "需重新啟動",
+    "hint": "點擊項目可自訂勾選，修改後預設會變為自訂。還原預設只會復原由本程式套用的項目；計時器、網路卡等開機設定調整在重新啟動 Windows 後生效。",
+    "actions": {
+      "apply": "套用所選",
+      "applying": "正在套用…",
+      "revert": "還原預設",
+      "selected": "已選 {count} 項",
+      "adminHint": "需要系統管理員權限"
+    },
+    "mmcss": {
+      "name": "MMCSS 多媒體排程",
+      "desc": "將 MMCSS 系統回應性設為 0 並停用網路節流，優先處理多媒體與低延遲工作"
+    },
+    "timerCore": {
+      "name": "系統計時器修復",
+      "desc": "停用動態時鐘節拍（disabledynamictick），移除平台時鐘與平台節拍強制設定（useplatformclock / useplatformtick）（需重新啟動）"
+    },
+    "timerTsc": {
+      "name": "TSC 同步策略",
+      "desc": "將 tscsyncpolicy 設為 Enhanced，讓多核心時間戳計數器保持同步（需重新啟動）"
+    },
+    "timerPci": {
+      "name": "忽略韌體 PCI 設定",
+      "desc": "將 usefirmwarepcisettings 設為 false，不再依韌體 PCI 設定限制裝置（需重新啟動）"
+    },
+    "network": {
+      "name": "關閉網路卡中斷合併",
+      "desc": "關閉網路卡中斷合併，讓網路中斷更快獲得處理（需重新啟動）"
+    },
+    "mitigations": {
+      "name": "關閉 CPU 安全緩解",
+      "desc": "關閉 NX/DEP 與 Spectre、Meltdown 等 CPU 漏洞緩解（nx AlwaysOff、spectremitigation disabled、mitigations off），可能降低系統安全性，請謹慎啟用（需重新啟動）"
+    },
+    "toast": {
+      "applied": "已套用 {count} 項延遲最佳化",
+      "appliedReboot": "已套用 {count} 項延遲最佳化，重新啟動後生效",
+      "appliedNone": "所選最佳化皆已是目標狀態",
+      "applyFailed": "有 {failed} 項最佳化套用失敗",
+      "reverted": "已還原 {count} 項最佳化",
+      "revertedNone": "沒有需要還原的項目",
+      "revertFailed": "有 {failed} 項還原失敗"
+    }
+  }
+}

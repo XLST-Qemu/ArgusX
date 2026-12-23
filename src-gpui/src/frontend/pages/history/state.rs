@@ -3,10 +3,7 @@
 use super::readings::{Channel, Reading};
 use super::series::{DAY, HOUR, MINUTE, Points, SECOND, min_span};
 use super::transition::{Crossfade, OverlayFade, Reveal, ease_in_out, fade_in};
-use crate::frontend::held::{GivenPoints, Heard};
 use crate::frontend::theme::ease_out as ease;
-use argus_core::history::{HistoryFrame, HistoryTable};
-use argus_core::watch::WatchView;
 use gpui_kit::gpui::{Bounds, Pixels, Point};
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -34,25 +31,6 @@ pub(in crate::frontend) enum Source {
 }
 
 impl Source {
-    /// Both, in the order the page's control offers them.
-    pub(in crate::frontend) const ALL: [Source; 2] = [Source::System, Source::Watch];
-
-    /// The name test controls and the page's control know the source by.
-    pub(in crate::frontend) const fn as_str(self) -> &'static str {
-        match self {
-            Source::System => "system",
-            Source::Watch => "watch",
-        }
-    }
-
-    /// The source of that name: the system's history for any other.
-    pub(in crate::frontend) fn named(name: &str) -> Source {
-        Source::ALL
-            .into_iter()
-            .find(|source| source.as_str() == name)
-            .unwrap_or_default()
-    }
-
     /// Where this source keeps preference `name` ("range", "lanes", "band",
     /// "split"): the system history's keys as they always were, the
     /// observation's under `watch.`.
@@ -146,7 +124,7 @@ impl Range {
 }
 
 /// A following window either keeps its duration or grows from a timestamp.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub(super) enum FollowStart {
     At(i64),
     Last(i64),
@@ -417,10 +395,9 @@ pub(in crate::frontend) struct HistoryState {
     pub(super) axes: std::collections::HashMap<u64, super::axes::AxisEase>,
     /// Whether an axis was easing in the last draw.
     pub(super) axes_moving: bool,
-    /// The table's processes: of a moment (`history_frame`; nothing when no
-    /// frame is recorded there), or of a range (`history_table`).
-    pub(super) frame: Heard<Rc<HistoryFrame>>,
-    pub(super) table: Option<Rc<HistoryTable>>,
+    /// The table's processes: of a moment (`history_frame`), or of a range (`history_table`).
+    pub(super) frame: Option<Rc<Value>>,
+    pub(super) table: Option<Rc<Value>>,
     /// The earliest record, for "All".
     pub(super) first: Option<i64>,
     /// A short note over the lanes ("Back to the latest"), and when it shows until.
@@ -437,9 +414,8 @@ pub(in crate::frontend) struct HistoryState {
     pub(super) glides: Vec<Glide>,
     /// While the curves glide frame by frame.
     pub(super) gliding: Option<Gliding>,
-    /// Timestamp of the last balanced-mode glide step so multi-vblank waits
-    /// stay paced when other events wake the window early.
-    pub(super) last_glide_at: Option<Instant>,
+    /// Frames counted for the balanced chart mode's pace.
+    pub(super) glide_frames: u64,
     /// What the range pill says for a range picked by name (today, yesterday,
     /// custom ends), a locale key; none for the drop-down's ranges.
     pub(super) range_name: Option<&'static str>,
@@ -447,8 +423,6 @@ pub(in crate::frontend) struct HistoryState {
     pub(super) restored: bool,
     /// Theme and language the readings' names and colours were made for.
     pub(super) catalogue_key: (bool, u8),
-    /// The sampler shares each adapter's immutable info across snapshots.
-    pub(super) catalogue_gpus: Vec<std::sync::Arc<argus_core::hardware::GpuInfo>>,
     /// When each query was last sent, and what the table's answer is for.
     pub(super) channels_asked: Option<Instant>,
     pub(super) range_asked: Option<Instant>,
@@ -471,47 +445,30 @@ pub(in crate::frontend) struct HistoryState {
     pub(super) table_scroll: gpui_kit::gpui::UniformListScrollHandle,
     /// Memoized grouped/sorted rows of the history process table.
     pub(super) table_cache: Option<super::table::CachedHistoryTable>,
-    /// The fixture's points that `points` were last made from.
-    pub(super) fixture_points: Option<Rc<GivenPoints>>,
-    /// The observation a fixture's `points` were last made from.
-    pub(super) fixture_watch: Heard<WatchView>,
+    /// Last fixture payloads parsed into `points`, avoiding repeated JSON walks on pan/zoom.
+    pub(super) fixture_points: Option<Rc<Value>>,
+    pub(super) fixture_watch: Option<Rc<Value>>,
     /// The table's selected row (name, or name and PID).
     pub(super) selected: Option<String>,
-    /// The process table's keyboard focus, made with its first drawing: while
-    /// it holds the focus, the selected row is the node assistive technology
-    /// follows.
-    pub(super) table_focus: Option<gpui_kit::gpui::FocusHandle>,
     /// The processes the tooltip ranks, for the point (start, span) they were asked for.
-    pub(super) tip: Option<((i64, i64), super::tip::TipAnswer)>,
+    pub(super) tip: Option<((i64, i64), Value)>,
     pub(super) tip_for: Option<(i64, i64)>,
     tip_kind: super::tip::TipList,
     /// Distinguishes different process lists requested at the same time.
     pub(super) tip_generation: u64,
     /// Each process's trend over the window, for the table in moment mode.
-    pub(super) trends: Option<Rc<HistoryTable>>,
+    pub(super) trends: Option<Rc<Value>>,
     /// The process drawn on the lanes as a dashed curve, by name, and its
     /// readings over the window by trend key.
     pub(super) curve: Option<String>,
-    pub(super) curves: std::collections::HashMap<&'static str, Trends>,
-    /// The last range wanted for each answer key, including a change made during a read.
-    pub(super) ranges_asked:
-        std::collections::HashMap<crate::frontend::answers::Answer, RangeAsked>,
+    pub(super) curves: std::collections::HashMap<&'static str, Value>,
+    /// What each range-table query was last sent for, and when.
+    pub(super) ranges_asked: std::collections::HashMap<String, (RangeAsked, Instant)>,
 }
 
-pub(super) struct RangeAsked {
-    pub(super) range: (i64, i64),
-    pub(super) trend: &'static str,
-    pub(super) following: Option<FollowStart>,
-    pub(super) at: Instant,
-}
-
-/// A range table with the window it was asked for, which the answer does
-/// not name: each process's trend spreads evenly across it.
-pub(super) struct Trends {
-    pub(super) from: i64,
-    pub(super) to: i64,
-    pub(super) table: Rc<HistoryTable>,
-}
+/// A range-table query's window and trend: from, to, the trend's reading and
+/// how many points it has.
+pub(super) type RangeAsked = (i64, i64, &'static str, usize);
 
 /// The process page's categories, which the table takes when sorted by name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -532,9 +489,8 @@ impl Section {
         }
     }
 
-    /// The category of running instances, as the process page decides it
-    /// (`model::SectionKind::of`): an app when one is, Windows' when all
-    /// are ones Task Manager lists as Windows'.
+    /// The category of running instances, as the process page decides it:
+    /// an app when one owns a taskbar window, Windows' own when all are.
     pub(super) fn of(app: bool, windows: bool) -> Self {
         if app {
             Section::Apps
@@ -552,56 +508,12 @@ impl Section {
 /// were all Windows' own when last seen. Learned from the samples and kept
 /// in the preferences (`history.kinds`), so that programs no longer running
 /// sort the same; a name never seen counts as a background process.
-///
-/// What the marks after a name say of its program (`name_marks`) is kept the
-/// same way, as it was when last seen.
 #[derive(Default)]
 pub(super) struct Kinds {
     apps: std::collections::HashSet<String>,
     windows: std::collections::HashSet<String>,
-    x86: std::collections::HashSet<String>,
-    /// Their signature did not verify.
-    invalid: std::collections::HashSet<String>,
-    /// They were not signed.
-    unsigned: std::collections::HashSet<String>,
     pub(super) loaded: bool,
     pub(super) version: u64,
-}
-
-/// What the running instances of a name tell of its program: whether any is
-/// so, None when that was not read of one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Told {
-    pub x86: Option<bool>,
-    pub invalid: Option<bool>,
-    pub unsigned: Option<bool>,
-}
-
-impl Told {
-    pub(super) fn add(&mut self, process: &argus_core::ProcessRow) {
-        use argus_core::signatures::State;
-        use argus_view_logic::name_marks;
-        let any = |told: &mut Option<bool>, now: bool| *told = Some(*told == Some(true) || now);
-        if process.facts.architecture.is_some() {
-            any(&mut self.x86, name_marks::x86(process));
-        }
-        if process
-            .signature
-            .as_deref()
-            .is_some_and(|signature| signature.state != State::Unknown)
-        {
-            any(&mut self.invalid, name_marks::invalid(process));
-            any(&mut self.unsigned, name_marks::unsigned(process));
-        }
-    }
-}
-
-/// The marks of a name as last seen.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Marked {
-    pub x86: bool,
-    pub invalid: bool,
-    pub unsigned: bool,
 }
 
 impl Kinds {
@@ -622,9 +534,6 @@ impl Kinds {
         Self {
             apps: names("apps"),
             windows: names("windows"),
-            x86: names("x86"),
-            invalid: names("invalid"),
-            unsigned: names("unsigned"),
             loaded: true,
             version: 1,
         }
@@ -636,13 +545,7 @@ impl Kinds {
             names.sort();
             names
         };
-        json!({
-            "apps": sorted(&self.apps),
-            "windows": sorted(&self.windows),
-            "x86": sorted(&self.x86),
-            "invalid": sorted(&self.invalid),
-            "unsigned": sorted(&self.unsigned),
-        })
+        json!({"apps": sorted(&self.apps), "windows": sorted(&self.windows)})
     }
 
     fn folded_name(name: &str) -> std::borrow::Cow<'_, str> {
@@ -684,101 +587,14 @@ impl Kinds {
         )
     }
 
-    /// Notes what the instances of `name` running now tell of its program;
-    /// what was read of none of them stays as noted before. True when that
-    /// changed what the name is.
-    pub(super) fn note_marks(&mut self, name: &str, told: Told) -> bool {
-        let name = Self::folded_name(name);
-        let mut changed = false;
-        for (names, told) in [
-            (&mut self.x86, told.x86),
-            (&mut self.invalid, told.invalid),
-            (&mut self.unsigned, told.unsigned),
-        ] {
-            changed |= match told {
-                None => false,
-                Some(true) => {
-                    !names.contains(name.as_ref())
-                        && names.len() < Self::MOST
-                        && names.insert(name.clone().into_owned())
-                }
-                Some(false) => names.remove(name.as_ref()),
-            };
-        }
-        if changed {
-            self.version = self.version.wrapping_add(1);
-        }
-        changed
-    }
-
-    /// What the marks after `name` say of it, as last seen.
-    pub(super) fn marked(&self, name: &str) -> Marked {
-        let name = Self::folded_name(name);
-        Marked {
-            x86: self.x86.contains(name.as_ref()),
-            invalid: self.invalid.contains(name.as_ref()),
-            unsigned: self.unsigned.contains(name.as_ref()),
-        }
-    }
-
     pub(super) fn clear(&mut self) {
         self.apps.clear();
         self.windows.clear();
-        self.x86.clear();
-        self.invalid.clear();
-        self.unsigned.clear();
         self.version = self.version.wrapping_add(1);
     }
 }
 
 impl HistoryState {
-    pub(in crate::frontend) fn retained(&self) -> [argus_core::diagnostics::memory::Estimate; 2] {
-        use argus_core::diagnostics::memory::Estimate;
-        let mut series = Estimate::default();
-        for p in self
-            .points
-            .iter()
-            .chain(&self.previous)
-            .chain(&self.overview)
-            .chain(&self.stash)
-        {
-            series += Estimate::vector(&p.ts);
-            series.bytes += Estimate::vector(&p.span).bytes
-                + Estimate::vector(&p.frame).bytes
-                + Estimate::vector(&p.peak).bytes
-                + Estimate::vector(&p.gaps).bytes
-                + Estimate::map(&p.columns).bytes;
-            for column in p.columns.values() {
-                series.bytes += Estimate::vector(&column.mean).bytes
-                    + Estimate::vector(&column.low).bytes
-                    + Estimate::vector(&column.high).bytes;
-            }
-        }
-        let mut rows = Estimate::default();
-        if let Some(frame) = self.frame.get() {
-            rows += Estimate::vector(&frame.processes);
-        }
-        if let Some(cache) = &self.table_cache {
-            rows += cache.retained();
-        }
-        for table in self
-            .table
-            .iter()
-            .chain(&self.trends)
-            .chain(self.curves.values().map(|c| &c.table))
-        {
-            let list = &table.processes;
-            rows += Estimate::vector(list);
-            let bytes: usize = list
-                .iter()
-                .take(16)
-                .map(|p| p.name.capacity() + Estimate::vector(&p.trend).bytes)
-                .sum();
-            rows.bytes += bytes * list.len() / list.len().clamp(1, 16);
-        }
-        [series, rows]
-    }
-
     pub(super) fn request_tip(
         &mut self,
         point: (i64, i64),
@@ -848,7 +664,7 @@ impl Default for HistoryState {
             reveal_moving: false,
             axes: Default::default(),
             axes_moving: false,
-            frame: Heard::NotYet,
+            frame: None,
             table: None,
             first: None,
             toast: None,
@@ -857,11 +673,10 @@ impl Default for HistoryState {
             flow_windows: None,
             glides: Vec::new(),
             gliding: None,
-            last_glide_at: None,
+            glide_frames: 0,
             range_name: None,
             restored: false,
             catalogue_key: (false, u8::MAX),
-            catalogue_gpus: Vec::new(),
             channels_asked: None,
             range_asked: None,
             points_asked: None,
@@ -876,9 +691,8 @@ impl Default for HistoryState {
             table_scroll,
             table_cache: None,
             fixture_points: None,
-            fixture_watch: Heard::NotYet,
+            fixture_watch: None,
             selected: None,
-            table_focus: None,
             tip: None,
             tip_for: None,
             tip_kind: super::tip::TipList::Nothing,
@@ -892,11 +706,6 @@ impl Default for HistoryState {
 }
 
 impl HistoryState {
-    /// Whose readings these are.
-    pub(in crate::frontend) fn source(&self) -> Source {
-        self.source
-    }
-
     /// The observation's state: a lane of the private working set with the
     /// private commit over it, over the whole run.
     pub(in crate::frontend) fn watch() -> Self {
@@ -969,7 +778,7 @@ impl HistoryState {
         self.view = (view.time(end).max(self.extent.0), end);
     }
 
-    pub(super) fn follow_starts(&self, end: i64) -> (FollowStart, FollowStart) {
+    fn follow_starts(&self, end: i64) -> (FollowStart, FollowStart) {
         let extent = self.range.start(end, self.first);
         let view = if self.view == self.extent || self.span() >= end - extent.time(end) {
             extent
@@ -1276,24 +1085,9 @@ impl HistoryState {
     /// Moves the window by `dt` inside the range; this pauses following.
     pub(super) fn pan(&mut self, dt: i64, duration: Duration) {
         let span = self.span();
-        let from = self.panned(dt);
+        let from =
+            (self.view.0 + dt).clamp(self.extent.0, (self.extent.1 - span).max(self.extent.0));
         self.set_window(from, from + span, duration);
-    }
-
-    /// Where the window starts moved by `dt` inside the range.
-    fn panned(&self, dt: i64) -> i64 {
-        let span = self.span();
-        (self.view.0 + dt).clamp(self.extent.0, (self.extent.1 - span).max(self.extent.0))
-    }
-
-    /// Moves the window by `dt` as `pan` does, but only when it moves: a
-    /// touchpad brushed sideways at the range's end keeps following.
-    pub(super) fn pan_if_moved(&mut self, dt: i64, duration: Duration) -> bool {
-        if self.panned(dt) == self.view.0 {
-            return false;
-        }
-        self.pan(dt, duration);
-        true
     }
 
     /// The whole range again.
@@ -1531,101 +1325,11 @@ impl HistoryState {
 
 #[cfg(test)]
 mod tests {
-    use super::{HistoryState, Kinds, Marked, Range, Section, TableMode, Told};
+    use super::{HistoryState, Kinds, Range, Section, TableMode};
     use crate::frontend::pages::history::series::{HOUR, MINUTE, SECOND};
     use std::time::Duration;
 
     const NOW: i64 = 1_800_000_000_000;
-
-    #[test]
-    fn stale_frame_reopens_the_latest_moment_for_one_request() {
-        use crate::app_command::PendingCommand;
-        use crate::frontend::answers::Answer;
-        let mut history = HistoryState::default();
-        let cache = Some(&Answer::HistoryFrame);
-        let first = history.frame_request(10).unwrap().pending();
-        // The backend skips the second read while the first owns its answer key.
-        assert!(history.frame_request(20).is_some());
-        assert!(history.retry_table_read(&first, cache));
-        let retry = history.frame_request(20).unwrap().pending();
-        assert!(matches!(retry, PendingCommand::HistoryFrame { ts: 20 }));
-        assert!(!history.retry_table_read(&retry, cache));
-        assert!(history.frame_request(20).is_none());
-    }
-
-    #[test]
-    fn stale_range_or_trend_reopens_only_its_own_query() {
-        use crate::app_command::AppCommand;
-        use crate::frontend::answers::Answer;
-        let now = std::time::Instant::now();
-        let mut history = HistoryState::default();
-        for cache in [
-            Answer::HistoryTable,
-            Answer::HistoryTrends,
-            Answer::HistoryCurve("cpu".into()),
-        ] {
-            for (range, trend) in [((10, 30), "cpu"), ((20, 40), "mem")] {
-                let first = history
-                    .range_request(&cache, range, trend, false, false, now)
-                    .unwrap()
-                    .pending();
-                let current = |history: &mut HistoryState| {
-                    history.range_request(&cache, (20, 40), "cpu", false, true, now)
-                };
-                assert!(current(&mut history).is_some());
-                assert!(history.retry_table_read(&first, Some(&cache)));
-                let retry = current(&mut history).unwrap();
-                assert!(
-                    matches!(&retry, AppCommand::HistoryTable { from: 20, to: 40, trend, points }
-                    if trend == "cpu" && *points == super::super::range_points(&cache))
-                );
-                assert!(!history.retry_table_read(&retry.pending(), Some(&cache)));
-                assert!(current(&mut history).is_none());
-            }
-        }
-    }
-
-    #[test]
-    fn following_clock_keeps_an_inflight_read_until_the_zoom_or_selection_changes() {
-        use crate::frontend::answers::Answer;
-        let cache = Answer::HistoryTable;
-        let now = std::time::Instant::now();
-        let later = now + Duration::from_secs(30);
-        for preset in [Range::Last(HOUR), Range::Since(NOW - HOUR)] {
-            let mut history = HistoryState::default();
-            history.set_range(preset, NOW);
-            let first = history
-                .range_request(&cache, history.view, "cpu", true, false, now)
-                .unwrap();
-            history.anchor(NOW + 30 * SECOND);
-            assert!(
-                history
-                    .range_request(&cache, history.view, "cpu", true, true, later)
-                    .is_none()
-            );
-            assert!(!history.retry_table_read(&first.pending(), Some(&cache)));
-            let refresh = history
-                .range_request(&cache, history.view, "cpu", true, false, later)
-                .unwrap();
-            history.zoom(0.5, NOW, Duration::ZERO);
-            assert!(
-                history
-                    .range_request(&cache, history.view, "cpu", true, true, later)
-                    .is_some()
-            );
-            assert!(history.retry_table_read(&refresh.pending(), Some(&cache)));
-            let fixed = (NOW - 2 * HOUR, NOW - HOUR);
-            let fixed = history
-                .range_request(&cache, fixed, "cpu", false, false, later)
-                .unwrap();
-            assert!(
-                history
-                    .range_request(&cache, history.view, "cpu", true, true, later)
-                    .is_some()
-            );
-            assert!(history.retry_table_read(&fixed.pending(), Some(&cache)));
-        }
-    }
 
     #[test]
     fn changing_lanes_at_the_same_time_supersedes_the_pending_tooltip() {
@@ -1670,72 +1374,6 @@ mod tests {
         let restored = Kinds::from_saved(&kinds.saved());
         assert_eq!(restored.section("code.exe"), Section::Apps);
         assert!(restored.loaded);
-    }
-
-    #[test]
-    fn a_name_is_marked_as_last_seen_and_unread_keeps_it() {
-        let x86 = |is| Told {
-            x86: Some(is),
-            ..Told::default()
-        };
-        let mut kinds = Kinds::default();
-        assert!(kinds.note_marks("Setup.exe", x86(true)));
-        assert!(!kinds.note_marks("setup.exe", x86(true)));
-        assert!(kinds.marked("SETUP.EXE").x86);
-        assert!(
-            !kinds.note_marks("setup.exe", Told::default()),
-            "unread keeps the name"
-        );
-        assert!(kinds.marked("setup.exe").x86);
-        assert!(kinds.note_marks(
-            "setup.exe",
-            Told {
-                invalid: Some(false),
-                unsigned: Some(true),
-                ..Told::default()
-            }
-        ));
-        let both = Marked {
-            x86: true,
-            invalid: false,
-            unsigned: true,
-        };
-        assert_eq!(kinds.marked("setup.exe"), both);
-        assert_eq!(Kinds::from_saved(&kinds.saved()).marked("setup.exe"), both);
-        // A signed 64-bit build seen since takes the marks away.
-        assert!(kinds.note_marks(
-            "setup.exe",
-            Told {
-                x86: Some(false),
-                invalid: Some(false),
-                unsigned: Some(false),
-            }
-        ));
-        assert_eq!(kinds.marked("setup.exe"), Marked::default());
-        assert!(!kinds.note_marks("never-32.exe", x86(false)));
-        // Saved before the names were kept: none is marked.
-        let older = Kinds::from_saved(&serde_json::json!({"apps": ["code.exe"], "windows": []}));
-        assert_eq!(older.marked("code.exe"), Marked::default());
-        kinds.note_marks("setup.exe", x86(true));
-        kinds.clear();
-        assert_eq!(kinds.marked("setup.exe"), Marked::default());
-    }
-
-    #[test]
-    fn instances_tell_what_was_read_of_any_of_them() {
-        use argus_core::signatures::{Signature, State};
-        let with = |state: Option<State>| argus_core::ProcessRow {
-            signature: state.map(|state| std::sync::Arc::new(Signature::unnamed(state))),
-            ..Default::default()
-        };
-        let mut told = Told::default();
-        told.add(&with(None));
-        told.add(&with(Some(State::Unknown)));
-        assert_eq!(told, Told::default(), "nothing was read");
-        told.add(&with(Some(State::Unsigned)));
-        told.add(&with(Some(State::Embedded)));
-        assert_eq!((told.unsigned, told.invalid), (Some(true), Some(false)));
-        assert_eq!(told.x86, None);
     }
 
     #[test]

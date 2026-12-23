@@ -10,8 +10,7 @@ use super::series::{DAY, GapReason, HOUR, MINUTE, Part, Points};
 use super::state::Range;
 use super::*;
 use crate::frontend::dialogs::Modal;
-use crate::frontend::widgets::Tone;
-use argus_core::history::{HistoryEvent, ResourceKind};
+use crate::frontend::widgets::{Field, Tone};
 use gpui_kit::component::dialog::Dialog;
 use gpui_kit::component::input::{InputEvent, InputState};
 use std::cell::Cell;
@@ -59,10 +58,6 @@ const MAP_FOOT: f32 = 18.;
 const CELL_W: f32 = 30.;
 const CELL_H: f32 = 28.;
 const MONTH_W: f32 = 7. * CELL_W;
-/// The margin of the month's panel at either side, and the narrower one in
-/// a dialog with no room for a month of whole days (`MonthFit`).
-const MAIN_PAD: f32 = 14.;
-const NARROW_PAD: f32 = 6.;
 /// The common ranges' column, and the dialog's width: the columns, their
 /// border and the dialog's margins.
 const PRESETS_W: f32 = 132.;
@@ -70,15 +65,6 @@ const PANEL_W: f32 = PRESETS_W + MONTH_W + 2. * 14. + 2. + 48.;
 /// Wider with the overview open: the events in a column beside the
 /// calendar and the 30 days of hours under it.
 const PANEL_WIDE: f32 = 720.;
-/// What the dialog keeps from the window's edges, the least width of the
-/// events beside the calendar, and their height under it: a window too
-/// narrow for the columns side by side (`stacked`) has them one under
-/// another.
-const DIALOG_MARGIN: f32 = 16.;
-const EVENTS_MIN_W: f32 = 200.;
-const EVENTS_STACKED_H: f32 = 240.;
-/// The dialog body's margins at either side, one under another.
-const STACKED_MARGIN: f32 = 16.;
 /// The most events listed.
 const EVENTS_SHOWN: usize = 40;
 
@@ -104,61 +90,6 @@ pub(super) struct Picker {
     events_asked: Option<Instant>,
     /// The days and hours worked out from the answer, and for which answer.
     derived: Option<(DerivedKey, Derived)>,
-}
-
-impl Picker {
-    /// The picker's state for the test controls (`history.pickerState`):
-    /// the range it would apply, the calendar's column its first day is in
-    /// (0 for Monday), whether that day waits for a last one, and whether
-    /// the last 30 days show (`overview`).
-    pub(super) fn inspect(&self, overview: bool) -> Value {
-        json!({
-            "range": [self.from, self.to],
-            "column": date_of(self.from).map(|day| day.weekday().number_days_from_monday()),
-            "picking": self.picking,
-            "overview": overview,
-        })
-    }
-}
-
-/// How wide a column of the month's days is, and the margin of its panel.
-#[derive(Clone, Copy)]
-struct MonthFit {
-    cell: f32,
-    pad: f32,
-}
-
-impl MonthFit {
-    /// In the dialog `width` wide, its columns one under another (`stacked`)
-    /// or side by side, `scale` device pixels to a logical one: where it has
-    /// no room for a month of whole days, the panel's margins narrow, and so
-    /// do the seven columns, each as wide as the others. Those are whole
-    /// device pixels, which the layout keeps as they are: rounded one by one
-    /// from a fraction, seven of them can come to more than the month that
-    /// holds them, and the last day of a week goes on to the next line.
-    fn of(width: f32, stacked: bool, scale: f32) -> Self {
-        let device = |length| gpui_kit::gpui::round_to_device_pixel(length, scale);
-        let border = gpui_kit::gpui::round_stroke_to_device_pixel(1., scale);
-        let room = device(width) - 4. * border - 2. * device(STACKED_MARGIN);
-        let full = device(CELL_W);
-        if stacked && room - 2. * device(MAIN_PAD) < 7. * full {
-            let narrow = ((room - 2. * device(NARROW_PAD)) / 7.).floor();
-            return Self {
-                cell: narrow.clamp(1., full) / scale,
-                pad: NARROW_PAD,
-            };
-        }
-        // Keep the normal month where its seven individually snapped days fit.
-        let cell = if 7. * full <= device(MONTH_W) {
-            CELL_W
-        } else {
-            (full - 1.) / scale
-        };
-        Self {
-            cell,
-            pad: MAIN_PAD,
-        }
-    }
 }
 
 type DerivedKey = (i64, usize, i64, &'static str);
@@ -477,7 +408,7 @@ impl Desktop {
                     origin: from,
                     keys,
                 },
-                Some(Answer::HistoryDays),
+                Some("historyDays"),
                 crate::app_command::RequestMeta::default(),
                 window,
                 cx,
@@ -489,7 +420,7 @@ impl Desktop {
                     from: start,
                     to: now,
                 },
-                Some(Answer::HistoryEvents),
+                Some("historyEvents"),
                 crate::app_command::RequestMeta::default(),
                 window,
                 cx,
@@ -618,31 +549,33 @@ impl Desktop {
     fn history_picker_derive(&mut self) {
         let heat = self.history_heat();
         let now = self.history_now();
-        let Some(answer) = self.held.history_days.get() else {
+        let Some(answer) = self.data.get("historyDays") else {
             return;
         };
         let Some(picker) = &mut self.perf.history.picker else {
             return;
         };
-        let (from, to, keys) = match &picker.asked {
-            Some(asked) => asked.clone(),
+        let asked = match &picker.asked {
+            Some((from, to, keys)) => {
+                json!({"from": from, "to": to, "bucket": HOUR, "keys": keys})
+            }
             None => {
-                let Some(first) = answer.ts.first() else {
+                let Some(first) = answer["ts"].as_array().and_then(|ts| ts.first()) else {
                     return;
                 };
-                (*first, now, vec![heat.to_owned()])
+                json!({"from": first, "to": now, "bucket": HOUR, "keys": [heat]})
             }
         };
+        let points = Points::parse(answer, &asked);
         let key = (
-            answer.ts.first().copied().unwrap_or(0),
-            answer.ts.len(),
-            to,
+            points.ts.first().copied().unwrap_or(0),
+            points.ts.len(),
+            points.to,
             heat,
         );
         if picker.derived.as_ref().is_some_and(|(k, _)| *k == key) {
             return;
         }
-        let points = Points::from_series(answer.clone(), from, to, HOUR, 0, keys);
         // Local midnights over the answer's window, for days of 23 or 25 hours too.
         let mut starts = Vec::new();
         if let (Some(mut day), Some(last)) = (date_of(points.from), date_of(now)) {
@@ -728,17 +661,9 @@ impl Desktop {
         self.history_picker_derive();
         let p = self.nav.palette;
         let overview = self.prefs.get::<bool>("history.overview", false);
-        // The common ranges, the calendar and the events side by side where
-        // the dialog has room; in a narrow window one under another, with
-        // a narrower margin so that the calendar fits.
-        let width = (f32::from(window.viewport_size().width) - 2. * DIALOG_MARGIN)
-            .min(self.history_range_width());
-        let side = PRESETS_W + MONTH_W + 28. + 2.;
-        let stacked = width - 48. < side + if overview { 14. + EVENTS_MIN_W } else { 0. };
-        let fit = MonthFit::of(width, stacked, window.scale_factor());
         let body = div()
             .pt(px(22.))
-            .px(px(if stacked { STACKED_MARGIN } else { 24. }))
+            .px(px(24.))
             .pb(px(12.))
             .flex()
             .flex_col()
@@ -752,16 +677,16 @@ impl Desktop {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .when(!stacked, |d| d.w(px(side)).flex_shrink_0())
+            .w(px(PRESETS_W + MONTH_W + 28. + 2.))
+            .flex_shrink_0()
             .child(
                 div()
                     .flex()
-                    .when(stacked, |d| d.flex_col())
                     .border_1()
                     .border_color(p.stroke)
                     .rounded(px(6.))
-                    .child(self.history_picker_presets(stacked, cx))
-                    .child(self.history_picker_main(fit, window, cx)),
+                    .child(self.history_picker_presets(cx))
+                    .child(self.history_picker_main(window, cx)),
             )
             .child(self.history_picker_fold(overview, cx))
             .when(overview, |d| d.child(self.history_overview(cx)));
@@ -769,42 +694,29 @@ impl Desktop {
             // The events in a column of their own, from the top to the bottom
             // of what is beside them: laid over its room rather than in it,
             // so that a long list scrolls inside instead of growing the dialog.
-            // Under the rest, they keep a height of their own.
             body.child(
-                div()
-                    .flex()
-                    .when(stacked, |d| d.flex_col())
-                    .gap(px(14.))
-                    .child(left)
-                    .child(
+                div().flex().gap(px(14.)).child(left).child(
+                    div().relative().flex_1().min_w_0().child(
                         div()
-                            .relative()
-                            .when(stacked, |d| d.h(px(EVENTS_STACKED_H)))
-                            .when(!stacked, |d| d.flex_1())
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .absolute()
-                                    .inset_0()
-                                    .flex()
-                                    .px(px(12.))
-                                    .pt(px(8.))
-                                    .pb(px(10.))
-                                    .border_1()
-                                    .border_color(p.stroke)
-                                    .rounded(px(6.))
-                                    .child(self.history_events_list(window, cx)),
-                            ),
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .px(px(12.))
+                            .pt(px(8.))
+                            .pb(px(10.))
+                            .border_1()
+                            .border_color(p.stroke)
+                            .rounded(px(6.))
+                            .child(self.history_events_list(window, cx)),
                     ),
+                ),
             )
         } else {
             body.child(left)
         };
-        // The buttons one over the other where they do not fit side by side.
         dialog.child(self.dialog_body(id).child(body)).footer(
             self.measure(id, 1).child(
                 self.dialog_footer()
-                    .flex_wrap()
                     .child(
                         self.btn(
                             "history-picker-cancel",
@@ -845,9 +757,8 @@ impl Desktop {
         }
     }
 
-    /// The common ranges, the one in force marked: in a column beside the
-    /// calendar, or across the dialog over it (`stacked`).
-    fn history_picker_presets(&self, stacked: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// The common ranges, the one in force marked.
+    fn history_picker_presets(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.nav.palette;
         let current = |preset: Preset| match (preset, self.perf.history.range) {
             (Preset::Last(a), Range::Last(b)) => a == b && self.perf.history.range_name.is_none(),
@@ -860,12 +771,12 @@ impl Desktop {
         };
         div()
             .flex_shrink_0()
-            .when(!stacked, |d| d.w(px(PRESETS_W)).border_r_1())
-            .when(stacked, |d| d.border_b_1())
+            .w(px(PRESETS_W))
             .p(px(4.))
             .flex()
             .flex_col()
             .gap(px(1.))
+            .border_r_1()
             .border_color(p.stroke)
             .children(PRESETS.iter().map(|(key, preset)| {
                 let preset = *preset;
@@ -879,18 +790,11 @@ impl Desktop {
                     .items_center()
                     .h(px(26.))
                     .px(px(10.))
-                    .relative()
                     .rounded(px(5.))
                     .text_size(theme::font(12.5))
                     .cursor_pointer()
-                    // The range in use: the selection mark, as a drop-down's
-                    // chosen option, the fill left to the pointer.
                     .when(on, |d| {
-                        d.font_weight(FontWeight::SEMIBOLD).child(
-                            widgets::selection_mark(p.accent)
-                                // Level with the text, below the rule over "today".
-                                .when(*key == "today", |mark| mark.top(px(4.))),
-                        )
+                        d.bg(p.hover_strong).font_weight(FontWeight::SEMIBOLD)
                     })
                     .hover(move |s| s.bg(p.hover_strong))
                     .child(label(&format!("history.picker.{key}")))
@@ -902,12 +806,7 @@ impl Desktop {
     }
 
     /// The month, the exact ends, following and Apply.
-    fn history_picker_main(
-        &mut self,
-        fit: MonthFit,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn history_picker_main(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.nav.palette;
         let Some(picker) = &self.perf.history.picker else {
             return div().into_any_element();
@@ -927,6 +826,7 @@ impl Desktop {
                         .child(div().flex_1().min_w_0().child(this.text_field(
                             &input,
                             widgets::input(&input),
+                            Field::Boxed,
                             format_local(0).into(),
                             enabled,
                             window,
@@ -962,14 +862,14 @@ impl Desktop {
         div()
             .flex_1()
             .min_w_0()
-            .px(px(fit.pad))
+            .px(px(14.))
             .pt(px(8.))
             .pb(px(12.))
             .flex()
             .flex_col()
             .gap(px(8.))
             .text_size(theme::font(12.5))
-            .child(self.history_month(month, fit.cell, cx))
+            .child(self.history_month(month, cx))
             .children(field(
                 self,
                 "historyFrom",
@@ -1003,7 +903,6 @@ impl Desktop {
         let p = self.nav.palette;
         div()
             .id("history-picker-overview")
-            .relative()
             .flex()
             .items_center()
             .gap(px(6.))
@@ -1024,10 +923,6 @@ impl Desktop {
                 .size(px(14.)),
             )
             .child(label("history.picker.overview"))
-            .child(crate::frontend::layout::anchor_probe(
-                "history-picker-overview",
-                self.nav.anchors.clone(),
-            ))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.prefs.set("history.overview", !overview);
                 this.history_picker_load(window, cx);
@@ -1037,14 +932,8 @@ impl Desktop {
     }
 
     /// A month of days, each with how much of it was recorded and how busy
-    /// the CPU was; the range marked. The arrows go a month either way. A
-    /// day's column is `width` wide (`MonthFit`).
-    fn history_month(
-        &self,
-        (year, month): (i32, u8),
-        width: f32,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    /// the CPU was; the range marked. The arrows go a month either way.
+    fn history_month(&self, (year, month): (i32, u8), cx: &mut Context<Self>) -> AnyElement {
         let p = self.nav.palette;
         let Some(picker) = &self.perf.history.picker else {
             return div().into_any_element();
@@ -1102,7 +991,7 @@ impl Desktop {
             .flex()
             .children(weekdays.split_whitespace().map(|name| {
                 div()
-                    .w(px(width))
+                    .w(px(CELL_W))
                     .h(px(20.))
                     .flex()
                     .items_center()
@@ -1113,25 +1002,8 @@ impl Desktop {
             }));
         let lead = usize::from(start.weekday().number_days_from_monday());
         let mut cells: Vec<AnyElement> = (0..lead)
-            .map(|_| div().w(px(width)).h(px(CELL_H)).into_any_element())
+            .map(|_| div().w(px(CELL_W)).h(px(CELL_H)).into_any_element())
             .collect();
-        // The last day that can be chosen in the last column: tests take
-        // hold of it there, and of today.
-        let right = self
-            .options
-            .test
-            .then(|| {
-                (1..=length).rev().find(|day| {
-                    (lead + usize::from(*day) - 1) % 7 == 6
-                        && time::Date::from_calendar_date(year, start.month(), *day).is_ok_and(
-                            |date| {
-                                today.is_some_and(|t| date <= t)
-                                    && first_day.is_some_and(|f| date >= f)
-                            },
-                        )
-                })
-            })
-            .flatten();
         for day in 1..=length {
             let Ok(date) = time::Date::from_calendar_date(year, start.month(), day) else {
                 continue;
@@ -1161,7 +1033,7 @@ impl Desktop {
             let mut cell = div()
                 .id(SharedString::from(format!("history-day-{at}")))
                 .relative()
-                .w(px(width))
+                .w(px(CELL_W))
                 .h(px(CELL_H))
                 .flex()
                 .flex_col()
@@ -1180,7 +1052,7 @@ impl Desktop {
                 .child(day.to_string())
                 .child(
                     div()
-                        .w(px(18f32.min(width - 4.)))
+                        .w(px(18.))
                         .h(px(3.))
                         .rounded(px(2.))
                         .bg(if ends {
@@ -1243,22 +1115,10 @@ impl Desktop {
                         }
                     }));
             }
-            if right == Some(day) {
-                cell = cell.child(crate::frontend::layout::anchor_probe(
-                    "history-day-right",
-                    self.nav.anchors.clone(),
-                ));
-            }
-            if self.options.test && is_today {
-                cell = cell.child(crate::frontend::layout::anchor_probe(
-                    "history-day-today",
-                    self.nav.anchors.clone(),
-                ));
-            }
             cells.push(cell.into_any_element());
         }
         div()
-            .w(px(7. * width))
+            .w(px(MONTH_W))
             .flex()
             .flex_col()
             .child(head)
@@ -1299,13 +1159,11 @@ impl Desktop {
                 let start = hour.from;
                 let value = hour.value;
                 let split = hour.top.fract() != 0. || hour.bottom.fract() != 0.;
-                let hours = times_span(
+                Some(format!(
+                    "{} {}–{} · {}",
+                    month_day(start),
                     with_offset(clock(start, false), start, split),
                     with_offset(clock(hour.to, false), hour.to, split),
-                );
-                Some(format!(
-                    "{} · {}",
-                    date_time(month_day(start), hours),
                     value.map_or_else(|| label("history.picker.noRecord"), |v| heat_text(heat, v))
                 ))
             })
@@ -1507,8 +1365,7 @@ impl Desktop {
             let day = ((x * days as f32) as usize).min(days - 1);
             heat_hit(&derived.cells, day, y * 24.)
         };
-        // Days run left to right in any interface, as the time axis does.
-        let map = div()
+        div()
             .relative()
             .h(px(MAP_HEIGHT + MAP_FOOT))
             .child(hours)
@@ -1583,8 +1440,8 @@ impl Desktop {
                     .top_0()
                     .h(px(MAP_HEIGHT + MAP_FOOT))
                     .children(labels),
-            );
-        physical(map).into_any_element()
+            )
+            .into_any_element()
     }
 
     /// The events on the days picked, newest first, by kind.
@@ -1596,15 +1453,18 @@ impl Desktop {
         let filter = picker.filter;
         let day = date_of(picker.from).map_or(picker.from, midnight);
         let end = picker.to.max(day + DAY);
-        let answer = self.held.history_events.get();
-        let shown = answer
-            .map_or(&[][..], |answer| &answer.events)
+        let answer = self.data.get("historyEvents");
+        let all = answer
+            .map(|a| values(&a["events"]).to_vec())
+            .unwrap_or_default();
+        let shown = all
             .iter()
-            .filter(|event| {
-                let (a, b) = event_span(event);
-                b > day && a < end && (filter == "all" || event_kind(event) == filter)
+            .filter(|e| {
+                let (a, b) = (number(e, "from") as i64, number(e, "to") as i64);
+                b > day && a < end && (filter == "all" || text(e, "kind") == filter)
             })
             .take(EVENTS_SHOWN)
+            .cloned()
             .collect::<Vec<_>>();
         let chips = div()
             .flex()
@@ -1640,50 +1500,44 @@ impl Desktop {
                     }))
             }));
         let rows = shown.iter().enumerate().map(|(index, event)| {
-            let kind = event_kind(event);
-            let (from, to) = event_span(event);
-            let (glyph, color, name) = match event {
-                HistoryEvent::Gap { gap, .. } => {
-                    let reason = GapReason::parse(gap.reason);
-                    let glyph = match reason {
-                        GapReason::Sleep => "MoonIcon",
-                        GapReason::Shutdown => "PowerIcon",
-                        GapReason::Off => "EyeOffIcon",
-                        _ => "SquareDashedIcon",
-                    };
-                    (glyph, p.faint, label(reason.key()))
-                }
-                HistoryEvent::Resource { kind: resource, .. } => {
-                    let (glyph, color) = match resource {
-                        ResourceKind::Temp => ("ThermometerIcon", p.temperature),
-                        ResourceKind::Mem => ("MemoryIcon", p.memory),
-                        ResourceKind::Gpu => ("GpuIcon", p.gpu),
-                        ResourceKind::Net => ("DownloadIcon", p.network),
-                        ResourceKind::Disk => ("DiskIcon", p.io),
-                        ResourceKind::Cpu => ("CpuIcon", p.cpu),
-                    };
-                    (glyph, color, label(&format!("history.picker.event.{kind}")))
-                }
+            let kind = text(event, "kind").to_owned();
+            let (from, to) = (number(event, "from") as i64, number(event, "to") as i64);
+            let (glyph, color, name) = if kind == "gap" {
+                let reason = GapReason::parse(text(event, "reason"));
+                let glyph = match reason {
+                    GapReason::Sleep => "MoonIcon",
+                    GapReason::Shutdown => "PowerIcon",
+                    GapReason::Off => "EyeOffIcon",
+                    _ => "SquareDashedIcon",
+                };
+                (glyph, p.faint, label(reason.key()))
+            } else {
+                let (glyph, color) = match kind.as_str() {
+                    "temp" => ("ThermometerIcon", p.temperature),
+                    "mem" => ("MemoryIcon", p.memory),
+                    "gpu" => ("GpuIcon", p.gpu),
+                    "net" => ("DownloadIcon", p.network),
+                    "disk" => ("DiskIcon", p.io),
+                    _ => ("CpuIcon", p.cpu),
+                };
+                (glyph, color, label(&format!("history.picker.event.{kind}")))
             };
-            let mut detail = times_span(clock(from, false), clock(to, false));
+            let mut detail = format!("{}–{}", clock(from, false), clock(to, false));
             if !same_day(from, to - 1) {
                 detail = range_label(from, to, false);
             }
-            if let HistoryEvent::Resource { peak, top, .. } = event {
-                if peak.is_finite() {
-                    detail = tr!(
-                        "history.picker.eventPeak",
-                        time = detail,
-                        peak = heat_text(event_heat(kind), *peak)
-                    );
-                }
-                if let Some(top) = top {
-                    detail = format!("{detail} · {}", top.name);
-                }
+            if let Some(peak) = event["peak"].as_f64() {
+                detail = tr!(
+                    "history.picker.eventPeak",
+                    time = detail,
+                    peak = heat_text(event_heat(&kind), peak)
+                );
+            }
+            if let Some(name) = event["top"]["name"].as_str() {
+                detail = format!("{detail} · {name}");
             }
             div()
                 .id(("history-event", index))
-                .relative()
                 .flex()
                 .gap(px(8.))
                 .px(px(8.))
@@ -1737,12 +1591,6 @@ impl Desktop {
                                 .child(detail),
                         ),
                 )
-                .when(self.options.test && index == 0, |row| {
-                    row.child(crate::frontend::layout::anchor_probe(
-                        "history-event-first",
-                        self.nav.anchors.clone(),
-                    ))
-                })
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let pad = (MINUTE * 10).max((to - from) * 3 / 2);
                     this.history_picker_set(from - pad, to + pad, window, cx);
@@ -1812,31 +1660,8 @@ fn days_label(from: i64, to: i64) -> String {
         return range_label(from, to, false);
     }
     match date_of(to - 1).map(midnight) {
-        Some(last) if last > from => dates_span(month_day(from), month_day(last)),
+        Some(last) if last > from => format!("{} – {}", month_day(from), month_day(last)),
         _ => month_day(from),
-    }
-}
-
-/// What an event is filtered and named by: its resource, or `gap`.
-fn event_kind(event: &HistoryEvent) -> &'static str {
-    match event {
-        HistoryEvent::Resource { kind, .. } => match kind {
-            ResourceKind::Cpu => "cpu",
-            ResourceKind::Temp => "temp",
-            ResourceKind::Mem => "mem",
-            ResourceKind::Gpu => "gpu",
-            ResourceKind::Net => "net",
-            ResourceKind::Disk => "disk",
-        },
-        HistoryEvent::Gap { .. } => "gap",
-    }
-}
-
-/// When an event began and ended.
-fn event_span(event: &HistoryEvent) -> (i64, i64) {
-    match event {
-        HistoryEvent::Resource { from, to, .. } => (*from, *to),
-        HistoryEvent::Gap { gap, .. } => (gap.from, gap.to),
     }
 }
 
@@ -1862,55 +1687,7 @@ fn heat_text(heat: &str, value: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        CELL_W, DIALOG_MARGIN, HOUR, MAIN_PAD, MonthFit, STACKED_MARGIN, day_hours, format_local,
-        heat_hit, heat_range, parse_local, shift_month,
-    };
-
-    #[test]
-    fn seven_days_fit_the_actual_panel_in_device_pixels() {
-        let narrow = MonthFit::of(457. / 2.625, true, 2.625);
-        assert!(7. * (narrow.cell * 2.625).round() <= 329.);
-        let full = MonthFit::of(384. / 1.25 - 2. * DIALOG_MARGIN, true, 1.5625);
-        assert_eq!(
-            7. * (full.cell * 1.5625).round(),
-            (7. * full.cell * 1.5625).round()
-        );
-    }
-
-    #[test]
-    fn a_month_narrows_only_where_its_whole_days_do_not_fit() {
-        // The dialog in a window this wide, its columns one under another.
-        let dialog = |viewport: f32| viewport - 2. * DIALOG_MARGIN;
-        for scale in [1., 1.25, 1.5] {
-            for viewport in [309., 384.] {
-                let fit = MonthFit::of(dialog(viewport), true, scale);
-                assert_eq!(fit.pad, MAIN_PAD);
-                assert!((fit.cell - CELL_W).abs() <= 1. / scale);
-            }
-        }
-        // The smallest window zoomed in to 125% and 150%, on displays at
-        // 100% to 200%: seven equal columns of whole device pixels within
-        // the panel.
-        for display in [1., 1.25, 1.5, 1.75, 2.] {
-            for zoom in [1.25, 1.5] {
-                let (width, scale) = (dialog(309. / zoom), display * zoom);
-                let fit = MonthFit::of(width, true, scale);
-                let device = fit.cell * scale;
-                assert!(fit.cell <= CELL_W && (device - device.round()).abs() < 1e-3);
-                let snap = |v| gpui_kit::gpui::round_to_device_pixel(v, scale);
-                assert!(
-                    7. * device.round()
-                        <= snap(width)
-                            - 4. * snap(1.)
-                            - 2. * (snap(STACKED_MARGIN) + snap(fit.pad))
-                );
-            }
-        }
-        // Side by side, the dialog is wide enough for whole days.
-        let fit = MonthFit::of(400., false, 1.25);
-        assert_eq!((fit.cell, fit.pad), (CELL_W, MAIN_PAD));
-    }
+    use super::{HOUR, day_hours, format_local, heat_hit, heat_range, parse_local, shift_month};
 
     #[test]
     fn heatmap_hours_share_reading_paint_and_hit_boundaries() {

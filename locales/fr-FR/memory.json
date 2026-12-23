@@ -1,0 +1,147 @@
+{
+  "loading": "Chargement des paramètres mémoire…",
+  "lastClean": "Dernier nettoyage : {time}",
+  "neverCleaned": "Aucun nettoyage pour l’instant",
+  "overview": {
+    "title": "Vue d’ensemble de la mémoire",
+    "desc": "Composition de la mémoire physique et caches récupérables",
+    "summary": "{percent} % utilisés",
+    "used": "Utilisée",
+    "usedValue": "{used} / {total}",
+    "percentNote": "{percent} % de la mémoire physique",
+    "reclaimable": "Récupérable",
+    "reclaimableNote": "Liste de veille + pages modifiées",
+    "cached": "Cache",
+    "commit": "Validée",
+    "commitNote": "Limite {limit}",
+    "kernel": "Pool noyau",
+    "kernelNote": "Paginé / non paginé",
+    "compressed": "Compressée",
+    "compressedNote": "Stock comprimé {stored}"
+  },
+  "composition": {
+    "used": "Utilisée",
+    "modified": "Modifiées",
+    "standby": "En veille",
+    "free": "Libre"
+  },
+  "cleaner": {
+    "title": "Nettoyage de la mémoire",
+    "desc": "Réduit les plages de travail des processus et vide les caches noyau récupérables à la demande"
+  },
+  "preset": {
+    "gentle": "Douce",
+    "gentleDesc": "Réduit uniquement les plages de travail des processus ; conserve la liste de veille et le cache de fichiers pour des applications réactives",
+    "deep": "Approfondie",
+    "deepDesc": "Réduit les plages de travail et vide la liste de veille, la veille basse priorité, la liste des pages modifiées et le cache du système de fichiers",
+    "workingSets": "Plages de travail",
+    "workingSetsDesc": "Libère uniquement les pages inutilisées des plages de travail ; ne vide pas le cache système",
+    "custom": "Personnalisée",
+    "customDesc": "Choisissez ci-dessous exactement les zones à nettoyer"
+  },
+  "actions": {
+    "cleaning": "Nettoyage…",
+    "cleanNow": "Nettoyer maintenant",
+    "targetSummary": "{preset} · {count} cibles",
+    "adminHint": "Certaines cibles nécessitent les droits administrateur",
+    "apply": "Appliquer",
+    "save": "Enregistrer"
+  },
+  "targets": {
+    "title": "Cibles de nettoyage",
+    "hint": "Cliquez sur une cible pour l’activer ou la désactiver ; la modifier fait passer le profil en Personnalisée. Les droits administrateur sont requis pour la liste de veille et le cache de fichiers sans le service privilégié.",
+    "workingSets": {
+      "name": "Plages de travail des processus",
+      "desc": "Libère les pages physiques inutilisées des processus d’arrière-plan (ignore premier plan, jeux, audio et processus protégés)"
+    },
+    "lowPriorityStandby": {
+      "name": "Liste de veille basse priorité",
+      "desc": "Écarte d’abord les pages en cache marquées basse priorité ; faible impact sur les applications actives"
+    },
+    "standbyList": {
+      "name": "Liste de veille",
+      "desc": "Vide toutes les pages en veille ; les applications devront peut-être recharger des fichiers depuis le disque ensuite"
+    },
+    "systemFileCache": {
+      "name": "Cache du système de fichiers",
+      "desc": "Réduit la plage de travail du cache de fichiers noyau"
+    },
+    "modifiedPageList": {
+      "name": "Liste des pages modifiées",
+      "desc": "Écrit les pages sales sur le disque avant de les récupérer"
+    },
+    "combinePages": {
+      "name": "Fusionner les pages mémoire",
+      "desc": "Demande au noyau de fusionner les pages identiques et de dédupliquer la mémoire"
+    }
+  },
+  "risk": {
+    "low": "Faible impact",
+    "medium": "Saccades possibles"
+  },
+  "result": {
+    "summary": "{freed} libérés · {before} % → {after} %"
+  },
+  "guard": {
+    "title": "Garde mémoire",
+    "desc": "Réduit automatiquement la plage de travail des processus d’arrière-plan inactifs gourmands lors d’une forte pression mémoire (ignore premier plan, jeux, audio et processus protégés)",
+    "enabled": "Activer la réduction auto",
+    "highPercent": "Seuil haut (%)",
+    "sustainSecs": "Maintien (s)",
+    "minWorkingSetMb": "Plancher processus (MB)",
+    "cooldownSecs": "Délai (s)",
+    "stats": "{count} réductions · {reclaimed} libérés",
+    "invalid": "Paramètres invalides : seuil entre 50–99 et plancher d’au moins 32 MB.",
+    "yieldedBadge": "Cédé au nettoyeur XLST-ACE",
+    "apply": "Appliquer"
+  },
+  "auto": {
+    "title": "Nettoyage automatique",
+    "desc": "Nettoie en arrière-plan lorsque la pression mémoire monte ou selon un calendrier fixe ; fonctionne aussi depuis la zone de notification",
+    "summary": "Seuil {threshold} % · toutes les {interval} min · délai {cooldown} s",
+    "threshold": "Nettoyer au seuil mémoire élevé",
+    "thresholdDesc": "Déclenche le nettoyage lorsque l’utilisation de la mémoire physique atteint le seuil",
+    "thresholdPercent": "Seuil de déclenchement (%)",
+    "interval": "Nettoyer selon un calendrier",
+    "intervalDesc": "Déclenche le nettoyage une fois l’intervalle écoulé",
+    "intervalMinutes": "Intervalle (minutes)",
+    "cooldown": "Délai (secondes)",
+    "invalid": "Valeurs invalides : seuil 50–95, intervalle 5–1440 min, délai 10–3600 s.",
+    "nextHint": "Le délai évite les nettoyages répétés dus à des instantanés successifs."
+  },
+  "hotkey": {
+    "title": "Raccourci de nettoyage",
+    "desc": "Raccourci global pour exécuter le profil actuel sans ouvrir ArgusX",
+    "placeholder": "p. ex. Ctrl+Alt+M",
+    "enabled": "Activer le raccourci",
+    "note": "Cliquez sur Enregistrer après avoir saisi une combinaison ; le nettoyage s’exécute en arrière-plan et signale le résultat par une notification.",
+    "error": {
+      "taken": "Ce raccourci est déjà utilisé par une autre application.",
+      "conflict": "Ce raccourci entre en conflit avec un autre raccourci ArgusX.",
+      "invalid": "Combinaison de raccourci invalide.",
+      "failed": "Impossible d’enregistrer le raccourci.",
+      "saveFailed": "Impossible d’enregistrer le raccourci dans les paramètres."
+    }
+  },
+  "history": {
+    "title": "Historique des nettoyages",
+    "desc": "Nettoyages récents, mémoire libérée et si l’élévation était incomplète",
+    "summary": "{count} entrées · {freed} libérés",
+    "empty": "Aucun historique de nettoyage",
+    "totalNote": "Total libéré sur les entrées récentes : {freed}",
+    "triggers": {
+      "manual": "Manuel",
+      "threshold": "Seuil",
+      "interval": "Calendrier",
+      "hotkey": "Raccourci"
+    },
+    "delta": "{before} % → {after} %",
+    "duration": "{ms} ms",
+    "admin": "Droits admin requis"
+  },
+  "toast": {
+    "freed": "{freed} libérés · mémoire {before} % → {after} %",
+    "admin": "{freed} libérés · mémoire {before} % → {after} % (certaines cibles nécessitent les droits administrateur)",
+    "failed": "Échec du nettoyage de la mémoire : {error}"
+  }
+}

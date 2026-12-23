@@ -1,11 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import {
-  readReleaseNotesFromRepo,
-  renderScoopManifest,
-  renderWingetManifests,
-} from "../../scripts/lib/packages.mjs";
 import { filenames, origin, repo } from "./release.mjs";
 import { put } from "./paths.mjs";
 
@@ -13,7 +8,7 @@ import { put } from "./paths.mjs";
 export async function writeDistribution(root, dir, release) {
   const { tag, version, files } = release;
   const protect =
-    "  Strict-Transport-Security: max-age=31536000; includeSubDomains\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n";
+    "  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n";
   await put(
     dir.updates,
     "_headers",
@@ -63,55 +58,70 @@ export async function writeDistribution(root, dir, release) {
   );
   await put(dir.www, "_redirects", "/* https://argustask.com/:splat 301\n");
 
-  // Generate submission drafts outside the hosted assets using the shared
-  // manifest renderer. Package managers use immutable upstream URLs.
-  const metadata = JSON.parse(
-    await readFile(join(root, "resources/app.json"), "utf8"),
+  // Generate submission drafts outside the hosted assets. Package managers use immutable upstream URLs.
+  const id = "Ray-lea.Argus",
+    schema = "1.10.0",
+    common = `PackageIdentifier: ${id}\nPackageVersion: ${JSON.stringify(version)}\n`;
+  const yaml = (type) =>
+    `# yaml-language-server: $schema=https://aka.ms/winget-manifest.${type}.${schema}.schema.json\n\n` +
+    common;
+  const winget = `winget/manifests/r/Ray-lea/Argus/${version}/`;
+  await put(
+    dir.packages,
+    winget + id + ".yaml",
+    yaml("version") +
+      `DefaultLocale: en-US\nManifestType: version\nManifestVersion: ${schema}\n`,
   );
-  const { notes, date } = readReleaseNotesFromRepo(root, version);
-  const releaseDate =
-    typeof release.published === "string" ? release.published.slice(0, 10) : date;
-  const wingetFiles = renderWingetManifests({
-    version,
-    releaseDate,
-    metadata,
-    installers: {
-      x64: { url: files.installer.upstream, sha256: files.installer.sha256 },
-      ...(files.installerArm64
-        ? {
-            arm64: {
-              url: files.installerArm64.upstream,
-              sha256: files.installerArm64.sha256,
-            },
-          }
-        : {}),
+  const wingetInstallers = [
+    `  - Architecture: x64\n    InstallerUrl: ${files.installer.upstream}\n    InstallerSha256: ${files.installer.sha256.toUpperCase()}`,
+    ...(files.installerArm64
+      ? [
+          `  - Architecture: arm64\n    InstallerUrl: ${files.installerArm64.upstream}\n    InstallerSha256: ${files.installerArm64.sha256.toUpperCase()}`,
+        ]
+      : []),
+  ].join("\n");
+  await put(
+    dir.packages,
+    winget + id + ".installer.yaml",
+    yaml("installer") +
+      `InstallerType: nullsoft\nScope: machine\nInstallerSwitches:\n  Silent: /S\n  SilentWithProgress: /S\nInstallers:\n${wingetInstallers}\nManifestType: installer\nManifestVersion: ${schema}\n`,
+  );
+  await put(
+    dir.packages,
+    winget + id + ".locale.en-US.yaml",
+    yaml("defaultLocale") +
+      `PackageLocale: en-US\nPublisher: Argus contributors\nPackageName: Argus\nPackageUrl: ${origin}/en/\nLicense: AGPL-3.0-or-later\nLicenseUrl: ${repo}/blob/${tag}/LICENSE\nShortDescription: A Windows task manager for processes, hardware and resource history.\nReleaseNotesUrl: ${repo}/releases/tag/${tag}\nManifestType: defaultLocale\nManifestVersion: ${schema}\n`,
+  );
+  const scoopArchitecture = {
+    "64bit": {
+      url: files.portable.upstream + "#/argus.exe",
+      hash: files.portable.sha256,
     },
-    releaseNotes: notes,
-    requireArm64: false,
-    repo,
-  });
-  for (const [relPath, content] of Object.entries(wingetFiles)) {
-    await put(dir.packages, `winget/${relPath}`, content);
-  }
+    ...(files.portableArm64
+      ? {
+          arm64: {
+            url: files.portableArm64.upstream + "#/argus.exe",
+            hash: files.portableArm64.sha256,
+          },
+        }
+      : {}),
+  };
   await put(
     dir.packages,
     "scoop/argus.json",
-    renderScoopManifest({
-      version,
-      portable: {
-        x64: { url: files.portable.upstream, sha256: files.portable.sha256 },
-        ...(files.portableArm64
-          ? {
-              arm64: {
-                url: files.portableArm64.upstream,
-                sha256: files.portableArm64.sha256,
-              },
-            }
-          : {}),
+    JSON.stringify(
+      {
+        version,
+        description:
+          "Windows task manager for processes, hardware and resource history",
+        homepage: origin,
+        license: "AGPL-3.0-or-later",
+        architecture: scoopArchitecture,
+        bin: "argus.exe",
+        shortcuts: [["argus.exe", "Argus"]],
       },
-      requireArm64: false,
-      repo,
-      homepage: origin,
-    }),
+      null,
+      2,
+    ) + "\n",
   );
 }

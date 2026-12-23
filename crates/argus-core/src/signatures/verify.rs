@@ -44,15 +44,6 @@ pub(super) fn look(path: &str, held: Option<Stamp>, whole: bool) -> Look {
     if held == Some(stamp) {
         return Look::Unchanged;
     }
-    if let Some(package) = crate::package::signed(path) {
-        return Look::Checked(
-            stamp,
-            Signature {
-                state: State::Package,
-                signer: package.publisher,
-            },
-        );
-    }
     let Ok(mut file) = File::open(path) else {
         return Look::Unreadable;
     };

@@ -1,5 +1,5 @@
 # Manual unsigned package builds for real-machine testing without publishing a
-# release or accessing signing credentials. The nightly
+# release or attaching an untrusted test-signing certificate. The nightly
 # workflow calls it for both architectures.
 name: Package
 
@@ -53,12 +53,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 12.30.1
+          version: 12.18.0
           cache: true
       - name: Install NSIS
         run: ./scripts/install-nsis.ps1

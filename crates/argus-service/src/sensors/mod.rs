@@ -3,7 +3,7 @@
 
 mod cpu;
 pub(crate) mod guard;
-mod memory;
+pub(crate) mod poll;
 
 use crate::poller::HostSnapshotPoller;
 use argus_core::hardware::{CpuSensors, SensorState};
@@ -33,8 +33,6 @@ const POLICY: crate::snapshot::Policy = crate::snapshot::Policy {
 };
 
 pub(crate) struct SensorMonitor {
-    memory:
-        Option<std::sync::OnceLock<crate::snapshot::Reader<argus_core::hardware::MemorySensors>>>,
     reader: crate::snapshot::Reader<CpuSensors>,
     package: Option<crate::snapshot::Reader<CpuSensors>>,
 }
@@ -42,7 +40,6 @@ pub(crate) struct SensorMonitor {
 impl SensorMonitor {
     pub fn spawn() -> Self {
         Self {
-            memory: Some(Default::default()),
             reader: crate::snapshot::Reader::spawn(
                 "argus-service-sensors",
                 POLICY,
@@ -60,7 +57,6 @@ impl SensorMonitor {
     #[cfg(test)]
     pub fn disabled() -> Self {
         Self {
-            memory: None,
             reader: crate::snapshot::Reader::disabled(POLICY),
             package: None,
         }
@@ -77,20 +73,9 @@ impl SensorMonitor {
             .unwrap_or_else(|| CpuSensors::unavailable(SensorState::Pending))
     }
 
-    pub fn shutdown(&self) {
-        if let Some(worker) = self.memory.as_ref().and_then(|slot| slot.get()) {
-            worker.stop();
-        }
-        self.reader.stop();
-        if let Some(package) = &self.package {
-            package.stop();
-        }
-    }
-
     #[cfg(test)]
     pub(crate) fn with_reader(read: impl FnMut() -> CpuSensors + Send + 'static) -> Self {
         Self {
-            memory: None,
             reader: crate::snapshot::Reader::spawn(
                 "sensor-test",
                 crate::snapshot::tests::POLICY,
@@ -124,7 +109,6 @@ fn combine_package(
     frame.state = SensorState::Ready;
     frame.package_celsius = package.package_celsius;
     frame.package_watts = package.package_watts;
-    frame.core_vid = frame.core_vid.or(package.core_vid);
     frame.limits = package.limits.clone();
     if frame.core_temperatures.is_empty() {
         frame.core_temperatures = package.core_temperatures.clone();
@@ -239,7 +223,6 @@ impl DriverReport {
 }
 
 pub struct SensorClient {
-    memory: memory::Client,
     poller: HostSnapshotPoller<Arc<CpuSensors>>,
     /// When the poll cadence was last sent, and which.
     last: Option<(Instant, Duration)>,
@@ -247,12 +230,12 @@ pub struct SensorClient {
 
 impl SensorClient {
     pub fn spawn() -> Self {
-        let mut diagnostics = crate::pipe::Probe::default();
+        let mut diagnostics = crate::diagnostics::Probe::default();
         let mut driver_report = DriverReport::default();
         Self::with_reader(move || {
             let reply = crate::util::stage(
                 "sensor snapshot request",
-                crate::service().call_with_pid(
+                crate::verified::global().call_with_pid(
                     crate::PIPE_NAME,
                     crate::protocol::SensorSnapshotOp,
                     Duration::from_secs(2),
@@ -303,7 +286,6 @@ impl SensorClient {
 
     fn with_reader(mut read: impl FnMut() -> CpuSensors + Send + 'static) -> Self {
         Self {
-            memory: Default::default(),
             poller: HostSnapshotPoller::spawn_cadence("argus-sensor-client", move || {
                 Arc::new(read())
             }),
@@ -312,7 +294,6 @@ impl SensorClient {
     }
 
     pub fn disable(&mut self) {
-        self.memory.reset();
         if self.last.take().is_some() {
             let _ = self.poller.set_cadence(None);
         }
@@ -331,10 +312,10 @@ impl SensorClient {
         cadence: Duration,
         stale_after: Duration,
     ) {
-        snapshot.hardware.memory_sensors = None;
         if !enabled {
             self.disable();
             snapshot.hardware.cpu_sensors = None;
+            self.poller.clear_last();
             return;
         }
         let cadence = cadence.max(Duration::from_millis(500));
@@ -353,16 +334,6 @@ impl SensorClient {
                 .map(|c| (*c.value).clone())
                 .unwrap_or_default(),
         );
-        if snapshot
-            .hardware
-            .cpu_sensors
-            .as_ref()
-            .is_some_and(|c| c.state == SensorState::Ready && c.memory_snapshot_available)
-        {
-            snapshot.hardware.memory_sensors = self.memory.sample(stale_after);
-        } else {
-            self.memory.reset();
-        }
         if snapshot.hardware.power.package.is_none() {
             snapshot.hardware.power.package = snapshot
                 .hardware
@@ -440,7 +411,7 @@ mod tests {
 
     const SECOND: Duration = Duration::from_secs(1);
 
-    pub(super) fn empty_snapshot() -> argus_core::Snapshot {
+    fn empty_snapshot() -> argus_core::Snapshot {
         argus_core::Snapshot {
             seq: 0,
             timestamp: 0,
@@ -449,9 +420,7 @@ mod tests {
             processes: vec![],
             sessions: Vec::new(),
             leaks: Vec::new(),
-            windows: Vec::new(),
             process_network: false,
-            local_network: Default::default(),
         }
     }
 
@@ -614,9 +583,7 @@ mod tests {
             processes: vec![],
             sessions: Vec::new(),
             leaks: Vec::new(),
-            windows: Vec::new(),
             process_network: false,
-            local_network: Default::default(),
         };
         client.enrich(&mut snapshot, true, SECOND, SECOND);
         let shared = client.poller.cache().clone();
@@ -742,9 +709,7 @@ mod tests {
             processes: vec![],
             sessions: Vec::new(),
             leaks: Vec::new(),
-            windows: Vec::new(),
             process_network: false,
-            local_network: Default::default(),
         };
         snapshot.hardware.power.package = Some(99.0);
         snapshot.hardware.core_mhz = vec![4200, 0];
@@ -795,26 +760,6 @@ mod tests {
     }
 
     #[test]
-    fn package_combination_keeps_package_vid_until_per_core_detail_arrives() {
-        let package = Arc::new(CpuSensors {
-            state: SensorState::Ready,
-            package_celsius: Some(58.0),
-            core_vid: Some(1.12),
-            ..Default::default()
-        });
-        let initial = combine_package(Some(package.clone()), None);
-        assert_eq!(initial.core_vid, Some(1.12));
-
-        let detail = Arc::new(CpuSensors {
-            state: SensorState::Ready,
-            core_vid: Some(1.28),
-            ..Default::default()
-        });
-        let combined = combine_package(Some(package), Some(detail));
-        assert_eq!(combined.core_vid, Some(1.28));
-    }
-
-    #[test]
     fn disabled_sensors_never_query_and_slow_service_does_not_block_sampling() {
         let (started, entered) = mpsc::channel();
         let (release, gate) = mpsc::channel();
@@ -831,9 +776,7 @@ mod tests {
             processes: vec![],
             sessions: Vec::new(),
             leaks: Vec::new(),
-            windows: Vec::new(),
             process_network: false,
-            local_network: Default::default(),
         };
         client.enrich(&mut snapshot, false, SECOND, SECOND);
         assert!(snapshot.hardware.cpu_sensors.is_none());

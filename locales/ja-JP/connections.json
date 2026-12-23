@@ -54,11 +54,5 @@
   "noMatch": "一致する接続がありません",
   "noMatchPort": "一致する接続がありません：ポート {port} を使用しているプログラムはありません",
   "clearFilter": "フィルターを解除",
-  "note": "接続をダブルクリックすると対応するプロセスに移動します。",
-  "close": {
-    "failed": "接続 {local} → {remote} を閉じられませんでした。{error}",
-    "error": {
-      "accessDeniedPrivileged": "管理者権限で実行しても、Windows はこの操作を拒否しました。"
-    }
-  }
+  "note": "接続をダブルクリックすると対応するプロセスに移動します。"
 }

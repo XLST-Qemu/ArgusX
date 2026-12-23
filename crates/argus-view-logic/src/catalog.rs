@@ -12,12 +12,15 @@ pub fn register() {
                     $tag,
                     "actions",
                     "common",
-                    "components",
                     "connections",
                     "details",
+                    "dpc",
                     "fileLock",
                     "format",
+                    "governor",
                     "history",
+                    "memory",
+                    "memoryTiming",
                     "onboarding",
                     "performance",
                     "processes",
@@ -26,7 +29,8 @@ pub fn register() {
                     "shell",
                     "startup",
                     "tasks",
-                    "updates"
+                    "updates",
+                    "vram"
                 ),
             );
         };
@@ -40,11 +44,6 @@ pub fn register() {
     register!(KoKr, "ko-KR");
     register!(FrFr, "fr-FR");
     register!(RuRu, "ru-RU");
-    register!(TrTr, "tr-TR");
-    register!(PtBr, "pt-BR");
-    register!(HeIl, "he-IL");
-    register!(UkUa, "uk-UA");
-    register!(ArSa, "ar-SA");
 }
 
 #[cfg(test)]

@@ -3,25 +3,13 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash, createPublicKey, verify } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { t } from "./lib/console-language.mjs";
 // The app's own changelog parser (plain TypeScript, run by Node's type
 // stripping): the workflow publishes exactly the entries the app finds.
-import {
-  FULL_IN_MANIFEST,
-  changelogEntries,
-  fitting,
-  fullWhereRoom,
-  notesIn,
-  outline,
-  strayHeadings,
-  summarized,
-  untranslatedLines,
-  withTranslation,
-} from "./lib/release-notes.ts";
-import { artifactOf, readPqConfig, verifyPq } from "./lib/update-signature.mjs";
+import { changelogEntries, outline, strayHeadings, untranslatedLines, withTranslation } from "./lib/release-notes.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -65,14 +53,8 @@ const kindHeading = (kind, locale) => CHANGELOG_CONF.sections[kind][locale][0];
 
 /** Changelog entries the update dialog can show: the release and the ones before it. */
 const NOTES_RELEASES = 15;
-/** The largest notes in the manifest the copies released before 0.9 accept. */
-const MAX_MANIFEST_NOTES_BYTES = 512 * 1024;
 /** The largest release notes the app accepts (MAX_NOTES_BYTES in src-gpui/src/updater.rs). */
-const MAX_NOTES_BYTES = 4 * 1024 * 1024;
-/** The sections a summarized translation keeps besides the introduction (summarized in release-notes.ts). */
-const SUMMARY_KINDS = ["breaking", "upgrade", "known"];
-/** Links in the notes when the repository's own address is unknown (no `origin` remote). */
-const UPSTREAM_REPO = "https://github.com/Ray-lea/Argus";
+const MAX_NOTES_BYTES = 512 * 1024;
 
 /**
  * The line that links the editions, as at the top of the READMEs: `shown`
@@ -115,21 +97,13 @@ const HELP_ZH = `用法：node scripts/release.mjs <命令>
                            更新日志都已提交（发布工作流的第一步；推送标签前先在本地运行）
   notes <版本>             打印 GitHub Release 正文：其他语言更新日志的链接、中英文发布说明及双语
                            下载文件说明（发布工作流使用）
-  release-notes <版本> <输出目录>
+  release-notes <版本> <输出文件>
                            写出应用内更新对话框显示的更新内容：该版本及之前最近 ${NOTES_RELEASES} 个
-                           版本的条目。release-notes.json 放进旧清单（简体中文、繁体中文、英文全文，
-                           其他语言为概要加链接）；release-notes.<语言>.json 为各语言全文，供 0.9.0
-                           及之后的版本下载（JSON，发布工作流签名）
-  notes-envelopes <版本> <目录> <输出目录>
-                           把各语言已签名的更新内容与签名合成应用下载的文件（发布工作流使用）
-  manifest <版本> <安装包> <签名文件> [<更新内容> <更新内容的签名文件> | --split-notes <目录>]
-                           打印应用内更新读取的清单 JSON（发布工作流使用）；--split-notes 时打印
-                           不含更新内容、列出各语言更新内容文件的新清单；resources/app.json 列有
-                           后量子公钥时，还放入各文件旁 <文件>.pqsig 中的 ML-DSA 签名，缺少即失败
-  check-signature <版本> <文件> <签名文件> [--pq-optional]
-                           用 resources/app.json 中的公钥校验更新签名及其中的版本号；列有后量子公钥时，
-                           还校验 <文件>.pqsig 中的 ML-DSA 签名（--pq-optional：没有该文件时跳过）
-                           （发布工作流使用）`;
+                           版本的条目，附各语言译文（JSON，发布工作流签名后放进清单）
+  manifest <版本> <安装包> <签名文件> [<更新内容> <更新内容的签名文件>]
+                           打印应用内更新读取的清单 JSON（发布工作流使用）
+  check-signature <版本> <文件> <签名文件>
+                           用 resources/app.json 中的公钥校验更新签名及其中的版本号（发布工作流使用）`;
 
 const HELP_EN = `Usage: node scripts/release.mjs <command>
 
@@ -149,26 +123,15 @@ const HELP_EN = `Usage: node scripts/release.mjs <command>
   notes <version>          Prints the GitHub Release body: links to the other languages' changelogs,
                            the Chinese and English release notes and the bilingual download guide
                            (used by the release workflow)
-  release-notes <version> <output folder>
+  release-notes <version> <output file>
                            Writes the notes the in-app update dialog shows: the entries of this version
-                           and up to ${NOTES_RELEASES} releases before it. release-notes.json goes into the
-                           earlier manifest (Chinese and English in full, the other languages in full
-                           where 512 KiB leave room, else summarized with links);
-                           release-notes.<locale>.json holds each language in full for 0.9.0 and later
-                           to download (JSON; the release workflow signs them)
-  notes-envelopes <version> <folder> <output folder>
-                           Wraps each language's signed notes and signatures into the file the app
-                           downloads (used by the release workflow)
-  manifest <version> <installer> <signature file> [<notes> <notes signature file> | --split-notes <folder>]
-                           Prints the manifest JSON the in-app updater reads (used by the release workflow);
-                           with --split-notes, the manifest without notes that lists the notes files by
-                           language; when resources/app.json lists post-quantum keys, it also carries the ML-DSA
-                           signature in <file>.pqsig beside each file, and a missing one is an error
-  check-signature <version> <file> <signature file> [--pq-optional]
+                           and up to ${NOTES_RELEASES} releases before it, with their translations (JSON;
+                           the release workflow signs it and puts it into the manifest)
+  manifest <version> <installer> <signature file> [<notes> <notes signature file>]
+                           Prints the manifest JSON the in-app updater reads (used by the release workflow)
+  check-signature <version> <file> <signature file>
                            Verifies an update signature and its signed version with the public key in
-                           resources/app.json; when it lists post-quantum keys, also the ML-DSA signature
-                           in <file>.pqsig (--pq-optional: skipped when there is no such file)
-                           (used by the release workflow)`;
+                           resources/app.json (used by the release workflow)`;
 
 const HELP = t(HELP_ZH, HELP_EN);
 
@@ -721,26 +684,11 @@ function cmdVerify([tag]) {
       ),
     );
   }
-  // Notes larger than the app accepts would fail the release workflow only
-  // after the build; this finds them before the tag is pushed.
-  notesPayloads(version);
   requirePubkey();
   // Before pushing, the files checked above must be the ones the tag carries.
   // In the workflow the checkout is the tagged commit itself, so this holds.
-  const requiredGit = (args, missingTagMessage) => {
-    try {
-      return git(...args);
-    } catch (error) {
-      if (missingTagMessage && error.status === 1) fail(missingTagMessage);
-      const command = `git ${args.join(" ")}`;
-      fail(t(`${command} 执行失败：${error.message}`, `${command} failed: ${error.message}`));
-    }
-  };
-  const tagged = requiredGit(
-    ["rev-parse", "-q", "--verify", `refs/tags/${tag}^{commit}`],
-    t(`标签 ${tag} 不存在或未指向提交`, `Tag ${tag} does not exist or does not point to a commit`),
-  );
-  if (tagged !== requiredGit(["rev-parse", "HEAD"])) {
+  const tagged = tryGit("rev-parse", "-q", "--verify", `refs/tags/${tag}^{commit}`);
+  if (tagged && tagged !== tryGit("rev-parse", "HEAD")) {
     fail(
       t(
         `标签 ${tag} 没有指向当前提交。修改发布提交后用 git tag -fa ${tag} -m "Argus ${tag}" 移动标签`,
@@ -749,8 +697,8 @@ function cmdVerify([tag]) {
     );
   }
   const files = [CARGO_TOML, "Cargo.lock", ...VERSION_FILES, ...CHANGELOGS];
-  const changed = requiredGit(["status", "--porcelain", "--", ...files]);
-  if (changed !== "")
+  const changed = tryGit("status", "--porcelain", "--", ...files);
+  if (changed)
     fail(
       t(
         `以下文件有未提交的改动，标签里没有这些改动：\n${changed}\n用 git commit --amend 提交后移动标签`,
@@ -774,29 +722,6 @@ const notSemver = (version) => t(`「${version}」不是有效的语义化版本
 /** Without it the released app can verify, and therefore install, no update. */
 function requirePubkey() {
   if (!JSON.parse(read(APP_CONF)).updater?.pubkey) fail(noPubkey());
-  pqConfig();
-}
-
-/** The post-quantum keys the app is built with (none before they are set up). */
-function pqConfig() {
-  try {
-    return readPqConfig(JSON.parse(read(APP_CONF)).updater);
-  } catch (e) {
-    fail(t(`${APP_CONF} 中的后量子公钥配置有误：${e.message}`, `The post-quantum key settings in ${APP_CONF} are wrong: ${e.message}`));
-  }
-}
-
-/** The ML-DSA signature beside a release file, which the release must carry once keys are listed. */
-function pqSignatureOf(file) {
-  const path = `${file}.pqsig`;
-  if (!existsSync(path))
-    fail(
-      t(
-        `缺少 ${path}：${APP_CONF} 列有后量子公钥，发布文件须同时有 ML-DSA 签名（发布作业是否设置了 ARGUS_PQ_SIGNING_KEY？）`,
-        `${path} is missing: ${APP_CONF} lists post-quantum keys, so release files need an ML-DSA signature too (is ARGUS_PQ_SIGNING_KEY set for the release job?)`,
-      ),
-    );
-  return readFileSync(path, "utf8").trim();
 }
 
 /** The repository's web address, from the workflow's environment or the `origin` remote. */
@@ -838,25 +763,18 @@ function cmdNotes([version]) {
 }
 
 /**
- * The notes the update dialog shows, as JSON texts the release workflow signs
- * as written, bound to the version; the app shows nothing that fails the
- * signature. Each covers the entries of `version` and the releases before it,
- * so someone skipping versions sees every change; older releases are dropped
- * while a text is larger than the app accepts.
- *
- * - `legacy`: what the manifest of the copies released before 0.9 carries
- *   (`argus` in latest.json), the source with its translations by locale.
- *   Those copies take at most 512 KiB. FULL_IN_MANIFEST is always there in
- *   full; the other languages get each entry's summary and links to the full
- *   text, and then, newest first, the full text of each entry that still
- *   fits, so the summaries decide how many releases are kept. A translation
- *   still a draft, or without a summary, is left out, and the app falls back
- *   as it does for a missing one.
- * - `files`: by locale, the text each language's file holds
- *   (`release-notes.<locale>.json`, which later copies download), the entries
- *   in full in that language, resolved as the app falls back.
+ * The notes the update dialog shows, as one JSON text: the entries of
+ * `version` and the releases before it, so someone skipping versions sees
+ * every change, each with its translations by locale (`translations`, which
+ * versions before 0.3 ignore; an entry still untranslated is left out, so the
+ * app falls back as it does for a missing one). Older releases are dropped
+ * while the text is larger than the app accepts. The release workflow signs
+ * the file as written, bound to the version, and the manifest carries it
+ * verbatim; the app shows nothing that fails the signature.
  */
-function notesPayloads(version) {
+function cmdReleaseNotes([version, output]) {
+  if (!version || !output)
+    fail(t("用法：release-notes <版本> <输出文件>", "Usage: release-notes <version> <output file>"));
   const target = parseVersion(version) ?? fail(notSemver(version));
   let entries = readEntries();
   for (const locale of TRANSLATIONS) {
@@ -870,126 +788,45 @@ function notesPayloads(version) {
       return v && compare(v, target) <= 0;
     })
     .slice(0, NOTES_RELEASES);
-  const repo = publicRepo() ?? UPSTREAM_REPO;
-  // Summaries keep what a reader must know before installing.
-  const notices = (locale) => SUMMARY_KINDS.flatMap((kind) => CHANGELOG_CONF.sections[kind]?.[locale] ?? []);
-  const shortened = releases.map(({ translations = {}, ...entry }) => {
-    const kept = Object.entries(translations).flatMap(([locale, notes]) => {
-      const text = FULL_IN_MANIFEST.includes(locale)
-        ? notes
-        : summarized(locale, notes, entry.version, repo, notices(locale));
-      return text ? [[locale, text]] : [];
-    });
-    return kept.length ? { ...entry, translations: Object.fromEntries(kept) } : entry;
-  });
-  const tooLarge = (locale, limit) =>
+  const all = releases.length;
+  let text = JSON.stringify({ version, releases });
+  while (Buffer.byteLength(text) > MAX_NOTES_BYTES && releases.length > 1) {
+    releases.pop();
+    text = JSON.stringify({ version, releases });
+  }
+  if (Buffer.byteLength(text) > MAX_NOTES_BYTES)
     fail(
       t(
-        `${version} 的${locale ? ` ${locale} ` : ""}更新内容超过应用接受的 ${limit} 字节`,
-        `The ${locale ? `${locale} ` : ""}notes for ${version} exceed the ${limit} bytes the app accepts`,
+        `${version} 的更新内容超过应用接受的 ${MAX_NOTES_BYTES} 字节`,
+        `The notes for ${version} exceed the ${MAX_NOTES_BYTES} bytes the app accepts`,
       ),
     );
-  const legacy =
-    fullWhereRoom(releases, shortened, (kept) => JSON.stringify({ version, releases: kept }), MAX_MANIFEST_NOTES_BYTES) ??
-    tooLarge(null, MAX_MANIFEST_NOTES_BYTES);
-  const files = LANGUAGES.map(({ locale }) => {
-    const inLocale = releases.map((entry) => ({ version: entry.version, date: entry.date, notes: notesIn(locale, entry) }));
-    const fit =
-      fitting(inLocale, (kept) => JSON.stringify({ version, locale, releases: kept }), MAX_NOTES_BYTES) ??
-      tooLarge(locale, MAX_NOTES_BYTES);
-    return { locale, ...fit };
-  });
-  return { all: releases.length, legacy, files };
-}
-
-/** The name of a language's file of notes; release-notes.json is the manifest's. */
-const notesFile = (locale) => `release-notes.${locale}.json`;
-
-/** Writes the texts of notesPayloads into `dir`: release-notes.json and a file per language. */
-function cmdReleaseNotes([version, dir]) {
-  if (!version || !dir)
-    fail(t("用法：release-notes <版本> <输出目录>", "Usage: release-notes <version> <output folder>"));
-  const { all, legacy, files } = notesPayloads(version);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "release-notes.json"), legacy.text);
-  for (const { locale, text } of files) writeFileSync(join(dir, notesFile(locale)), text);
-  const counts = legacy.releases.map((e, i) => {
+  writeFileSync(output, text);
+  const counts = releases.map((e) => {
     const count = Object.keys(e.translations ?? {}).length;
-    return legacy.inFull[i]
-      ? t(`${e.version}（${count} 种译文，均为全文）`, `${e.version} (${count} translations, all in full)`)
-      : t(`${e.version}（${count} 种译文，部分为概要）`, `${e.version} (${count} translations, some summarized)`);
+    return t(`${e.version}（${count} 种译文）`, `${e.version} (${count} translations)`);
   });
-  const dropped = all - legacy.kept;
+  const dropped = all - releases.length;
   console.log(
-    t(`已写出 ${join(dir, "release-notes.json")}：${counts.join("、")}`, `Wrote ${join(dir, "release-notes.json")}: ${counts.join(", ")}`) +
+    t(`已写出 ${output}：${counts.join("、")}`, `Wrote ${output}: ${counts.join(", ")}`) +
       (dropped
         ? t(
-            `\n为不超过旧版本接受的 ${MAX_MANIFEST_NOTES_BYTES} 字节，省略了较早的 ${dropped} 个版本`,
-            `\nLeft out the ${dropped} oldest releases to stay within the ${MAX_MANIFEST_NOTES_BYTES} bytes earlier copies accept`,
+            `\n为不超过应用接受的 ${MAX_NOTES_BYTES} 字节，省略了较早的 ${dropped} 个版本`,
+            `\nLeft out the ${dropped} oldest releases to stay within the ${MAX_NOTES_BYTES} bytes the app accepts`,
           )
         : ""),
   );
-  const sizes = files.map(({ locale, text, kept }) => `${locale} ${Buffer.byteLength(text)} B${kept < all ? `, ${kept}/${all}` : ""}`);
-  console.log(
-    t(`已写出 ${files.length} 种语言的更新内容：${sizes.join("、")}`, `Wrote the notes in ${files.length} languages: ${sizes.join(", ")}`),
-  );
 }
 
-/**
- * Wraps each language's signed notes in `dir` (release-notes.<locale>.json
- * with its .sig and .pqsig) into the file the app downloads, under the same
- * name in `out`: the text as signed and its signatures, as the manifest
- * carries the notes in `argus`.
- */
-function cmdNotesEnvelopes([version, dir, out]) {
-  if (!version || !dir || !out)
-    fail(t("用法：notes-envelopes <版本> <目录> <输出目录>", "Usage: notes-envelopes <version> <folder> <output folder>"));
-  const pq = pqConfig().keys.length > 0;
-  const locales = notesLocales(version, dir);
-  mkdirSync(out, { recursive: true });
-  for (const locale of locales) {
-    const path = join(dir, notesFile(locale));
-    const envelope = {
-      releaseNotes: readFileSync(path, "utf8"),
-      signature: readFileSync(`${path}.sig`, "utf8").trim(),
-      ...(pq && { pqSignature: pqSignatureOf(path) }),
-    };
-    writeFileSync(join(out, notesFile(locale)), JSON.stringify(envelope));
-  }
-  console.log(t(`已写出 ${locales.length} 种语言的更新内容文件`, `Wrote the notes files in ${locales.length} languages`));
-}
-
-/**
- * The languages with a file of notes for `version` in `dir`, in the order of
- * resources/changelog.json; each file must hold that version in its language.
- */
-function notesLocales(version, dir) {
-  const locales = LANGUAGES.map(({ locale }) => locale).filter((locale) => existsSync(join(dir, notesFile(locale))));
-  if (!locales.length) fail(t(`${dir} 里没有各语言的更新内容`, `${dir} holds no notes by language`));
-  for (const locale of locales) {
-    const payload = JSON.parse(readFileSync(join(dir, notesFile(locale)), "utf8"));
-    if (payload.version !== version || payload.locale !== locale)
-      fail(t(`${notesFile(locale)} 不是 ${version} 的 ${locale} 更新内容`, `${notesFile(locale)} is not the ${locale} notes for ${version}`));
-  }
-  return locales;
-}
-
-/**
- * The manifest the in-app updater reads: latest.json and beta.json, which
- * carry the notes, or with `--split-notes <folder>` latest-v2.json and
- * beta-v2.json, which list the languages of the notes files instead (`notes`).
- */
+/** The manifest the in-app updater reads (latest.json and beta.json). */
 function cmdManifest(rawArgs) {
   let arm64Installer = null;
   let arm64Signature = null;
-  let splitNotes = null;
   const positional = [];
   for (let i = 0; i < rawArgs.length; i++) {
     if (rawArgs[i] === "--arm64") {
       arm64Installer = rawArgs[++i];
       arm64Signature = rawArgs[++i];
-    } else if (rawArgs[i] === "--split-notes") {
-      splitNotes = rawArgs[++i];
     } else {
       positional.push(rawArgs[i]);
     }
@@ -1000,26 +837,22 @@ function cmdManifest(rawArgs) {
     !installer ||
     !signature ||
     Boolean(arm64Installer) !== Boolean(arm64Signature) ||
-    Boolean(releaseNotes) !== Boolean(releaseNotesSignature) ||
-    (splitNotes !== null && (!splitNotes || releaseNotes))
+    Boolean(releaseNotes) !== Boolean(releaseNotesSignature)
   )
     fail(
       t(
-        "用法：manifest <版本> <x64安装包> <x64签名文件> [--arm64 <arm64安装包> <arm64签名文件>] [<更新内容> <更新内容的签名文件> | --split-notes <目录>]",
-        "Usage: manifest <version> <x64 installer> <x64 signature> [--arm64 <arm64 installer> <arm64 signature>] [<notes> <notes signature> | --split-notes <folder>]",
+        "用法：manifest <版本> <x64安装包> <x64签名文件> [--arm64 <arm64安装包> <arm64签名文件>] [<更新内容> <更新内容的签名文件>]",
+        "Usage: manifest <version> <x64 installer> <x64 signature> [--arm64 <arm64 installer> <arm64 signature>] [<notes> <notes signature>]",
       ),
     );
   if (!readNotes(version)) fail(noEntry(version));
   const repo = publicRepo() ?? fail(t("找不到 GitHub 仓库地址", "GitHub repository address not found"));
-  // Releases built with post-quantum keys carry their signature beside the minisign one.
-  const pq = pqConfig().keys.length > 0;
   const assetFor = (file, sig, expectedSuffix) => {
     const name = basename(file);
     if (!name.endsWith(expectedSuffix))
       fail(t(`安装包名称与架构不符：${name}`, `Installer filename does not match architecture: ${name}`));
     return {
       signature: readFileSync(sig, "utf8").trim(),
-      ...(pq && { pqSignature: pqSignatureOf(file) }),
       url: `${repo}/releases/download/v${version}/${encodeURIComponent(name)}`,
     };
   };
@@ -1036,37 +869,23 @@ function cmdManifest(rawArgs) {
     // The updater looks for `{os}-{arch}-{installer}` first, then `{os}-{arch}`.
     platforms,
   };
-  // The app downloads the file of its language beside the installers.
-  if (splitNotes) manifest.notes = notesLocales(version, splitNotes);
   if (releaseNotes) {
     // Kept as the exact text that was signed; the app parses it after checking.
     const text = readFileSync(releaseNotes, "utf8");
     if (JSON.parse(text).version !== version)
       fail(t(`${releaseNotes} 不是 ${version} 的更新内容`, `${releaseNotes} is not the notes for ${version}`));
-    manifest.argus = {
-      releaseNotes: text,
-      signature: readFileSync(releaseNotesSignature, "utf8").trim(),
-      ...(pq && { pqSignature: pqSignatureOf(releaseNotes) }),
-    };
+    manifest.argus = { releaseNotes: text, signature: readFileSync(releaseNotesSignature, "utf8").trim() };
   }
   console.log(JSON.stringify(manifest, null, 2));
 }
 
 /**
  * Verifies a minisign signature the way the updater does, signed version included,
- * so a release signed with a key that does not match the public key never ships;
- * then the ML-DSA signature, with OpenSSL rather than the app's own Rust code.
+ * so a release signed with a key that does not match the public key never ships.
  */
-function cmdCheckSignature(rawArgs) {
-  const pqOptional = rawArgs.includes("--pq-optional");
-  const [version, file, signature, extra] = rawArgs.filter((a) => a !== "--pq-optional");
-  if (!version || !file || !signature || extra)
-    fail(
-      t(
-        "用法：check-signature <版本> <文件> <签名文件> [--pq-optional]",
-        "Usage: check-signature <version> <file> <signature file> [--pq-optional]",
-      ),
-    );
+function cmdCheckSignature([version, file, signature]) {
+  if (!version || !file || !signature)
+    fail(t("用法：check-signature <版本> <文件> <签名文件>", "Usage: check-signature <version> <file> <signature file>"));
   // Tauri stores both as base64 of the minisign text files.
   const lines = (base64) => Buffer.from(base64.trim(), "base64").toString("utf8").split("\n");
   const pubkey = JSON.parse(read(APP_CONF)).updater?.pubkey || fail(noPubkey());
@@ -1098,35 +917,6 @@ function cmdCheckSignature(rawArgs) {
   console.log(
     t(`[通过] 签名来自 ${APP_CONF} 中的公钥，版本为 ${version}`, `[pass] Signed with the public key in ${APP_CONF}, version ${version}`),
   );
-  checkPqSignature(version, file, data, pqOptional);
-}
-
-function checkPqSignature(version, file, data, optional) {
-  const { keys } = pqConfig();
-  const path = `${file}.pqsig`;
-  if (!keys.length) {
-    if (existsSync(path))
-      console.log(
-        t(`[跳过] ${APP_CONF} 未列后量子公钥，不校验 ${path}`, `[skip] ${APP_CONF} lists no post-quantum keys; ${path} not checked`),
-      );
-    return;
-  }
-  if (optional && !existsSync(path)) {
-    console.log(t(`[跳过] 没有后量子签名 ${path}`, `[skip] No post-quantum signature ${path}`));
-    return;
-  }
-  const artifact =
-    artifactOf(basename(file)) ??
-    fail(t(`${basename(file)} 不是带后量子签名的发布文件`, `${basename(file)} is not a release file with a post-quantum signature`));
-  let key;
-  try {
-    key = verifyPq(keys, artifact, version, data, pqSignatureOf(file));
-  } catch (e) {
-    fail(t(`后量子签名没有通过校验：${e.message}`, `The post-quantum signature failed verification: ${e.message}`));
-  }
-  console.log(
-    t(`[通过] 后量子签名来自 ${APP_CONF} 中的密钥 ${key}（${artifact}）`, `[pass] Post-quantum signature by key ${key} in ${APP_CONF} (${artifact})`),
-  );
 }
 
 const [command, ...args] = process.argv.slice(2);
@@ -1136,7 +926,6 @@ const commands = {
   verify: cmdVerify,
   notes: cmdNotes,
   "release-notes": cmdReleaseNotes,
-  "notes-envelopes": cmdNotesEnvelopes,
   manifest: cmdManifest,
   "check-signature": cmdCheckSignature,
 };

@@ -10,11 +10,6 @@ scheme = ["https", "http"]
 include_verbatim = false
 # .github is named on the command line.
 hidden = true
-# Links starting with / (.github/CONTRIBUTING.md, .github/SECURITY.md) count
-# from the repository root, as GitHub's Contributing and Security tabs read
-# them: resolve them from the checkout's root instead of failing as unknown
-# local files.
-root_dir = "."
 
 # A rate-limited site (429) is there all the same.
 accept = ["100..=103", "200..=299", "429"]
@@ -35,6 +30,10 @@ exclude = [
   # Intel's CDN answers requests from cloud addresses, such as GitHub's
   # runners, with 403; the documents open from other networks.
   '^https://www\.intel\.com/',
+  # Its redirect to signpath.io sends a header with a space before the
+  # colon ("Strict-Transport-Security : ..."), which lychee's HTTP client
+  # rejects. The README keeps SignPath's required wording and link.
+  '^https://about\.signpath\.io/',
   # Behind a Cloudflare challenge ("cf-mitigated: challenge") that answers
   # clients other than browsers with 403, from any network.
   '^https://linux\.do/',

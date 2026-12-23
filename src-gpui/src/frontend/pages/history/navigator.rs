@@ -289,11 +289,9 @@ impl Desktop {
             .child(strip)
             .child(edge(right))
             .when(!follow, |d| {
-                let control = SharedString::from("history-track-latest");
                 d.child(
                     div()
-                        .id(control.clone())
-                        .relative()
+                        .id("history-track-latest")
                         .size(px(22.))
                         .flex()
                         .items_center()
@@ -301,13 +299,7 @@ impl Desktop {
                         .rounded_full()
                         .cursor_pointer()
                         .hover(move |s| s.bg(p.hover))
-                        .child(self.moving_icon(
-                            &control,
-                            "LatestIcon",
-                            Some(p.accent),
-                            Some(px(13.)),
-                        ))
-                        .child(self.icon_probe(&control))
+                        .child(icon("ArrowRightIcon", p.accent).size(px(13.)))
                         .tooltip(|window, cx| {
                             widgets::tooltip(label("history.live.offTitle"), window, cx)
                         })
@@ -324,7 +316,7 @@ impl Desktop {
             .items_center()
             .gap(px(8.))
             .child(pill)
-            .child(physical(track))
+            .child(track)
             .into_any_element()
     }
 
@@ -371,11 +363,9 @@ impl Desktop {
             fill: true,
             background_separate: false,
             large_chart_layer: false,
-            dense_grid: false,
             curve_fade: None,
             smooth: false,
             ticks: None,
-            hatch: None,
             geometry_start: drawn.0,
             measured_width: Rc::new(Cell::new(1.)),
             live_clock: None,
@@ -489,6 +479,9 @@ const QUICK: [&str; 5] = ["5m", "3h", "1d", "3d", "custom"];
 const WATCH_QUICK: [&str; 5] = ["5m", "1h", "3h", "1d", "all"];
 /// The pill's anchor, and its drop-down's `OpenSelect::id`.
 pub(super) const RANGES: &str = "history-range";
+/// The cache keys of the ranges read ahead while the drop-down is open,
+/// before each range's id.
+pub(super) const AHEAD: &str = "historyAhead.";
 
 impl Desktop {
     /// The drop-down's ranges for the page's source.
@@ -597,7 +590,7 @@ impl Desktop {
                     origin,
                     keys: keys.clone(),
                 },
-                Some(Answer::HistoryAhead(id.to_string())),
+                Some(&format!("{AHEAD}{id}")),
                 crate::app_command::RequestMeta {
                     history_part: crate::app_command::HistoryPart::Points,
                     history_incremental: false,

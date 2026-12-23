@@ -28,6 +28,9 @@ pub struct ServiceInfo {
     pub pending_start_type: Option<&'static str>,
     /// An MSIX service with no Windows launch protection.
     pub registry_start_type_allowed: bool,
+    /// The registry stores the display name as an MUI reference (`@file,-id`),
+    /// as Windows does for its own services.
+    pub mui_name: bool,
     /// Hosting process; 0 when not running.
     pub pid: u32,
     /// Command line of the service binary.
@@ -48,6 +51,7 @@ struct ServiceInfoWire {
     start_type: Option<String>,
     pending_start_type: Option<String>,
     registry_start_type_allowed: bool,
+    mui_name: bool,
     pid: u32,
     path: Option<Arc<str>>,
     account: Option<Arc<str>>,
@@ -74,6 +78,7 @@ impl<'de> serde::Deserialize<'de> for ServiceInfo {
                 .pending_start_type
                 .map(|s| crate::serde_intern::intern(&s, crate::serde_intern::SERVICE_START_TYPES)),
             registry_start_type_allowed: w.registry_start_type_allowed,
+            mui_name: w.mui_name,
             pid: w.pid,
             path: w.path,
             account: w.account,
@@ -90,6 +95,28 @@ pub enum StartType {
     AutoDelayed,
     Manual,
     Disabled,
+}
+
+impl StartType {
+    /// The user-settable start type a [`ServiceInfo`] reports, as this enum.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "auto" => Some(Self::Auto),
+            "autoDelayed" => Some(Self::AutoDelayed),
+            "manual" => Some(Self::Manual),
+            "disabled" => Some(Self::Disabled),
+            _ => None,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::AutoDelayed => "autoDelayed",
+            Self::Manual => "manual",
+            Self::Disabled => "disabled",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,8 +140,8 @@ mod native {
     use windows::Win32::Storage::FileSystem::{CommitTransaction, CreateTransaction};
     use windows::Win32::System::Registry::{
         HKEY, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD, REG_LINK,
-        REG_OPTION_OPEN_LINK, REG_SAM_FLAGS, RegCloseKey, RegLoadMUIStringW, RegOpenKeyExW,
-        RegOpenKeyTransactedW, RegQueryValueExW, RegSetValueExW,
+        REG_OPTION_OPEN_LINK, REG_SAM_FLAGS, REG_VALUE_TYPE, RegCloseKey, RegLoadMUIStringW,
+        RegOpenKeyExW, RegOpenKeyTransactedW, RegQueryValueExW, RegSetValueExW,
     };
     use windows::Win32::System::Services::{
         ChangeServiceConfig2W, ChangeServiceConfigW, CloseServiceHandle, ControlService,
@@ -149,6 +176,7 @@ mod native {
         start_type: Option<&'static str>,
         pending_start_type: Option<&'static str>,
         registry_start_type_allowed: bool,
+        mui_name: bool,
         path: Option<Arc<str>>,
         account: Option<Arc<str>>,
         description: Option<Arc<str>>,
@@ -166,21 +194,6 @@ mod native {
     /// Service list with a cache for the per-service configuration.
     pub struct ServiceCatalog {
         configs: Arc<Mutex<ConfigCache>>,
-    }
-
-    impl ServiceCatalog {
-        pub fn config_memory(&self) -> Option<crate::diagnostics::memory::Estimate> {
-            use crate::diagnostics::memory::Estimate;
-            let cache = self.configs.try_lock().ok()?;
-            Some(Estimate::sampled_map(&cache.entries, |name, c| {
-                size_of::<Config>()
-                    + name.capacity()
-                    + c.display_name.as_ref().map_or(0, String::capacity)
-                    + c.path.as_deref().map_or(0, str::len)
-                    + c.account.as_deref().map_or(0, str::len)
-                    + c.description.as_deref().map_or(0, str::len)
-            }))
-        }
     }
 
     impl Default for ServiceCatalog {
@@ -329,6 +342,7 @@ mod native {
                 start_type: config.start_type,
                 pending_start_type: config.pending_start_type,
                 registry_start_type_allowed: config.registry_start_type_allowed,
+                mui_name: config.mui_name,
                 pid: st.dwProcessId,
                 path: config.path.clone(),
                 account: config.account.clone(),
@@ -692,6 +706,7 @@ mod native {
         let key = open_registry_key(name, KEY_READ, None).ok();
         if let Some(key) = &key {
             config.display_name = mui_string(key, "DisplayName");
+            config.mui_name = indirect_display_name(key);
             if let Some(d) = mui_string(key, "Description") {
                 config.description = Some(d.into());
             }
@@ -766,6 +781,26 @@ mod native {
         };
         let s = from_wide(&buf);
         (r == ERROR_SUCCESS && !s.trim().is_empty()).then(|| s.trim().to_owned())
+    }
+
+    /// Whether the registry DisplayName is an indirect string (`@file.dll,-id`)
+    /// rather than plain text.
+    fn indirect_display_name(key: &RegKey) -> bool {
+        let v = wide("DisplayName");
+        let mut buf = [0u16; 64];
+        let mut len = (buf.len() * 2) as u32;
+        let mut kind = REG_VALUE_TYPE::default();
+        let r = unsafe {
+            RegQueryValueExW(
+                key.0,
+                PCWSTR(v.as_ptr()),
+                None,
+                Some(&mut kind),
+                Some(buf.as_mut_ptr().cast()),
+                Some(&mut len),
+            )
+        };
+        r == ERROR_SUCCESS && len >= 2 && buf[0] == u16::from(b'@')
     }
 
     fn query_config2(

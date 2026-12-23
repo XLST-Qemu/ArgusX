@@ -23,7 +23,7 @@ function run(program, args, options = {}) {
   });
 }
 if (mode === "dev") {
-  const executable = resolve("target/debug/argus.exe");
+  const executable = resolve("target/debug/argusx.exe");
   const runs = resolve("target/native-dev/runs");
   mkdirSync(runs, { recursive: true });
   let application = null,
@@ -69,7 +69,7 @@ if (mode === "dev") {
     }
     building = true;
     try {
-      const code = await run("cargo", ["build", "-p", "argus"]);
+      const code = await run("cargo", ["build", "-p", "argusx"]);
       if (code !== 0 || closed) {
         if (code !== 0) {
           console.error(t("编译未通过，保留当前运行实例。", "Build failed; the running instance is kept."));
@@ -89,7 +89,7 @@ if (mode === "dev") {
       const name = `run-${Date.now()}`;
       const directory = resolve(runs, name);
       mkdirSync(directory, { recursive: true });
-      const image = resolve(directory, "argus.exe");
+      const image = resolve(directory, "argusx.exe");
       copyFileSync(executable, image);
       // The previous instance has exited; older copies are no longer used.
       pruneRuns(runs, name);

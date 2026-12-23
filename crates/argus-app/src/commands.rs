@@ -1,6 +1,7 @@
 //! Application command use-cases orchestrated over core state and host ports.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,43 +11,49 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(windows)]
 use argus_core::actions;
-use argus_core::actions::{
-    ActionError, CpuSets, IoPriority, MemoryPriority, Priority, TreeKillReport,
-};
+use argus_core::actions::{ActionError, IoPriority, MemoryPriority, Priority, TreeKillReport};
 #[cfg(windows)]
 use argus_core::app_windows;
 use argus_core::app_windows::WindowAction;
 #[cfg(windows)]
 use argus_core::connections;
 use argus_core::connections::Connection;
-#[cfg(windows)]
-use argus_core::details;
-use argus_core::details::ProcessDetails;
+use argus_core::details::{self, ProcessDetails};
+use argus_core::dpc::{DpcModule, DpcThresholds};
+use argus_core::dpc_tweaks::{DpcTweakReport, DpcTweakState, DpcTweakTargets};
 #[cfg(windows)]
 use argus_core::filelock;
 use argus_core::filelock::LockReport;
 use argus_core::history::{self, HistoryUsage};
 use argus_core::i18n::Locale;
-use argus_core::rules::ProcessRule;
+use argus_core::inspect::{
+    self, MemoryMapReport, ProcessFileReport, ProcessHandleReport, ProcessModule, WaitChainReport,
+};
+use argus_core::process::ProcessRow;
+use argus_core::rules::{
+    GovernanceEvent, LaunchAction, MemoryGuardConfig, MemoryGuardStats, ProBalanceConfig,
+    ProBalanceStats, ProcessRule, RuleStats,
+};
+use argus_core::scheduling::{
+    self, CpuTopology, SchedulingChange, SchedulingState, ThreadAction, ThreadRow,
+};
 use argus_core::services::{ServiceAction, ServiceCatalog, ServiceInfo, StartType};
 #[cfg(windows)]
 use argus_core::startup;
 use argus_core::startup::StartupItem;
-use argus_core::{ProcessBirthMs, os_message, tr};
+use argus_core::xlst::{self, XlstStatus};
+use argus_core::{ProcessBirthMs, tr};
 
-use crate::config::{BuildKind, manifest};
+use crate::config::BuildKind;
+use crate::dpc::{DpcPoll, DpcSession, DpcSessionState};
 use crate::explorer::{self, RestartError};
 use crate::ports::{
-    GraphicsPort, KernelSensorError, PrivilegeRouter, PrivilegedOperation, PrivilegedReply,
-    PrivilegedRoute, ShellPort,
+    GraphicsPort, PrivilegeRouter, PrivilegedOperation, PrivilegedReply, PrivilegedRoute, ShellPort,
 };
-use crate::preferences::Preferences;
 use crate::sampler::{ClearHistoryError, Control, Sampler, StorageController};
-use crate::settings::transfer::{self, ImportedConfig, TransferError, TransferOp};
 use crate::settings::{
-    BACKGROUND_INTERVALS, DesktopMonitorPatch, GraphicsAdapter, HistoryLeftBehind,
-    HistoryOptionsPatch, Language, Settings, SettingsStore, TaskbarMonitorPatch, Theme,
-    ThresholdsPatch, TrayPatch, Unsaved,
+    BACKGROUND_INTERVALS, DEFAULT_GAMEMODE_HOTKEY, GOVERNOR_INTERVALS, Governor, GovernorProfile,
+    GraphicsAdapter, HistoryOptionsPatch, Language, PROFILE_COUNT, SettingsStore, Theme, TrayIcon,
 };
 use crate::tasks::TaskError;
 
@@ -61,9 +68,6 @@ pub enum AppActionError {
     AccessDeniedPrivileged,
     Task(TaskError),
     Restart(RestartError),
-    /// The privileged service could not be asked: why, in the words the host
-    /// has for it.
-    Routing(String),
     Message(String),
 }
 
@@ -99,25 +103,21 @@ impl AppActionError {
             Self::AccessDeniedPrivileged => "access denied with administrator rights".into(),
             Self::Task(error) => format!("task error {:?} ({})", error.kind, error.code).into(),
             Self::Restart(_) => "explorer restart error".into(),
-            Self::Routing(message) | Self::Message(message) => {
-                argus_core::diagnostics::failure(message)
-            }
+            Self::Message(message) => argus_core::diagnostics::failure(message),
         }
     }
 }
 
-/// What the application is, which the host knows of itself. The strings are
-/// owned: a test's fixture names a version and a system of its own.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppInfo {
     /// The release version, for comparisons.
-    pub version: String,
+    pub version: &'static str,
     /// The version shown: a build that is not of a release adds its commit
     /// (`build-support/build-version.rs`).
-    pub build: String,
+    pub build: &'static str,
     pub build_kind: BuildKind,
-    pub windows: Option<String>,
+    pub windows: Option<&'static str>,
     pub elevated: bool,
     /// Relaunched by the installer of an update.
     pub updated: bool,
@@ -142,17 +142,14 @@ pub struct ServiceDeletion {
 
 /// What the history keeps, and where: the settings show the folder and
 /// whether it is the default one.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HistoryUsageView {
     #[serde(flatten)]
     pub usage: HistoryUsage,
     pub dir: String,
     pub default_dir: String,
     pub custom: bool,
-    /// Why the records do not reach the folder, while the recorder keeps
-    /// failing to write there.
-    pub not_saved: Option<history::WriteFailure>,
 }
 
 pub struct HistoryLocation<'a> {
@@ -193,21 +190,14 @@ pub fn set_extra_counters(sampler: &Sampler, rows: argus_core::ExtraCounters, fi
 }
 
 pub fn process_details(pid: u32, path: Option<String>) -> ProcessDetails {
-    process_details_instance(pid, ProcessBirthMs::PENDING, path)
-}
-
-pub fn process_details_instance(
-    pid: u32,
-    create_time: ProcessBirthMs,
-    path: Option<String>,
-) -> ProcessDetails {
     #[cfg(windows)]
     {
-        details::query_instance(pid, create_time, path.as_deref())
+        details::query(pid, path.as_deref())
     }
     #[cfg(not(windows))]
     {
-        let _ = (pid, create_time, path);
+        let _ = (pid, path);
+        let _ = details::ProcessDetails::default();
         ProcessDetails::default()
     }
 }
@@ -273,7 +263,8 @@ pub fn settle<T>(
         }
         PrivilegedRoute::Replied(reply) => match *reply {
             PrivilegedReply::Error(e) => Err(AppActionError::from(e)),
-            reply => replied(reply).ok_or(AppActionError::Action(ActionError::UnexpectedReply)),
+            reply => replied(reply)
+                .ok_or_else(|| AppActionError::Action(ActionError::Os(tr!("host.serviceReply")))),
         },
     }
 }
@@ -299,8 +290,29 @@ fn operation_name(operation: &PrivilegedOperation) -> &'static str {
         PrivilegedOperation::Efficiency { .. } => "set process efficiency",
         PrivilegedOperation::IoPriority { .. } => "set process I/O priority",
         PrivilegedOperation::MemoryPriority { .. } => "set process memory priority",
-        PrivilegedOperation::CpuSets { .. } => "set process CPU sets",
-        PrivilegedOperation::Suspend { .. } => "suspend or resume process",
+        PrivilegedOperation::Suspend { .. } | PrivilegedOperation::SuspendProcess { .. } => {
+            "suspend or resume process"
+        }
+        PrivilegedOperation::SchedulingState { .. } => "query process scheduling",
+        PrivilegedOperation::SetScheduling { .. } => "set process scheduling",
+        PrivilegedOperation::ProcessThreads { .. } => "list process threads",
+        PrivilegedOperation::WaitChains { .. } => "inspect process wait chains",
+        PrivilegedOperation::ProcessModules { .. } => "list process modules",
+        PrivilegedOperation::ProcessMemoryMap { .. } => "inspect process memory map",
+        PrivilegedOperation::TrimWorkingSet { .. } => "trim process working set",
+        PrivilegedOperation::CleanMemory { .. } => "clean system memory",
+        PrivilegedOperation::SyncBlockedPrograms { .. } => "sync blocked programs",
+        PrivilegedOperation::ThreadCpuSets { .. } => "query thread CPU sets",
+        PrivilegedOperation::ThreadAction { .. } => "control process thread",
+        PrivilegedOperation::DpcStart { .. } => "start DPC monitor",
+        PrivilegedOperation::DpcStop => "stop DPC monitor",
+        PrivilegedOperation::DpcSetThresholds { .. } => "set DPC thresholds",
+        PrivilegedOperation::DpcClearEvents => "clear DPC events",
+        PrivilegedOperation::DpcPoll => "poll DPC monitor",
+        PrivilegedOperation::DpcModules => "list DPC kernel modules",
+        PrivilegedOperation::DpcTweaksStatus => "query DPC latency tweaks",
+        PrivilegedOperation::ApplyDpcTweaks { .. } => "apply DPC latency tweaks",
+        PrivilegedOperation::RevertDpcTweaks => "revert DPC latency tweaks",
         PrivilegedOperation::ControlService { .. } => "control Windows service",
         PrivilegedOperation::ServiceStartType { .. } => "set service start type",
         PrivilegedOperation::DeleteService { .. } => "delete Windows service",
@@ -308,6 +320,9 @@ fn operation_name(operation: &PrivilegedOperation) -> &'static str {
             "set packaged service start type in registry"
         }
         PrivilegedOperation::CloseConnection { .. } => "close TCP connection",
+        PrivilegedOperation::SetStartupEnabled { enabled: true, .. } => "enable startup item",
+        PrivilegedOperation::SetStartupEnabled { enabled: false, .. } => "disable startup item",
+        PrivilegedOperation::DeleteStartupItem { .. } => "delete startup item",
     }
 }
 
@@ -321,15 +336,23 @@ pub fn privileged<T>(
     local: impl FnOnce() -> Result<T, ActionError>,
 ) -> Result<T, AppActionError> {
     let name = operation_name(&operation);
-    let guards = guards_itself(&operation);
+    let service = matches!(
+        operation,
+        PrivilegedOperation::ControlService { .. }
+            | PrivilegedOperation::DeleteService { .. }
+            | PrivilegedOperation::ServiceStartType { .. }
+            | PrivilegedOperation::ServiceStartTypeRegistry { .. }
+    );
     if elevated {
         return action_result(
             name,
             "local elevated",
-            guarded(guards, local().map_err(AppActionError::from)),
+            guarded(service, local().map_err(AppActionError::from)),
         );
     }
-    let routed = router.route(&operation).map_err(AppActionError::Routing);
+    let routed = router
+        .route(&operation)
+        .map_err(|e| AppActionError::Action(ActionError::Os(e)));
     let routed = action_result(name, "service routing", routed)?;
     let (source, with_rights) = match &routed {
         PrivilegedRoute::Absent => ("local fallback (no service)", false),
@@ -337,29 +360,7 @@ pub fn privileged<T>(
         PrivilegedRoute::Replied(_) => ("privileged service", true),
     };
     let result = settle(routed, replied, local);
-    action_result(name, source, guarded(guards && with_rights, result))
-}
-
-/// Whether a denial of `operation` with administrator rights (elevated, or
-/// through the service) means the target guards itself
-/// ([`AppActionError::AccessDeniedPrivileged`]): processes and services,
-/// which have texts that say so instead of suggesting rights already held.
-/// Closing a connection keeps the general denial.
-fn guards_itself(operation: &PrivilegedOperation) -> bool {
-    match operation {
-        PrivilegedOperation::Terminate { .. }
-        | PrivilegedOperation::Priority { .. }
-        | PrivilegedOperation::Efficiency { .. }
-        | PrivilegedOperation::IoPriority { .. }
-        | PrivilegedOperation::MemoryPriority { .. }
-        | PrivilegedOperation::CpuSets { .. }
-        | PrivilegedOperation::Suspend { .. }
-        | PrivilegedOperation::ControlService { .. }
-        | PrivilegedOperation::ServiceStartType { .. }
-        | PrivilegedOperation::DeleteService { .. }
-        | PrivilegedOperation::ServiceStartTypeRegistry { .. } => true,
-        PrivilegedOperation::CloseConnection { .. } => false,
-    }
+    action_result(name, source, guarded(service && with_rights, result))
 }
 
 /// What an action answers where nothing carries it out: never a success,
@@ -367,27 +368,6 @@ fn guards_itself(operation: &PrivilegedOperation) -> bool {
 #[cfg(not(windows))]
 fn unsupported<T>() -> Result<T, ActionError> {
     Err(ActionError::UnsupportedPlatform)
-}
-
-fn terminate_local(
-    pid: u32,
-    create_time: ProcessBirthMs,
-    force: bool,
-    quiet_denied: bool,
-) -> Result<(), ActionError> {
-    #[cfg(windows)]
-    {
-        if quiet_denied {
-            actions::terminate_quiet_denied(pid, create_time, force)
-        } else {
-            actions::terminate(pid, create_time, force)
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (pid, create_time, force, quiet_denied);
-        unsupported()
-    }
 }
 
 fn terminate(
@@ -401,37 +381,20 @@ fn terminate(
         return Err(AppActionError::Action(ActionError::Refused));
     }
     explorer::check_termination(pid).map_err(AppActionError::from)?;
-    // When running un-elevated, try terminating ordinary user-owned processes
-    // locally first so a stalled privileged service cannot block ending our own
-    // processes; escalate via the service only when local rights are denied.
-    #[cfg(windows)]
-    let preflight_err = if !elevated {
-        match terminate_local(pid, create_time, force, true) {
-            Ok(()) => return Ok(()),
-            Err(error @ (ActionError::NotFound | ActionError::Refused | ActionError::Critical)) => {
-                return action_result(
-                    "terminate process",
-                    "local",
-                    Err(AppActionError::Action(error)),
-                );
-            }
-            Err(error) => Some(error),
-        }
-    } else {
-        None
-    };
-    #[cfg(not(windows))]
-    let preflight_err: Option<ActionError> = None;
     privileged(
         elevated,
         router,
         PrivilegedOperation::Terminate { pid, create_time },
         done,
         || {
-            if let Some(error) = preflight_err {
-                Err(error)
-            } else {
-                terminate_local(pid, create_time, force, false)
+            #[cfg(windows)]
+            {
+                actions::terminate(pid, create_time, force)
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = (pid, create_time, force);
+                unsupported()
             }
         },
     )
@@ -465,45 +428,17 @@ pub fn kill_process_tree(
 ) -> Result<TreeKillReport, AppActionError> {
     explorer::check_termination(pid).map_err(AppActionError::from)?;
     #[cfg(windows)]
-    let result = {
-        let mut stalled_routing: Option<String> = None;
-        actions::terminate_tree_with(
-            pid,
-            ProcessBirthMs::from_raw(create_time),
-            |pid, created| {
-                if let Some(reason) = &stalled_routing {
-                    if pid == std::process::id() {
-                        return Err(AppActionError::Action(ActionError::Refused));
-                    }
-                    explorer::check_termination(pid).map_err(AppActionError::from)?;
-                    return match terminate_local(pid, created, false, true) {
-                        Ok(()) => Ok(()),
-                        Err(ActionError::AccessDenied) => action_result(
-                            "terminate process",
-                            "service routing",
-                            Err(AppActionError::Routing(reason.clone())),
-                        ),
-                        Err(error) => action_result(
-                            "terminate process",
-                            "local fallback (service stalled)",
-                            Err(AppActionError::from(error)),
-                        ),
-                    };
-                }
-                let res = terminate(elevated, router, pid, created, false);
-                if let Err(AppActionError::Routing(reason)) = &res {
-                    stalled_routing = Some(reason.clone());
-                }
-                res
-            },
-            |err| {
-                (
-                    matches!(err, AppActionError::Action(ActionError::CriticalityUnknown)),
-                    matches!(err, AppActionError::ServiceOutdated),
-                )
-            },
-        )
-    };
+    let result = actions::terminate_tree_with(
+        pid,
+        ProcessBirthMs::from_raw(create_time),
+        |pid, created| terminate(elevated, router, pid, created, false),
+        |err| {
+            (
+                matches!(err, AppActionError::Action(ActionError::CriticalityUnknown)),
+                matches!(err, AppActionError::ServiceOutdated),
+            )
+        },
+    );
     #[cfg(not(windows))]
     let result = {
         let _ = (elevated, router, pid, create_time);
@@ -652,40 +587,6 @@ pub fn set_memory_priority(
     result
 }
 
-pub fn set_cpu_sets(
-    elevated: bool,
-    sampler: &Sampler,
-    router: &dyn PrivilegeRouter,
-    pid: u32,
-    create_time: i64,
-    sets: CpuSets,
-) -> Result<(), AppActionError> {
-    let create_time = ProcessBirthMs::from_raw(create_time);
-    let result = privileged(
-        elevated,
-        router,
-        PrivilegedOperation::CpuSets {
-            pid,
-            create_time,
-            sets,
-        },
-        done,
-        || {
-            #[cfg(windows)]
-            {
-                actions::set_cpu_sets(pid, create_time, sets).map(|_| ())
-            }
-            #[cfg(not(windows))]
-            {
-                let _ = (pid, create_time, sets);
-                unsupported()
-            }
-        },
-    );
-    sampler.send(Control::Refresh);
-    result
-}
-
 pub fn set_suspended(
     elevated: bool,
     sampler: &Sampler,
@@ -772,25 +673,22 @@ pub fn debug_process(elevated: bool, pid: u32, create_time: i64) -> Result<(), A
     }
 }
 
-/// Performs `action` on the window `window` names (the one the menu showed),
-/// or without one on the process's front-most taskbar window.
 pub fn control_process_window(
     elevated: bool,
     sampler: &Sampler,
     shell: &dyn ShellPort,
     pid: u32,
     create_time: i64,
-    window: Option<isize>,
     action: WindowAction,
 ) -> Result<(), AppActionError> {
     if shell.windows_system_pointer_ignored() {
         return Err(AppActionError::Action(ActionError::Refused));
     }
     #[cfg(windows)]
-    let raw = app_windows::control(pid, ProcessBirthMs::from_raw(create_time), window, action);
+    let raw = app_windows::control(pid, ProcessBirthMs::from_raw(create_time), action);
     #[cfg(not(windows))]
     let raw = {
-        let _ = (pid, create_time, window);
+        let _ = (pid, create_time);
         unsupported()
     };
     let result = action_result(
@@ -808,46 +706,46 @@ pub fn reveal_in_explorer(shell: &dyn ShellPort, path: String) -> Result<(), Str
     shell.reveal_in_explorer(&path)
 }
 
-/// Switches the language at once; the change is left to save
-/// (`SettingsStore::save`) off the interface thread.
 pub fn set_language(
     store: &SettingsStore,
     shell: &dyn ShellPort,
     language: Language,
     apply_catalog: impl FnOnce(Locale),
-) -> Unsaved {
-    let unsaved = store.change(move |s| s.language = language);
+) -> Result<(), String> {
+    store
+        .update(|s| s.language = language)
+        .map_err(|e| e.to_string())?;
     apply_catalog(language.resolve());
     shell.apply_language();
-    unsaved
+    Ok(())
 }
 
-/// Switches the theme at once; the change is left to save
-/// (`SettingsStore::save`) off the interface thread.
-pub fn set_theme(store: &SettingsStore, shell: &dyn ShellPort, theme: Theme) -> Unsaved {
-    let unsaved = store.change(move |s| s.theme = theme);
+pub fn set_theme(store: &SettingsStore, shell: &dyn ShellPort, theme: Theme) -> Result<(), String> {
+    store
+        .update(|s| s.theme = theme)
+        .map_err(|e| e.to_string())?;
     shell.apply_theme(theme);
-    unsaved
+    Ok(())
 }
 
 pub fn complete_onboarding(store: &SettingsStore, version: u32) -> Result<(), String> {
     store
         .update(|s| s.onboarding = s.onboarding.max(version))
-        .map_err(|e| os_message::io_error(&e))?;
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
 pub fn set_whats_new(store: &SettingsStore, enabled: bool) -> Result<(), String> {
     store
         .update(|s| s.whats_new = enabled)
-        .map_err(|e| os_message::io_error(&e))?;
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
 pub fn set_update_notify(store: &SettingsStore, enabled: bool) -> Result<(), String> {
     store
         .update(|s| s.update_notify = enabled)
-        .map_err(|e| os_message::io_error(&e))?;
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -858,7 +756,7 @@ pub fn set_hardware_acceleration(
 ) -> Result<(), String> {
     let updated = store
         .update(|s| s.hardware_acceleration = enabled)
-        .map_err(|e| os_message::io_error(&e))?;
+        .map_err(|e| e.to_string())?;
     log::info!("hardware acceleration set; enabled={enabled}");
     graphics.apply(&updated);
     Ok(())
@@ -872,7 +770,7 @@ pub fn set_graphics_adapter(
 ) -> Result<(), String> {
     let updated = store
         .update(|s| s.graphics_adapter = adapter)
-        .map_err(|e| os_message::io_error(&e))?;
+        .map_err(|e| e.to_string())?;
     log::info!("graphics adapter set; adapter={log_id}");
     graphics.apply(&updated);
     Ok(())
@@ -882,7 +780,7 @@ pub fn note_version_seen(store: &SettingsStore, version: &str) -> Result<(), Str
     if store.get().seen_version != version {
         store
             .update(|s| s.seen_version = version.into())
-            .map_err(|e| os_message::io_error(&e))?;
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -890,134 +788,27 @@ pub fn note_version_seen(store: &SettingsStore, version: &str) -> Result<(), Str
 pub fn set_close_to_tray(store: &SettingsStore, value: bool) -> Result<(), String> {
     store
         .update(|s| s.close_to_tray = value)
-        .map_err(|e| os_message::io_error(&e))?;
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
-/// Exports current in-memory settings and preferences to `path`.
-pub fn export_config(
-    store: &SettingsStore,
-    preferences: &Preferences,
-    app_version: &str,
-    now: time::OffsetDateTime,
-    path: &Path,
-) -> Result<(), (TransferOp, TransferError)> {
-    let settings = store.get();
-    let bytes = transfer::export(&settings, preferences, app_version, now).map_err(|error| {
-        (
-            TransferOp::Export,
-            TransferError::from(std::io::Error::other(error)),
-        )
-    })?;
-    transfer::write_file(path, &bytes).map_err(|error| (TransferOp::Export, error))
-}
-
-/// Reads and validates a configuration file from `path` without modifying state.
-pub fn read_config_import(path: &Path) -> Result<ImportedConfig, (TransferOp, TransferError)> {
-    transfer::read_file(path).map_err(|error| (TransferOp::ImportRead, error))
-}
-
-/// Merges `imported` over `store`'s local-only fields and persists atomically,
-/// returning the pre-import settings snapshot for rollback if a later step fails.
-pub fn apply_imported_settings(
-    store: &SettingsStore,
-    imported: &Settings,
-) -> Result<Settings, (TransferOp, TransferError)> {
-    let mut previous = None;
-    store
-        .update(|current| {
-            previous = Some(current.clone());
-            *current = transfer::merge_settings(imported, current);
-        })
-        .map_err(|error| (TransferOp::ImportApply, TransferError::from(error)))?;
-    Ok(previous.expect("captured before update"))
-}
-
-/// Restores `previous` settings after a post-settings import step failed.
-pub fn rollback_imported_settings(store: &SettingsStore, previous: Settings) {
-    if let Err(error) = store.update(|current| *current = previous) {
-        argus_core::diagnostics::warn(
-            "rollback imported settings",
-            argus_core::diagnostics::io(&error),
-        );
-    }
-}
-
-/// Saves whether AI clients are answered; `apply` opens or closes the pipe.
-pub fn set_ai_access(
-    store: &SettingsStore,
-    value: bool,
-    apply: impl FnOnce(bool),
-) -> Result<(), String> {
-    store
-        .update(|s| s.ai_access = value)
-        .map_err(|e| os_message::io_error(&e))?;
-    apply(value);
-    Ok(())
-}
-
-/// Saves the tray's settings `patch` gives; the icon follows at once.
 pub fn set_tray(
     store: &SettingsStore,
     shell: &dyn ShellPort,
-    patch: TrayPatch,
+    icon: Option<TrayIcon>,
+    visible: Option<bool>,
 ) -> Result<(), String> {
     let saved = store
         .update(|s| {
-            if let Some(visible) = patch.visible {
+            if let Some(visible) = visible {
                 s.tray_visible = visible;
             }
-            if let Some(icon) = patch.icon {
+            if let Some(icon) = icon {
                 s.tray_icon = icon;
             }
-            if let Some(card) = patch.card {
-                s.tray_card = card;
-            }
-            if let Some(menu) = patch.menu {
-                s.tray_menu = menu;
-            }
         })
-        .map_err(|e| os_message::io_error(&e))?;
+        .map_err(|e| e.to_string())?;
     shell.apply_tray(&saved);
-    Ok(())
-}
-
-pub fn set_desktop_monitor(
-    store: &SettingsStore,
-    patch: DesktopMonitorPatch,
-) -> Result<(), String> {
-    if !patch.valid() {
-        return Err(tr!("app.invalidRequest"));
-    }
-    store
-        .update(|s| patch.apply(&mut s.desktop_monitor))
-        .map_err(|e| os_message::io_error(&e))?;
-    Ok(())
-}
-
-pub fn set_taskbar_monitor(
-    store: &SettingsStore,
-    shell: &dyn ShellPort,
-    patch: TaskbarMonitorPatch,
-) -> Result<(), String> {
-    if !patch.valid() {
-        return Err(tr!("app.invalidRequest"));
-    }
-    let saved = store
-        .update(|s| patch.apply(&mut s.taskbar_monitor))
-        .map_err(|e| os_message::io_error(&e))?;
-    shell.apply_taskbar_monitor(&saved.taskbar_monitor);
-    Ok(())
-}
-
-/// Validates and saves threshold overrides for monitor and tray colour bands.
-pub fn set_thresholds(store: &SettingsStore, patch: ThresholdsPatch) -> Result<(), String> {
-    if !patch.valid() {
-        return Err(tr!("app.invalidRequest"));
-    }
-    store
-        .update(|s| patch.apply(&mut s.thresholds))
-        .map_err(|e| os_message::io_error(&e))?;
     Ok(())
 }
 
@@ -1027,9 +818,8 @@ pub fn set_background_intervals(
     minimized: u64,
     tray: u64,
 ) -> Result<(), String> {
-    if ![minimized, tray]
-        .iter()
-        .all(|ms| BACKGROUND_INTERVALS.contains(ms))
+    if !BACKGROUND_INTERVALS.contains(&minimized)
+        || (!BACKGROUND_INTERVALS.contains(&tray) && !GOVERNOR_INTERVALS.contains(&tray))
     {
         return Err(tr!("host.invalidInterval"));
     }
@@ -1038,7 +828,7 @@ pub fn set_background_intervals(
             s.minimized_interval = minimized;
             s.tray_interval = tray;
         })
-        .map_err(|e| os_message::io_error(&e))?;
+        .map_err(|e| e.to_string())?;
     sampler.send(saved.background_intervals());
     Ok(())
 }
@@ -1050,11 +840,831 @@ pub fn set_rules(
     apply_rules: impl FnOnce(Vec<ProcessRule>),
 ) -> Result<(), String> {
     store
-        .update(|s| s.rules = rules.clone())
-        .map_err(|e| os_message::io_error(&e))?;
+        .update(|s| s.governor.active_mut().rules = rules.clone())
+        .map_err(|e| e.to_string())?;
     apply_rules(rules);
     sampler.send(Control::Refresh);
     Ok(())
+}
+
+// ---- Governor, Scheduling & DPC -------------------------------------------------
+
+fn default_gamemode_hotkey_str() -> &'static str {
+    DEFAULT_GAMEMODE_HOTKEY
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GovernorStateView<E> {
+    #[serde(flatten)]
+    pub settings: Governor,
+    /// Single source of truth from `Settings::tray_interval`.
+    pub tray_refresh_ms: u64,
+    pub gamemode_active: bool,
+    pub stats: HashMap<String, RuleStats>,
+    pub probalance_stats: ProBalanceStats,
+    pub memory_guard_stats: MemoryGuardStats,
+    pub events: Vec<GovernanceEvent>,
+    pub xlst: XlstStatus,
+    pub gamemode_hotkey_error: Option<E>,
+    #[serde(skip_deserializing, default = "default_gamemode_hotkey_str")]
+    pub default_gamemode_hotkey: &'static str,
+}
+
+impl<E> Default for GovernorStateView<E> {
+    fn default() -> Self {
+        Self {
+            settings: Governor::default(),
+            tray_refresh_ms: crate::settings::DEFAULT_BACKGROUND_INTERVAL,
+            gamemode_active: false,
+            stats: HashMap::new(),
+            probalance_stats: ProBalanceStats::default(),
+            memory_guard_stats: MemoryGuardStats::default(),
+            events: Vec::new(),
+            xlst: XlstStatus::default(),
+            gamemode_hotkey_error: None,
+            default_gamemode_hotkey: DEFAULT_GAMEMODE_HOTKEY,
+        }
+    }
+}
+
+pub fn governor_state_view<E>(
+    store: &SettingsStore,
+    gamemode_active: bool,
+    stats: HashMap<String, RuleStats>,
+    probalance_stats: ProBalanceStats,
+    gamemode_hotkey_error: Option<E>,
+) -> GovernorStateView<E> {
+    governor_state_view_full(
+        store,
+        gamemode_active,
+        stats,
+        probalance_stats,
+        MemoryGuardStats::default(),
+        Vec::new(),
+        XlstStatus::default(),
+        gamemode_hotkey_error,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn governor_state_view_full<E>(
+    store: &SettingsStore,
+    gamemode_active: bool,
+    stats: HashMap<String, RuleStats>,
+    probalance_stats: ProBalanceStats,
+    memory_guard_stats: MemoryGuardStats,
+    events: Vec<GovernanceEvent>,
+    xlst: XlstStatus,
+    gamemode_hotkey_error: Option<E>,
+) -> GovernorStateView<E> {
+    let saved = store.get();
+    GovernorStateView {
+        settings: saved.governor,
+        tray_refresh_ms: saved.tray_interval,
+        gamemode_active,
+        stats,
+        probalance_stats,
+        memory_guard_stats,
+        events,
+        xlst,
+        gamemode_hotkey_error,
+        default_gamemode_hotkey: DEFAULT_GAMEMODE_HOTKEY,
+    }
+}
+
+pub fn set_governor_profile(
+    store: &SettingsStore,
+    sampler: &Sampler,
+    profile: usize,
+    gamemode_active: bool,
+    sync_runner: impl FnOnce(Vec<ProcessRule>, ProBalanceConfig),
+) -> Result<(), String> {
+    if profile >= PROFILE_COUNT {
+        return Err(tr!("app.invalidRequest"));
+    }
+    let saved = store
+        .update(|s| s.governor.active_profile = profile)
+        .map_err(|e| e.to_string())?;
+    sync_runner(
+        saved.governor.rules(gamemode_active),
+        saved.governor.probalance,
+    );
+    sampler.send(Control::Refresh);
+    Ok(())
+}
+
+pub fn save_governor_profile(
+    store: &SettingsStore,
+    sampler: &Sampler,
+    mut profile: GovernorProfile,
+    gamemode_active: bool,
+    sync_runner: impl FnOnce(Vec<ProcessRule>, ProBalanceConfig),
+) -> Result<(), String> {
+    profile.validate_and_normalize()?;
+    let saved = store
+        .update(|s| *s.governor.active_mut() = profile)
+        .map_err(|e| e.to_string())?;
+    sync_runner(
+        saved.governor.rules(gamemode_active),
+        saved.governor.probalance,
+    );
+    sampler.send(Control::Refresh);
+    Ok(())
+}
+
+pub fn set_governor_intervals(
+    store: &SettingsStore,
+    sampler: &Sampler,
+    gui_refresh_ms: u64,
+    tray_refresh_ms: u64,
+) -> Result<(), String> {
+    if !GOVERNOR_INTERVALS.contains(&gui_refresh_ms)
+        || !GOVERNOR_INTERVALS.contains(&tray_refresh_ms)
+    {
+        return Err(tr!("host.invalidInterval"));
+    }
+    let saved = store
+        .update(|s| {
+            s.governor.gui_refresh_ms = gui_refresh_ms;
+            s.tray_interval = tray_refresh_ms;
+        })
+        .map_err(|e| e.to_string())?;
+    sampler.send(saved.background_intervals());
+    Ok(())
+}
+
+pub fn export_governor_profile(store: &SettingsStore, path: &Path) -> Result<(), String> {
+    let profile = store.get().governor.active().clone();
+    let bytes = serde_json::to_vec_pretty(&profile).map_err(|e| e.to_string())?;
+    crate::settings::write_atomic(path, &bytes).map_err(|e| e.to_string())
+}
+
+pub fn import_governor_profile(
+    store: &SettingsStore,
+    sampler: &Sampler,
+    path: &Path,
+    gamemode_active: bool,
+    sync_runner: impl FnOnce(Vec<ProcessRule>, ProBalanceConfig),
+) -> Result<(), String> {
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    if meta.len() > 2 * 1024 * 1024 {
+        return Err(tr!("app.invalidRequest"));
+    }
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let mut profile: GovernorProfile = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    profile.validate_and_normalize()?;
+    save_governor_profile(store, sampler, profile, gamemode_active, sync_runner)
+}
+
+pub fn set_gamemode_actions(
+    store: &SettingsStore,
+    on_enable: Vec<LaunchAction>,
+    on_disable: Vec<LaunchAction>,
+) -> Result<(), String> {
+    if on_enable.len() > 64 || on_disable.len() > 64 {
+        return Err(tr!("app.invalidRequest"));
+    }
+    store
+        .update(|s| {
+            s.governor.gamemode.on_enable = on_enable;
+            s.governor.gamemode.on_disable = on_disable;
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn set_probalance_config(
+    store: &SettingsStore,
+    sampler: &Sampler,
+    mut config: ProBalanceConfig,
+    gamemode_active: bool,
+    sync_runner: impl FnOnce(Vec<ProcessRule>, ProBalanceConfig),
+) -> Result<(), String> {
+    config.normalize();
+    let saved = store
+        .update(|s| s.governor.probalance = config)
+        .map_err(|e| e.to_string())?;
+    sync_runner(
+        saved.governor.rules(gamemode_active),
+        saved.governor.probalance,
+    );
+    sampler.send(Control::Refresh);
+    Ok(())
+}
+
+pub fn set_memory_guard_config(
+    store: &SettingsStore,
+    sampler: &Sampler,
+    mut config: MemoryGuardConfig,
+    gamemode_active: bool,
+    sync_runner: impl FnOnce(Vec<ProcessRule>, ProBalanceConfig, MemoryGuardConfig, bool),
+) -> Result<(), String> {
+    config.normalize();
+    let saved = store
+        .update(|s| s.governor.memory_guard = config)
+        .map_err(|e| e.to_string())?;
+    sync_runner(
+        saved.governor.rules(gamemode_active),
+        saved.governor.probalance,
+        saved.governor.memory_guard,
+        saved.governor.dry_run,
+    );
+    sampler.send(Control::Refresh);
+    Ok(())
+}
+
+pub fn sync_blocked_programs(
+    elevated: bool,
+    router: &dyn PrivilegeRouter,
+    blocked: Vec<String>,
+    active: bool,
+) -> Result<(), AppActionError> {
+    let normalized = if blocked.is_empty() {
+        Vec::new()
+    } else {
+        argus_core::block::normalize_blocked_list(&blocked).map_err(AppActionError::from)?
+    };
+    let local_blocked = normalized.clone();
+    privileged(
+        elevated,
+        router,
+        PrivilegedOperation::SyncBlockedPrograms {
+            blocked: normalized,
+            active,
+        },
+        done,
+        || {
+            let exe = std::env::current_exe().map_err(|e| ActionError::Os(e.to_string()))?;
+            argus_core::block::sync_blocked_programs(&local_blocked, &exe, active)
+        },
+    )
+}
+
+pub fn set_governor_dry_run(
+    elevated: bool,
+    store: &SettingsStore,
+    sampler: &Sampler,
+    router: &dyn PrivilegeRouter,
+    dry_run: bool,
+    gamemode_active: bool,
+    sync_runner: impl FnOnce(Vec<ProcessRule>, ProBalanceConfig, MemoryGuardConfig, bool),
+) -> Result<(), String> {
+    let saved = store
+        .update(|s| s.governor.dry_run = dry_run)
+        .map_err(|e| e.to_string())?;
+    sync_runner(
+        saved.governor.rules(gamemode_active),
+        saved.governor.probalance,
+        saved.governor.memory_guard,
+        saved.governor.dry_run,
+    );
+    // Clean up IFEO blocks when entering dry_run (`active = false`), or re-apply when leaving it.
+    if !saved.governor.blocked_programs.is_empty() || dry_run {
+        let _ = sync_blocked_programs(
+            elevated,
+            router,
+            saved.governor.blocked_programs.clone(),
+            !dry_run,
+        );
+    }
+    sampler.send(Control::Refresh);
+    Ok(())
+}
+
+pub fn set_blocked_programs(
+    elevated: bool,
+    store: &SettingsStore,
+    router: &dyn PrivilegeRouter,
+    blocked: Vec<String>,
+) -> Result<(), AppActionError> {
+    let normalized = argus_core::block::normalize_blocked_list(&blocked)?;
+    let dry_run = store.get().governor.dry_run;
+    sync_blocked_programs(elevated, router, normalized.clone(), !dry_run)?;
+    store
+        .update(|s| s.governor.blocked_programs = normalized)
+        .map_err(|e| AppActionError::Message(e.to_string()))?;
+    Ok(())
+}
+
+pub fn governance_events(
+    runner: &argus_service::RuleRunner,
+    from: Option<i64>,
+    to: Option<i64>,
+) -> Vec<GovernanceEvent> {
+    runner.events_in_range(from, to)
+}
+
+pub fn clear_governance_events(runner: &argus_service::RuleRunner) {
+    runner.clear_events();
+}
+
+pub fn xlst_status(processes: &[ProcessRow]) -> XlstStatus {
+    xlst::inspect_xlst(processes)
+}
+
+pub fn xlst_open_main() -> Result<(), AppActionError> {
+    action_result(
+        "open XLST-ACE main window",
+        "local",
+        xlst::open_main().map_err(AppActionError::from),
+    )
+}
+
+pub fn xlst_open_gamemode() -> Result<(), AppActionError> {
+    action_result(
+        "open XLST-ACE GameMode window",
+        "local",
+        xlst::open_gamemode().map_err(AppActionError::from),
+    )
+}
+
+pub fn xlst_clean_memory() -> Result<(), AppActionError> {
+    action_result(
+        "trigger XLST-ACE memory clean",
+        "local",
+        xlst::trigger_clean_memory().map_err(AppActionError::from),
+    )
+}
+
+/// Switches Game Mode ON or OFF, updating active scheduling rules (which
+/// automatically restores `OriginalProcessState` on exit) and running any
+/// configured `on_enable` / `on_disable` launch actions. Returns any launch errors.
+pub fn apply_gamemode_transition(
+    store: &SettingsStore,
+    sampler: &Sampler,
+    gamemode_flag: &AtomicBool,
+    enabled: bool,
+    sync_runner: impl FnOnce(Vec<ProcessRule>, ProBalanceConfig),
+) -> Vec<String> {
+    let previous = gamemode_flag.swap(enabled, Ordering::AcqRel);
+    let mut errors = Vec::new();
+    if previous != enabled {
+        let saved = store.get();
+        sync_runner(saved.governor.rules(enabled), saved.governor.probalance);
+        sampler.send(Control::Refresh);
+        let actions = if enabled {
+            saved.governor.gamemode.on_enable
+        } else {
+            saved.governor.gamemode.on_disable
+        };
+        for action in actions {
+            if let Err(error) = argus_core::rules::launch_action(&action) {
+                argus_core::diagnostics::warn(
+                    "game mode launch action",
+                    argus_core::diagnostics::io(&error),
+                );
+                errors.push(error.to_string());
+            }
+        }
+    }
+    errors
+}
+
+pub fn cpu_topology() -> CpuTopology {
+    scheduling::topology()
+}
+
+pub fn scheduling_state(
+    elevated: bool,
+    router: &dyn PrivilegeRouter,
+    pid: u32,
+    create_time: i64,
+) -> SchedulingState {
+    let birth = ProcessBirthMs::from_raw(create_time);
+    if !elevated
+        && let Ok(PrivilegedRoute::Replied(reply)) =
+            router.route(&PrivilegedOperation::SchedulingState {
+                pid,
+                create_time: birth,
+            })
+        && let PrivilegedReply::Scheduling(state) = *reply
+    {
+        return *state;
+    }
+    scheduling::query(pid, birth)
+}
+
+pub fn set_scheduling(
+    elevated: bool,
+    sampler: &Sampler,
+    router: &dyn PrivilegeRouter,
+    pid: u32,
+    create_time: i64,
+    change: SchedulingChange,
+) -> Result<(), AppActionError> {
+    let birth = ProcessBirthMs::from_raw(create_time);
+    let local_change = change.clone();
+    let result = privileged(
+        elevated,
+        router,
+        PrivilegedOperation::SetScheduling {
+            pid,
+            create_time: birth,
+            change,
+        },
+        done,
+        || scheduling::apply_change(&local_change, pid, birth),
+    );
+    sampler.send(Control::Refresh);
+    result
+}
+
+pub fn set_process_suspension(
+    elevated: bool,
+    sampler: &Sampler,
+    router: &dyn PrivilegeRouter,
+    pid: u32,
+    create_time: i64,
+    resume: bool,
+    tree: bool,
+) -> Result<(), AppActionError> {
+    if !resume && pid == std::process::id() {
+        return Err(AppActionError::Action(ActionError::Refused));
+    }
+    let birth = ProcessBirthMs::from_raw(create_time);
+    let result = privileged(
+        elevated,
+        router,
+        PrivilegedOperation::SuspendProcess {
+            pid,
+            create_time: birth,
+            resume,
+            tree,
+        },
+        done,
+        || match (resume, tree) {
+            (false, false) => scheduling::suspend(pid, birth),
+            (true, false) => scheduling::resume(pid, birth),
+            (false, true) => scheduling::suspend_tree(pid, birth),
+            (true, true) => scheduling::resume_tree(pid, birth),
+        },
+    );
+    sampler.send(Control::Refresh);
+    result
+}
+
+pub fn process_threads(
+    elevated: bool,
+    router: &dyn PrivilegeRouter,
+    pid: u32,
+    create_time: i64,
+) -> Result<Vec<ThreadRow>, AppActionError> {
+    let birth = ProcessBirthMs::from_raw(create_time);
+    privileged(
+        elevated,
+        router,
+        PrivilegedOperation::ProcessThreads {
+            pid,
+            create_time: birth,
+        },
+        |reply| match reply {
+            PrivilegedReply::Threads(rows) => Some(rows),
+            _ => None,
+        },
+        || scheduling::threads(pid, birth),
+    )
+}
+
+pub fn wait_chains(
+    elevated: bool,
+    router: &dyn PrivilegeRouter,
+    pid: u32,
+    create_time: i64,
+) -> Result<WaitChainReport, AppActionError> {
+    if pid <= 4 || pid == std::process::id() {
+        return Err(AppActionError::Action(ActionError::Refused));
+    }
+    let birth = ProcessBirthMs::from_raw(create_time);
+    privileged(
+        elevated,
+        router,
+        PrivilegedOperation::WaitChains {
+            pid,
+            create_time: birth,
+        },
+        |reply| match reply {
+            PrivilegedReply::WaitChains(report) => Some(*report),
+            _ => None,
+        },
+        || inspect::wait_chains(pid, birth),
+    )
+}
+
+pub fn process_modules(
+    elevated: bool,
+    router: &dyn PrivilegeRouter,
+    pid: u32,
+    create_time: i64,
+) -> Result<Vec<ProcessModule>, AppActionError> {
+    let birth = ProcessBirthMs::from_raw(create_time);
+    privileged(
+        elevated,
+        router,
+        PrivilegedOperation::ProcessModules {
+            pid,
+            create_time: birth,
+        },
+        |reply| match reply {
+            PrivilegedReply::ProcessModules(modules) => Some(modules),
+            _ => None,
+        },
+        || inspect::process_modules(pid, birth),
+    )
+}
+
+pub fn process_memory_map(
+    elevated: bool,
+    router: &dyn PrivilegeRouter,
+    pid: u32,
+    create_time: i64,
+) -> Result<MemoryMapReport, AppActionError> {
+    let birth = ProcessBirthMs::from_raw(create_time);
+    privileged(
+        elevated,
+        router,
+        PrivilegedOperation::ProcessMemoryMap {
+            pid,
+            create_time: birth,
+        },
+        |reply| match reply {
+            PrivilegedReply::MemoryMap(report) => Some(*report),
+            _ => None,
+        },
+        || inspect::process_memory_map(pid, birth),
+    )
+}
+
+pub fn process_handles(
+    pid: u32,
+    create_time: i64,
+) -> Result<ProcessHandleReport, AppActionError> {
+    let birth = ProcessBirthMs::from_raw(create_time);
+    Ok(inspect::process_handles(pid, birth)?)
+}
+
+pub fn process_files(pid: u32, create_time: i64) -> Result<ProcessFileReport, AppActionError> {
+    let birth = ProcessBirthMs::from_raw(create_time);
+    Ok(inspect::process_files(pid, birth)?)
+}
+
+pub fn clean_memory(
+    elevated: bool,
+    sampler: &Sampler,
+    router: &dyn PrivilegeRouter,
+    preset: argus_core::memory::MemoryCleanPreset,
+    targets: argus_core::memory::MemoryCleanTargets,
+) -> Result<argus_core::memory::MemoryCleanReport, AppActionError> {
+    if !targets.any() {
+        return Err(AppActionError::Action(ActionError::Refused));
+    }
+    let result = privileged(
+        elevated,
+        router,
+        PrivilegedOperation::CleanMemory { preset, targets },
+        |reply| match reply {
+            PrivilegedReply::MemoryClean(report) => Some(*report),
+            _ => None,
+        },
+        || {
+            #[cfg(windows)]
+            {
+                Ok(argus_core::memory::clean_system_memory(preset, targets))
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = (preset, targets);
+                unsupported()
+            }
+        },
+    );
+    sampler.send(Control::Refresh);
+    result
+}
+
+pub fn dpc_tweaks_status(
+    elevated: bool,
+    router: &dyn PrivilegeRouter,
+) -> Result<Vec<DpcTweakState>, AppActionError> {
+    privileged(
+        elevated,
+        router,
+        PrivilegedOperation::DpcTweaksStatus,
+        |reply| match reply {
+            PrivilegedReply::DpcTweaks(states) => Some(states),
+            _ => None,
+        },
+        || Ok(argus_core::dpc_tweaks::dpc_tweak_states()),
+    )
+}
+
+pub fn apply_dpc_tweaks(
+    elevated: bool,
+    router: &dyn PrivilegeRouter,
+    targets: DpcTweakTargets,
+) -> Result<DpcTweakReport, AppActionError> {
+    if !targets.any() {
+        return Err(AppActionError::Action(ActionError::Refused));
+    }
+    privileged(
+        elevated,
+        router,
+        PrivilegedOperation::ApplyDpcTweaks { targets },
+        |reply| match reply {
+            PrivilegedReply::DpcTweakReport(report) => Some(*report),
+            _ => None,
+        },
+        || {
+            #[cfg(windows)]
+            {
+                Ok(argus_core::dpc_tweaks::apply_dpc_tweaks(targets))
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = targets;
+                unsupported()
+            }
+        },
+    )
+}
+
+pub fn revert_dpc_tweaks(
+    elevated: bool,
+    router: &dyn PrivilegeRouter,
+) -> Result<DpcTweakReport, AppActionError> {
+    privileged(
+        elevated,
+        router,
+        PrivilegedOperation::RevertDpcTweaks,
+        |reply| match reply {
+            PrivilegedReply::DpcTweakReport(report) => Some(*report),
+            _ => None,
+        },
+        || {
+            #[cfg(windows)]
+            {
+                Ok(argus_core::dpc_tweaks::revert_dpc_tweaks())
+            }
+            #[cfg(not(windows))]
+            {
+                unsupported()
+            }
+        },
+    )
+}
+
+pub fn trim_working_set(
+    elevated: bool,
+    sampler: &Sampler,
+    router: &dyn PrivilegeRouter,
+    pid: u32,
+    create_time: i64,
+) -> Result<u64, AppActionError> {
+    if pid <= 4 || pid == std::process::id() {
+        return Err(AppActionError::Action(ActionError::Refused));
+    }
+    let birth = ProcessBirthMs::from_raw(create_time);
+    let result = privileged(
+        elevated,
+        router,
+        PrivilegedOperation::TrimWorkingSet {
+            pid,
+            create_time: birth,
+        },
+        |reply| match reply {
+            PrivilegedReply::ReclaimedBytes(bytes) => Some(bytes),
+            _ => None,
+        },
+        || {
+            #[cfg(windows)]
+            {
+                actions::trim_working_set(pid, birth)
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = birth;
+                unsupported()
+            }
+        },
+    );
+    sampler.send(Control::Refresh);
+    result
+}
+
+pub fn thread_cpu_sets(
+    elevated: bool,
+    router: &dyn PrivilegeRouter,
+    pid: u32,
+    create_time: i64,
+    tid: u32,
+) -> Result<Vec<u32>, AppActionError> {
+    let birth = ProcessBirthMs::from_raw(create_time);
+    privileged(
+        elevated,
+        router,
+        PrivilegedOperation::ThreadCpuSets {
+            pid,
+            create_time: birth,
+            tid,
+        },
+        |reply| match reply {
+            PrivilegedReply::CpuSets(sets) => Some(sets),
+            _ => None,
+        },
+        || scheduling::thread_cpu_sets(pid, birth, tid),
+    )
+}
+
+pub fn control_thread(
+    elevated: bool,
+    router: &dyn PrivilegeRouter,
+    pid: u32,
+    create_time: i64,
+    tid: u32,
+    action: ThreadAction,
+) -> Result<(), AppActionError> {
+    if pid == std::process::id()
+        && matches!(action, ThreadAction::Suspend | ThreadAction::Terminate)
+    {
+        return Err(AppActionError::Action(ActionError::Refused));
+    }
+    let birth = ProcessBirthMs::from_raw(create_time);
+    let local_action = action.clone();
+    privileged(
+        elevated,
+        router,
+        PrivilegedOperation::ThreadAction {
+            pid,
+            create_time: birth,
+            tid,
+            action,
+        },
+        done,
+        || scheduling::apply_thread(&local_action, pid, birth, tid),
+    )
+}
+
+pub fn dpc_start(
+    store: &SettingsStore,
+    dpc: &DpcSession,
+    router: &dyn PrivilegeRouter,
+) -> DpcSessionState {
+    let saved = store.get();
+    dpc.start(router, saved.dpc_thresholds, saved.dpc_background)
+}
+
+pub fn dpc_stop(dpc: &DpcSession, router: &dyn PrivilegeRouter) {
+    dpc.stop(router);
+}
+
+pub fn dpc_poll(store: &SettingsStore, dpc: &DpcSession, router: &dyn PrivilegeRouter) -> DpcPoll {
+    let saved = store.get();
+    dpc.poll(router, saved.dpc_thresholds, saved.dpc_background)
+}
+
+pub fn dpc_modules(dpc: &DpcSession, router: &dyn PrivilegeRouter) -> Vec<DpcModule> {
+    dpc.modules(router)
+}
+
+pub fn dpc_clear(dpc: &DpcSession, router: &dyn PrivilegeRouter) {
+    dpc.clear_events(router);
+}
+
+pub fn set_dpc_thresholds(
+    store: &SettingsStore,
+    dpc: &DpcSession,
+    router: &dyn PrivilegeRouter,
+    mut thresholds: DpcThresholds,
+) -> Result<(), String> {
+    thresholds.normalize();
+    store
+        .update(|s| s.dpc_thresholds = thresholds)
+        .map_err(|e| e.to_string())?;
+    dpc.set_thresholds(router, thresholds);
+    Ok(())
+}
+
+pub fn set_dpc_background(
+    store: &SettingsStore,
+    dpc: &DpcSession,
+    router: &dyn PrivilegeRouter,
+    enabled: bool,
+) -> Result<(), String> {
+    let saved = store
+        .update(|s| s.dpc_background = enabled)
+        .map_err(|e| e.to_string())?;
+    dpc.sync_background(router, saved.dpc_thresholds, enabled);
+    Ok(())
+}
+
+pub fn dpc_set_window_active(
+    store: &SettingsStore,
+    dpc: &DpcSession,
+    router: &dyn PrivilegeRouter,
+    active: bool,
+) -> Option<DpcSessionState> {
+    let saved = store.get();
+    dpc.set_window_active(router, saved.dpc_thresholds, saved.dpc_background, active)
 }
 
 // ---- History --------------------------------------------------------------------
@@ -1106,7 +1716,6 @@ pub fn history_usage(store: &SettingsStore, location: &HistoryLocation<'_>) -> H
         dir: path.display().to_string(),
         default_dir: location.default.display().to_string(),
         custom: path != location.default,
-        not_saved: history::write_failure(&path),
     }
 }
 
@@ -1125,15 +1734,9 @@ pub enum HistoryCommandError {
     SamplerStalled,
     Save,
     Directory,
-    /// This run is elevated and can write the folder, but Argus started with
-    /// the account's standard rights could not (GitHub issue 327).
-    StandardRights,
     Move,
     Open,
     Clear,
-    /// The saved settings could not be read at start
-    /// (`SettingsStore::unread`): the folder they name is unknown.
-    SettingsUnread,
 }
 
 pub fn watch_process(
@@ -1184,7 +1787,7 @@ pub fn set_history_enabled(
     let path = location.write();
     store
         .update(|s| s.history = enabled)
-        .map_err(|e| os_message::io_error(&e))?;
+        .map_err(|e| e.to_string())?;
     sampler.send(Control::SetHistoryDir(
         (enabled && location.recording_allowed).then(|| path.clone()),
     ));
@@ -1213,20 +1816,13 @@ pub fn set_history_options(
     Ok(())
 }
 
-/// Changes the history folder, moving the records along when asked. What
-/// the folder given up kept of them is told back.
 pub fn history_move(
     store: &SettingsStore,
     sampler: &Sampler,
     location: &HistoryLocation<'_>,
     dir: String,
     move_records: bool,
-) -> Result<Option<HistoryLeftBehind>, HistoryCommandError> {
-    // The folder in use stands in for the one the unread settings name:
-    // nothing moves from it.
-    if store.unread() {
-        return Err(HistoryCommandError::SettingsUnread);
-    }
+) -> Result<(), HistoryCommandError> {
     let mut current = location.write();
     let saved = store.get();
     let requested = (!dir.is_empty()).then(|| PathBuf::from(dir));
@@ -1238,23 +1834,13 @@ pub fn history_move(
         store
             .update(|s| s.history_dir = None)
             .map_err(|_| HistoryCommandError::Save)?;
-        return Ok(None);
+        return Ok(());
     }
     let destination = history::select_directory(&current, location.default, requested.as_deref())
         .map_err(|e| {
-        if history::denied_to_standard_rights(&e) {
-            argus_core::diagnostics::file_failure(
-                "history directory denied to standard rights",
-                &destination,
-                &e,
-            );
-            HistoryCommandError::StandardRights
-        } else {
-            argus_core::diagnostics::file_failure("history validate directory", &destination, &e);
-            HistoryCommandError::Directory
-        }
+        argus_core::diagnostics::file_failure("history validate directory", &destination, &e);
+        HistoryCommandError::Directory
     })?;
-    let previous = current.clone();
     StorageController::pause_history(
         sampler,
         &current,
@@ -1271,9 +1857,9 @@ pub fn history_move(
             .inspect_err(|_| save_failed = true)
     };
     let result = if move_records {
-        history::move_records(&current, &destination, save).map(|moved| moved.left_behind)
+        history::move_records(&current, &destination, save)
     } else {
-        save().map(|_| 0)
+        save()
     };
     if result.is_ok() {
         *current = destination;
@@ -1286,7 +1872,7 @@ pub fn history_move(
         saved.history_options(),
         move_records || result.is_err(),
     );
-    let left_behind = result.map_err(|e| {
+    result.map_err(|e| {
         argus_core::diagnostics::file_failure("history move", &current, &e);
         if save_failed {
             HistoryCommandError::Save
@@ -1294,10 +1880,7 @@ pub fn history_move(
             HistoryCommandError::Move
         }
     })?;
-    Ok((left_behind > 0).then(|| HistoryLeftBehind {
-        dir: previous.display().to_string(),
-        files: left_behind,
-    }))
+    Ok(())
 }
 
 pub fn history_open_dir(shell: &dyn ShellPort, dir: &Path) -> Result<(), HistoryCommandError> {
@@ -1311,10 +1894,9 @@ pub fn set_kernel_sensors(
     sampler: &Sampler,
     router: &dyn PrivilegeRouter,
     enabled: bool,
-    replace: bool,
-) -> Result<(), KernelSensorError> {
+) -> Result<(), String> {
     if SENSOR_CHANGE.swap(true, Ordering::AcqRel) {
-        return Err(tr!("sensorSetup.busy").into());
+        return Err(tr!("sensorSetup.busy"));
     }
     struct Change;
     impl Drop for Change {
@@ -1324,33 +1906,20 @@ pub fn set_kernel_sensors(
     }
     let _change = Change;
     if enabled {
-        router
-            .ensure_kernel_sensors_ready(replace)
-            .inspect_err(|error| {
-                if error.reboot_required
-                    && let Err(e) = store.update(|settings| settings.sensor_setup_pending = true)
-                {
-                    argus_core::diagnostics::warn(
-                        "sensor setup reminder save",
-                        format!("kind={:?}", e.kind()),
-                    );
-                }
-                argus_core::diagnostics::warn(
-                    "kernel sensor preparation failed",
-                    format!(
-                        "{}; replace={replace}; PawnIO state after failure: {}",
-                        argus_core::diagnostics::failure(&error.message),
-                        router.kernel_sensors_diagnostic_status()
-                    ),
-                );
-            })?;
+        router.ensure_kernel_sensors_ready().inspect_err(|error| {
+            argus_core::diagnostics::warn(
+                "kernel sensor preparation failed",
+                format!(
+                    "{}; PawnIO state after failure: {}",
+                    argus_core::diagnostics::failure(error),
+                    router.kernel_sensors_diagnostic_status()
+                ),
+            );
+        })?;
     }
     store
-        .update(|s| {
-            s.kernel_sensors = enabled;
-            s.sensor_setup_pending = false;
-        })
-        .map_err(|e| os_message::io_error(&e))?;
+        .update(|s| s.kernel_sensors = enabled)
+        .map_err(|e| e.to_string())?;
     sampler.send(Control::SetKernelSensors(enabled));
     Ok(())
 }
@@ -1360,11 +1929,6 @@ pub fn clear_history(
     sampler: &Sampler,
     location: &HistoryLocation<'_>,
 ) -> Result<(), HistoryCommandError> {
-    // The folder in use stands in for the one the unread settings name:
-    // what it holds is not this history to clear.
-    if store.unread() {
-        return Err(HistoryCommandError::SettingsUnread);
-    }
     let path = location.write();
     let saved = store.get();
     StorageController::clear_history(
@@ -1386,56 +1950,18 @@ pub fn quit(shell: &dyn ShellPort) {
 
 // ---- Web links & folders --------------------------------------------------------
 
-/// The website's page at `path` in the language `locale`: Simplified Chinese
-/// at the root and every other language in its own folder.
-pub fn website_page(homepage: &str, locale: Locale, path: &str) -> String {
-    let folder = match locale {
-        Locale::ZhCn => "",
-        Locale::ZhTw => "/zh-TW",
-        Locale::EnUs => "/en",
-        Locale::EsEs => "/es",
-        Locale::DeDe => "/de",
-        Locale::JaJp => "/ja",
-        Locale::KoKr => "/ko",
-        Locale::FrFr => "/fr",
-        Locale::RuRu => "/ru",
-        Locale::TrTr => "/tr",
-        Locale::UkUa => "/uk",
-        Locale::PtBr | Locale::HeIl | Locale::ArSa => "/en",
-    };
-    format!("{}{folder}{path}", homepage.trim_end_matches('/'))
-}
-
-pub fn homepage() -> &'static str {
-    manifest()["homepage"].as_str().expect("project homepage")
-}
-
-/// A project destination named by the interface. Unknown names and arbitrary
-/// URLs are rejected.
-pub fn project_page(
-    homepage: &str,
-    repository: &str,
-    locale: Locale,
-    page: &str,
-) -> Option<String> {
-    let docs = if matches!(locale, Locale::ZhCn | Locale::ZhTw) {
-        "/docs"
-    } else {
-        "/en/docs"
-    };
+/// The address of one of the pages the About page's repository card leads to,
+/// by the name the interface gives it; `None` for any other name, so the
+/// interface can only open these.
+pub fn project_page(repository: &str, page: &str) -> Option<String> {
+    let repository = repository.trim_end_matches('/');
+    if repository.is_empty() {
+        return None;
+    }
     Some(match page {
-        "download" => website_page(homepage, locale, "/download/"),
-        "changelog" => website_page(homepage, locale, "/changelog/"),
-        "guide" => format!("{}{docs}/guide/", homepage.trim_end_matches('/')),
-        "aiAccess" => format!(
-            "{}{docs}/guide/settings/ai-access/",
-            homepage.trim_end_matches('/')
-        ),
-        // The issue forms, with the questions forum and the guide among them.
         "issues" => format!("{repository}/issues/new/choose"),
         "discussions" => format!("{repository}/discussions"),
         "releases" => format!("{repository}/releases"),
-        "discord" => manifest()["community"]["discord"].as_str()?.to_owned(),
         _ => return None,
     })
 }
@@ -1444,20 +1970,12 @@ pub fn open_sensor_driver_page(shell: &dyn ShellPort) -> Result<(), String> {
     shell.open_url("https://pawnio.eu/")
 }
 
-pub fn open_homepage(shell: &dyn ShellPort) -> Result<(), String> {
-    shell.open_url(&website_page(homepage(), argus_core::i18n::locale(), "/"))
-}
-
 pub fn open_repository(shell: &dyn ShellPort, repository: &str) -> Result<(), String> {
     shell.open_url(repository)
 }
 
-pub fn open_download_page(shell: &dyn ShellPort) -> Result<(), String> {
-    shell.open_url(&website_page(
-        homepage(),
-        argus_core::i18n::locale(),
-        "/download/",
-    ))
+pub fn open_upstream_repository(shell: &dyn ShellPort) -> Result<(), String> {
+    shell.open_url(crate::config::upstream_repository())
 }
 
 pub fn open_project_page(
@@ -1465,29 +1983,16 @@ pub fn open_project_page(
     repository: &str,
     page: String,
 ) -> Result<(), String> {
-    let url = project_page(homepage(), repository, argus_core::i18n::locale(), &page)
-        .ok_or_else(|| format!("unknown project page {page}"))?;
+    let url =
+        project_page(repository, &page).ok_or_else(|| format!("unknown project page {page}"))?;
     shell.open_url(&url)
 }
 
 pub fn open_latest_release(shell: &dyn ShellPort, repository: &str) -> Result<(), String> {
-    shell.open_url(&format!("{repository}/releases/latest"))
-}
-
-pub fn open_community(shell: &dyn ShellPort) -> Result<(), String> {
-    shell.open_url(
-        manifest()["community"]["url"]
-            .as_str()
-            .expect("community URL"),
-    )
-}
-
-pub fn open_channel(shell: &dyn ShellPort) -> Result<(), String> {
-    shell.open_url(
-        manifest()["community"]["channel"]
-            .as_str()
-            .expect("channel URL"),
-    )
+    shell.open_url(&format!(
+        "{}/releases/latest",
+        repository.trim_end_matches('/')
+    ))
 }
 
 pub fn open_log_dir(shell: &dyn ShellPort, app_log_dir: &Path) -> Result<(), String> {
@@ -1547,7 +2052,7 @@ pub fn control_service(
     result
 }
 
-pub fn set_service_start_type(
+fn apply_service_start_type(
     elevated: bool,
     router: &dyn PrivilegeRouter,
     services: &ServiceCatalog,
@@ -1580,11 +2085,41 @@ pub fn set_service_start_type(
     )
 }
 
+fn forget_disabled_startup_service(store: &SettingsStore, name: &str) {
+    if store
+        .get()
+        .disabled_startup_services
+        .keys()
+        .any(|k| k.eq_ignore_ascii_case(name))
+    {
+        let _ = store.update(|s| {
+            s.disabled_startup_services
+                .retain(|k, _| !k.eq_ignore_ascii_case(name));
+        });
+    }
+}
+
+pub fn set_service_start_type(
+    elevated: bool,
+    router: &dyn PrivilegeRouter,
+    services: &ServiceCatalog,
+    store: &SettingsStore,
+    name: String,
+    start_type: StartType,
+) -> Result<(), AppActionError> {
+    let result = apply_service_start_type(elevated, router, services, name.clone(), start_type);
+    if result.is_ok() {
+        forget_disabled_startup_service(store, &name);
+    }
+    result
+}
+
 pub fn delete_service(
     elevated: bool,
     sampler: &Sampler,
     router: &dyn PrivilegeRouter,
     services: &ServiceCatalog,
+    store: &SettingsStore,
     name: String,
 ) -> Result<ServiceDeletion, AppActionError> {
     let result = if router.is_own_service(&name) {
@@ -1616,6 +2151,9 @@ pub fn delete_service(
             },
         )
     };
+    if result.is_ok() {
+        forget_disabled_startup_service(store, &name);
+    }
     sampler.send(Control::Refresh);
     #[cfg(windows)]
     let pending = argus_core::services::remains(&name);
@@ -1628,6 +2166,7 @@ pub fn set_service_start_type_registry(
     elevated: bool,
     router: &dyn PrivilegeRouter,
     services: &ServiceCatalog,
+    store: &SettingsStore,
     name: String,
     start_type: StartType,
 ) -> Result<(), AppActionError> {
@@ -1638,7 +2177,7 @@ pub fn set_service_start_type_registry(
     router
         .validate_operation(&operation)
         .map_err(AppActionError::from)?;
-    privileged(
+    let result = privileged(
         elevated,
         router,
         operation,
@@ -1658,57 +2197,212 @@ pub fn set_service_start_type_registry(
                 unsupported()
             }
         },
-    )
+    );
+    if result.is_ok() {
+        forget_disabled_startup_service(store, &name);
+    }
+    result
 }
 
 pub fn open_services_console(shell: &dyn ShellPort) -> Result<(), String> {
     shell.open_services_console()
 }
 
-pub fn list_startup(meta: &argus_core::MetaStore) -> Vec<StartupItem> {
+pub fn list_startup(
+    meta: &argus_core::MetaStore,
+    services: &ServiceCatalog,
+    store: &SettingsStore,
+) -> Vec<StartupItem> {
     #[cfg(windows)]
     {
-        startup::list(meta)
+        let mut items = startup::list(meta);
+        let disabled = store.get().disabled_startup_services;
+        match services.list() {
+            Ok(list) => items.extend(startup::service_entries(meta, &list, &disabled)),
+            Err(error) => {
+                argus_core::diagnostics::warn("startup service list", error.diagnostic());
+            }
+        }
+        items
     }
     #[cfg(not(windows))]
     {
-        let _ = meta;
+        let _ = (meta, services, store);
         Vec::new()
     }
 }
 
-pub fn set_startup_enabled(id: String, enabled: bool) -> Result<(), AppActionError> {
-    #[cfg(windows)]
-    let raw = startup::set_enabled(&id, enabled);
-    #[cfg(not(windows))]
-    let raw = {
-        let _ = (id, enabled);
-        unsupported()
-    };
-    action_result(
-        if enabled {
-            "enable startup item"
-        } else {
-            "disable startup item"
-        },
-        "local",
-        raw.map_err(AppActionError::from),
-    )
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StartupScope {
+    LocalOnly,
+    MachineWide,
+    UserTaskWithFallback,
+    Service,
 }
 
-pub fn delete_startup_item(id: String) -> Result<(), AppActionError> {
-    #[cfg(windows)]
-    let raw = startup::delete(&id);
-    #[cfg(not(windows))]
-    let raw = {
-        let _ = id;
-        unsupported()
+fn startup_scope(id: &str) -> StartupScope {
+    match id.split_once('|').map(|(loc, _)| loc) {
+        Some("service") => StartupScope::Service,
+        Some(
+            "hklmRun" | "hklmRun32" | "commonFolder" | "commonTask" | "systemTask" | "otherTask"
+            | "task",
+        ) => StartupScope::MachineWide,
+        Some("userTask") => StartupScope::UserTaskWithFallback,
+        _ => StartupScope::LocalOnly,
+    }
+}
+
+pub fn set_startup_enabled(
+    elevated: bool,
+    router: &dyn PrivilegeRouter,
+    services: &ServiceCatalog,
+    store: &SettingsStore,
+    id: String,
+    enabled: bool,
+) -> Result<(), AppActionError> {
+    if let Some(name) = id.strip_prefix("service|") {
+        let target = if enabled {
+            store
+                .get()
+                .disabled_startup_services
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                .and_then(|(_, prior)| StartType::from_name(prior))
+                .filter(|t| matches!(t, StartType::Auto | StartType::AutoDelayed))
+                .unwrap_or(StartType::Auto)
+        } else {
+            StartType::Disabled
+        };
+        let prior = (!enabled).then(|| {
+            #[cfg(windows)]
+            let current = services
+                .list()
+                .ok()
+                .and_then(|list| list.into_iter().find(|s| s.name.eq_ignore_ascii_case(name)))
+                .and_then(|s| s.pending_start_type.or(s.start_type))
+                .and_then(StartType::from_name)
+                .filter(|t| matches!(t, StartType::Auto | StartType::AutoDelayed));
+            #[cfg(not(windows))]
+            let current: Option<StartType> = None;
+            current.unwrap_or(StartType::Auto)
+        });
+        apply_service_start_type(elevated, router, services, name.to_owned(), target)?;
+        if let Some(prior) = prior {
+            let _ = store.update(|s| {
+                s.disabled_startup_services
+                    .retain(|k, _| !k.eq_ignore_ascii_case(name));
+                s.disabled_startup_services
+                    .insert(name.to_owned(), prior.as_str().to_owned());
+            });
+        } else {
+            forget_disabled_startup_service(store, name);
+        }
+        return Ok(());
+    }
+
+    let local_toggle = |target_id: &str| -> Result<(), ActionError> {
+        #[cfg(windows)]
+        {
+            startup::set_enabled(target_id, enabled)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (target_id, enabled);
+            unsupported()
+        }
     };
-    action_result(
-        "delete startup item",
-        "local",
-        raw.map_err(AppActionError::from),
-    )
+
+    match startup_scope(&id) {
+        StartupScope::MachineWide => privileged(
+            elevated,
+            router,
+            PrivilegedOperation::SetStartupEnabled {
+                id: id.clone(),
+                enabled,
+            },
+            done,
+            || local_toggle(&id),
+        ),
+        StartupScope::UserTaskWithFallback if !elevated => match local_toggle(&id) {
+            Ok(()) => Ok(()),
+            Err(ActionError::AccessDenied) => privileged(
+                elevated,
+                router,
+                PrivilegedOperation::SetStartupEnabled {
+                    id: id.clone(),
+                    enabled,
+                },
+                done,
+                || Err(ActionError::AccessDenied),
+            ),
+            Err(err) => action_result(
+                if enabled {
+                    "enable startup item"
+                } else {
+                    "disable startup item"
+                },
+                "local",
+                Err(AppActionError::from(err)),
+            ),
+        },
+        _ => action_result(
+            if enabled {
+                "enable startup item"
+            } else {
+                "disable startup item"
+            },
+            if elevated { "local elevated" } else { "local" },
+            local_toggle(&id).map_err(AppActionError::from),
+        ),
+    }
+}
+
+pub fn delete_startup_item(
+    elevated: bool,
+    router: &dyn PrivilegeRouter,
+    id: String,
+) -> Result<(), AppActionError> {
+    let local_delete = |target_id: &str| -> Result<(), ActionError> {
+        #[cfg(windows)]
+        {
+            startup::delete(target_id)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = target_id;
+            unsupported()
+        }
+    };
+
+    match startup_scope(&id) {
+        StartupScope::MachineWide => privileged(
+            elevated,
+            router,
+            PrivilegedOperation::DeleteStartupItem { id: id.clone() },
+            done,
+            || local_delete(&id),
+        ),
+        StartupScope::UserTaskWithFallback if !elevated => match local_delete(&id) {
+            Ok(()) => Ok(()),
+            Err(ActionError::AccessDenied) => privileged(
+                elevated,
+                router,
+                PrivilegedOperation::DeleteStartupItem { id: id.clone() },
+                done,
+                || Err(ActionError::AccessDenied),
+            ),
+            Err(err) => action_result(
+                "delete startup item",
+                "local",
+                Err(AppActionError::from(err)),
+            ),
+        },
+        _ => action_result(
+            "delete startup item",
+            if elevated { "local elevated" } else { "local" },
+            local_delete(&id).map_err(AppActionError::from),
+        ),
+    }
 }
 
 pub fn list_connections() -> Vec<Connection> {
@@ -1821,176 +2515,6 @@ mod tests {
         assert!(matches!(guarded(true, Ok(())), Ok(())));
     }
 
-    /// A router that answers every operation with `route`.
-    struct Routes(PrivilegedRoute);
-
-    impl PrivilegeRouter for Routes {
-        fn is_own_service(&self, _: &str) -> bool {
-            false
-        }
-        fn validate_operation(&self, _: &PrivilegedOperation) -> Result<(), ActionError> {
-            Ok(())
-        }
-        fn route(&self, _: &PrivilegedOperation) -> Result<PrivilegedRoute, String> {
-            Ok(self.0.clone())
-        }
-        fn ensure_kernel_sensors_ready(&self, _: bool) -> Result<(), KernelSensorError> {
-            if matches!(self.0, PrivilegedRoute::Outdated) {
-                return Err(KernelSensorError {
-                    reboot_required: true,
-                    ..String::new().into()
-                });
-            }
-            Ok(())
-        }
-        fn kernel_sensors_diagnostic_status(&self) -> String {
-            String::new()
-        }
-        fn find_handle_lockers(&self, _: Vec<String>) -> argus_core::handles::HandleReport {
-            argus_core::handles::HandleReport::default()
-        }
-    }
-
-    #[test]
-    fn sensor_reboot_reminder_survives_reload_without_enabling_collection() {
-        let path = std::env::temp_dir().join(format!(
-            "argus-sensor-reboot-{}-{}.json",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let sampler = Sampler::inactive();
-        for resume in [false, true] {
-            let store = SettingsStore::load(path.clone());
-            set_kernel_sensors(
-                &store,
-                &sampler,
-                &Routes(PrivilegedRoute::Absent),
-                false,
-                false,
-            )
-            .unwrap();
-            let result = set_kernel_sensors(
-                &store,
-                &sampler,
-                &Routes(PrivilegedRoute::Outdated),
-                true,
-                false,
-            );
-            assert!(result.unwrap_err().reboot_required);
-            let next = SettingsStore::load(path.clone());
-            assert!(next.get().sensor_setup_pending);
-            assert!(!next.get().kernel_sensors);
-            set_kernel_sensors(
-                &next,
-                &sampler,
-                &Routes(PrivilegedRoute::Absent),
-                resume,
-                false,
-            )
-            .unwrap();
-            let saved = SettingsStore::load(path.clone()).get();
-            assert!(!saved.sensor_setup_pending);
-            assert_eq!(saved.kernel_sensors, resume);
-        }
-        std::fs::remove_file(path).unwrap();
-    }
-
-    /// A process action denied with administrator rights in hand, elevated
-    /// or through the service, says the target guards itself; without them,
-    /// or with an outdated service, the usual guidance stands.
-    #[test]
-    fn a_process_action_denied_with_administrator_rights_says_so() {
-        let birth = ProcessBirthMs::from_raw(1);
-        let operations = [
-            PrivilegedOperation::Terminate {
-                pid: 4,
-                create_time: birth,
-            },
-            PrivilegedOperation::Priority {
-                pid: 4,
-                create_time: birth,
-                priority: Priority::High,
-            },
-            PrivilegedOperation::Efficiency {
-                pid: 4,
-                create_time: birth,
-                on: true,
-            },
-            PrivilegedOperation::IoPriority {
-                pid: 4,
-                create_time: birth,
-                priority: IoPriority::Low,
-            },
-            PrivilegedOperation::MemoryPriority {
-                pid: 4,
-                create_time: birth,
-                priority: MemoryPriority::Low,
-            },
-            PrivilegedOperation::CpuSets {
-                pid: 4,
-                create_time: birth,
-                sets: CpuSets::Performance,
-            },
-            PrivilegedOperation::Suspend {
-                pid: 4,
-                create_time: birth,
-                suspend: false,
-            },
-        ];
-        let replied_denial = || {
-            Routes(PrivilegedRoute::Replied(Box::new(PrivilegedReply::Error(
-                ActionError::AccessDenied,
-            ))))
-        };
-        for operation in operations {
-            let run = |elevated: bool, router: &dyn PrivilegeRouter| {
-                privileged(elevated, router, operation.clone(), done, denied)
-            };
-            assert!(
-                matches!(
-                    run(false, &replied_denial()),
-                    Err(AppActionError::AccessDeniedPrivileged)
-                ),
-                "{operation:?} through the service"
-            );
-            assert!(
-                matches!(
-                    run(true, &Routes(PrivilegedRoute::Absent)),
-                    Err(AppActionError::AccessDeniedPrivileged)
-                ),
-                "{operation:?} elevated"
-            );
-            assert!(
-                matches!(
-                    run(false, &Routes(PrivilegedRoute::Absent)),
-                    Err(AppActionError::Action(ActionError::AccessDenied))
-                ),
-                "{operation:?} without the service"
-            );
-            assert!(
-                matches!(
-                    run(false, &Routes(PrivilegedRoute::Outdated)),
-                    Err(AppActionError::ServiceOutdated)
-                ),
-                "{operation:?} with an outdated service"
-            );
-        }
-        // Closing a connection keeps the general denial.
-        let close = PrivilegedOperation::CloseConnection {
-            local_address: "192.0.2.1".into(),
-            local_port: 1,
-            remote_address: "198.51.100.1".into(),
-            remote_port: 2,
-        };
-        assert!(matches!(
-            privileged(false, &replied_denial(), close, done, denied),
-            Err(AppActionError::Action(ActionError::AccessDenied))
-        ));
-    }
-
     #[test]
     fn other_denials_stay_plain() {
         // Without a service, updating one would not help.
@@ -2008,99 +2532,137 @@ mod tests {
     }
 
     #[test]
-    fn the_download_page_follows_the_interface_language() {
-        // The website keeps Simplified Chinese at its root.
-        assert_eq!(
-            website_page("https://argustask.com", Locale::ZhCn, "/download/"),
-            "https://argustask.com/download/"
-        );
-        assert_eq!(
-            website_page("https://argustask.com/", Locale::ZhTw, "/download/"),
-            "https://argustask.com/zh-TW/download/"
-        );
-        // The website has no Hebrew pages: Hebrew opens the English ones.
-        assert_eq!(
-            website_page("https://argustask.com", Locale::HeIl, "/download/"),
-            website_page("https://argustask.com", Locale::EnUs, "/download/")
-        );
-        // Every language the website offers has its own address.
-        let pages = Locale::ALL
-            .iter()
-            .filter(|locale| !matches!(locale, Locale::PtBr | Locale::HeIl | Locale::ArSa))
-            .map(|locale| website_page("https://argustask.com", *locale, "/download/"))
-            .collect::<std::collections::HashSet<_>>();
-        assert_eq!(pages.len(), Locale::ALL.len() - 3);
-        assert_eq!(
-            website_page("https://argustask.com", Locale::KoKr, "/download/"),
-            "https://argustask.com/ko/download/"
-        );
-        assert_eq!(
-            website_page("https://argustask.com", Locale::TrTr, "/download/"),
-            "https://argustask.com/tr/download/"
-        );
-        assert_eq!(
-            website_page("https://argustask.com", Locale::UkUa, "/download/"),
-            "https://argustask.com/uk/download/"
-        );
-        assert_eq!(
-            website_page("https://argustask.com/", Locale::ZhCn, "/"),
-            "https://argustask.com/"
-        );
-        assert_eq!(
-            website_page("https://argustask.com", Locale::EnUs, "/"),
-            "https://argustask.com/en/"
-        );
+    fn the_link_cards_open_only_their_own_pages() {
+        let repo = "https://github.com/example/argusx";
+        let page = |name| project_page(repo, name);
+        for name in ["issues", "discussions", "releases"] {
+            let address = page(name).expect("repository page");
+            assert!(address.starts_with(&format!("{repo}/")), "{address}");
+        }
+        // Nothing else, so a request cannot name an address of its own.
+        assert_eq!(page("download"), None);
+        assert_eq!(page("changelog"), None);
+        assert_eq!(page("guide"), None);
+        assert_eq!(page("https://example.com"), None);
+        assert_eq!(page(""), None);
     }
 
     #[test]
-    fn project_links_open_only_known_destinations() {
-        let repo = "https://github.com/example/argus";
-        let page = |locale, name| project_page("https://argustask.com/", repo, locale, name);
+    fn machine_startup_routes_through_service_and_disabled_services_persist_across_restarts() {
+        use std::sync::Mutex;
+
+        struct RecordingRouter {
+            ops: Mutex<Vec<PrivilegedOperation>>,
+        }
+        impl PrivilegeRouter for RecordingRouter {
+            fn is_own_service(&self, name: &str) -> bool {
+                name.eq_ignore_ascii_case("ArgusXPrivileged")
+            }
+            fn validate_operation(&self, _op: &PrivilegedOperation) -> Result<(), ActionError> {
+                Ok(())
+            }
+            fn route(&self, op: &PrivilegedOperation) -> Result<PrivilegedRoute, String> {
+                self.ops.lock().unwrap().push(op.clone());
+                Ok(PrivilegedRoute::Replied(Box::new(PrivilegedReply::Done)))
+            }
+            fn ensure_kernel_sensors_ready(&self) -> Result<(), String> {
+                Ok(())
+            }
+            fn kernel_sensors_diagnostic_status(&self) -> String {
+                String::new()
+            }
+            fn find_handle_lockers(
+                &self,
+                _paths: Vec<String>,
+            ) -> argus_core::handles::HandleReport {
+                Default::default()
+            }
+        }
+
+        let dir = std::env::temp_dir().join(format!(
+            "argus-startup-service-persist-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let settings_path = dir.join("settings.json");
+        let store = SettingsStore::load(settings_path.clone());
+        let services = ServiceCatalog::default();
+        let router = RecordingRouter {
+            ops: Mutex::new(Vec::new()),
+        };
+
+        set_startup_enabled(
+            false,
+            &router,
+            &services,
+            &store,
+            "hklmRun|ContosoUpdater".into(),
+            false,
+        )
+        .unwrap();
+        delete_startup_item(false, &router, r"commonTask|\Contoso\Startup".into()).unwrap();
+        // Per-user packaged items never route to the privileged service.
+        let _ = delete_startup_item(false, &router, "package|Contoso.App!Task".into());
         assert_eq!(
-            page(Locale::EnUs, "changelog").as_deref(),
-            Some("https://argustask.com/en/changelog/")
+            *router.ops.lock().unwrap(),
+            vec![
+                PrivilegedOperation::SetStartupEnabled {
+                    id: "hklmRun|ContosoUpdater".into(),
+                    enabled: false,
+                },
+                PrivilegedOperation::DeleteStartupItem {
+                    id: r"commonTask|\Contoso\Startup".into(),
+                },
+            ]
         );
+
+        router.ops.lock().unwrap().clear();
+        store
+            .update(|s| {
+                s.disabled_startup_services
+                    .insert("VendorSvc".into(), "autoDelayed".into());
+            })
+            .unwrap();
+
+        // Reloading SettingsStore preserves the disabled service's prior start type.
+        let reloaded = SettingsStore::load(settings_path.clone());
+        set_startup_enabled(
+            false,
+            &router,
+            &services,
+            &reloaded,
+            "service|VendorSvc".into(),
+            true,
+        )
+        .unwrap();
         assert_eq!(
-            page(Locale::ZhCn, "download").as_deref(),
-            Some("https://argustask.com/download/")
+            *router.ops.lock().unwrap(),
+            vec![PrivilegedOperation::ServiceStartType {
+                name: "VendorSvc".into(),
+                start_type: StartType::AutoDelayed,
+            }]
         );
-        // Chinese interfaces open the Chinese guide; every other language
-        // opens the English guide.
-        for locale in [Locale::ZhCn, Locale::ZhTw] {
-            assert_eq!(
-                page(locale, "guide").as_deref(),
-                Some("https://argustask.com/docs/guide/")
-            );
-            assert_eq!(
-                page(locale, "aiAccess").as_deref(),
-                Some("https://argustask.com/docs/guide/settings/ai-access/")
-            );
-        }
-        for locale in Locale::ALL
-            .iter()
-            .copied()
-            .filter(|l| !matches!(l, Locale::ZhCn | Locale::ZhTw))
-        {
-            assert_eq!(
-                page(locale, "guide").as_deref(),
-                Some("https://argustask.com/en/docs/guide/")
-            );
-            assert_eq!(
-                page(locale, "aiAccess").as_deref(),
-                Some("https://argustask.com/en/docs/guide/settings/ai-access/")
-            );
-        }
-        for name in ["issues", "discussions", "releases"] {
-            let address = page(Locale::DeDe, name).expect("repository page");
-            assert!(address.starts_with(&format!("{repo}/")), "{address}");
-        }
-        let invite = page(Locale::ZhCn, "discord").unwrap();
-        assert!(invite.starts_with("https://discord.gg/"));
-        assert_eq!(invite, manifest()["community"]["discord"]);
-        assert_eq!(page(Locale::EnUs, "discord"), Some(invite));
-        // Nothing else, so a request cannot name an address of its own.
-        assert_eq!(page(Locale::ZhCn, "https://example.com"), None);
-        assert_eq!(page(Locale::ZhCn, ""), None);
+        assert!(reloaded.get().disabled_startup_services.is_empty());
+
+        // Changing a recorded service's start type on the Services page clears the startup record.
+        reloaded
+            .update(|s| {
+                s.disabled_startup_services
+                    .insert("VendorSvc".into(), "auto".into());
+            })
+            .unwrap();
+        set_service_start_type(
+            false,
+            &router,
+            &services,
+            &reloaded,
+            "VendorSvc".into(),
+            StartType::Manual,
+        )
+        .unwrap();
+        assert!(reloaded.get().disabled_startup_services.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(windows)]
@@ -2482,82 +3044,227 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    /// Moving away from a folder this run may read but not change (GitHub
-    /// issue 327) goes through and says what stayed there, and where.
-    #[cfg(windows)]
     #[test]
-    fn a_folder_move_tells_the_records_left_in_the_old_folder() {
-        use std::os::windows::fs::OpenOptionsExt;
-        use std::sync::mpsc;
-        use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
+    fn dpc_session_and_scheduling_route_through_privileged_service_when_not_elevated() {
+        use argus_core::dpc::DpcSnapshot;
+        use std::sync::Mutex;
 
-        let root = std::env::temp_dir().join(format!(
-            "argus-history-left-behind-{}-{}",
+        struct MockDpcRouter {
+            running: Mutex<bool>,
+            calls: Mutex<Vec<PrivilegedOperation>>,
+        }
+        impl PrivilegeRouter for MockDpcRouter {
+            fn is_own_service(&self, _: &str) -> bool {
+                false
+            }
+            fn validate_operation(&self, _: &PrivilegedOperation) -> Result<(), ActionError> {
+                Ok(())
+            }
+            fn route(&self, op: &PrivilegedOperation) -> Result<PrivilegedRoute, String> {
+                self.calls.lock().unwrap().push(op.clone());
+                match op {
+                    PrivilegedOperation::DpcPoll => {
+                        if *self.running.lock().unwrap() {
+                            let mut snap = DpcSnapshot::empty();
+                            snap.total_events = 42;
+                            snap.warmup = false;
+                            Ok(PrivilegedRoute::Replied(Box::new(
+                                PrivilegedReply::DpcSnapshot(Box::new(snap)),
+                            )))
+                        } else {
+                            Ok(PrivilegedRoute::Replied(Box::new(PrivilegedReply::Error(
+                                ActionError::NotFound,
+                            ))))
+                        }
+                    }
+                    PrivilegedOperation::DpcStart { .. } => {
+                        *self.running.lock().unwrap() = true;
+                        Ok(PrivilegedRoute::Replied(Box::new(PrivilegedReply::Done)))
+                    }
+                    PrivilegedOperation::DpcStop => {
+                        *self.running.lock().unwrap() = false;
+                        Ok(PrivilegedRoute::Replied(Box::new(PrivilegedReply::Done)))
+                    }
+                    PrivilegedOperation::SchedulingState { .. } => Ok(PrivilegedRoute::Replied(
+                        Box::new(PrivilegedReply::Scheduling(Box::new(SchedulingState {
+                            affinity: Some(0xAA),
+                            ..SchedulingState::default()
+                        }))),
+                    )),
+                    _ => Ok(PrivilegedRoute::Replied(Box::new(PrivilegedReply::Done))),
+                }
+            }
+            fn ensure_kernel_sensors_ready(&self) -> Result<(), String> {
+                Ok(())
+            }
+            fn kernel_sensors_diagnostic_status(&self) -> String {
+                String::new()
+            }
+            fn find_handle_lockers(&self, _: Vec<String>) -> argus_core::handles::HandleReport {
+                Default::default()
+            }
+        }
+
+        let dir = std::env::temp_dir().join(format!(
+            "argus-dpc-app-test-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
         ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let default_dir = root.join("default-history");
-        let moved_dir = root.join("moved-history");
-        history::prepare_directory(&default_dir, None).unwrap();
-        for name in ["2026-01-01.hist", "2026-01-02.hist"] {
-            std::fs::write(default_dir.join(name), name).unwrap();
-        }
-        let held = std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ.0)
-            .open(default_dir.join("2026-01-01.hist"))
-            .unwrap();
-
-        let store = SettingsStore::load(root.join("settings.json"));
-        let path_lock = RwLock::new(default_dir.clone());
-        let (tx, rx) = mpsc::channel::<Control>();
-        let worker = std::thread::spawn(move || {
-            while let Ok(control) = rx.recv() {
-                match control {
-                    Control::PauseHistory(reply) => {
-                        let _ = reply.send(());
-                    }
-                    Control::Shutdown(reply) => {
-                        let _ = reply.send(());
-                        break;
-                    }
-                    _ => {}
-                }
-            }
-        });
-        let sampler = Sampler::from_sender(tx);
-        let loc = HistoryLocation {
-            path: &path_lock,
-            default: &default_dir,
-            recording_allowed: false,
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = SettingsStore::load(dir.join("settings.json"));
+        let session = DpcSession::new("test.dpc", false);
+        let router = MockDpcRouter {
+            running: Mutex::new(false),
+            calls: Mutex::new(Vec::new()),
         };
-        let left = history_move(
+
+        // First poll sees NotFound -> auto-starts service DPC session -> returns live snapshot!
+        let polled = dpc_poll(&store, &session, &router);
+        assert_eq!(polled.state, DpcSessionState::Running);
+        assert_eq!(polled.snapshot.total_events, 42);
+
+        let sched = scheduling_state(false, &router, 1234, 99);
+        assert_eq!(sched.affinity, Some(0xAA));
+
+        // Window hidden/minimized while dpc_background == false -> suspends ETW (0% overhead).
+        assert_eq!(
+            dpc_set_window_active(&store, &session, &router, false),
+            None
+        );
+        assert!(!*router.running.lock().unwrap());
+
+        // Window shown again -> immediately resumes ETW without needing tab click.
+        assert_eq!(
+            dpc_set_window_active(&store, &session, &router, true),
+            Some(DpcSessionState::Running)
+        );
+        assert!(*router.running.lock().unwrap());
+
+        // With dpc_background == true, hiding/minimizing keeps ETW running continuously.
+        set_dpc_background(&store, &session, &router, true).unwrap();
+        assert_eq!(
+            dpc_set_window_active(&store, &session, &router, false),
+            None
+        );
+        assert!(*router.running.lock().unwrap());
+        let _ = dpc_set_window_active(&store, &session, &router, true);
+
+        // Explicit manual pause (`dpc_stop`) prevents auto-resume until manually started.
+        dpc_stop(&session, &router);
+        assert!(!*router.running.lock().unwrap());
+        assert_eq!(dpc_set_window_active(&store, &session, &router, true), None);
+        assert!(!*router.running.lock().unwrap());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn blocked_programs_dry_run_and_inspect_commands_route_and_guard_cleanly() {
+        use std::sync::Mutex;
+
+        struct InspectRouter {
+            ops: Mutex<Vec<PrivilegedOperation>>,
+        }
+        impl PrivilegeRouter for InspectRouter {
+            fn is_own_service(&self, _: &str) -> bool {
+                false
+            }
+            fn validate_operation(&self, _: &PrivilegedOperation) -> Result<(), ActionError> {
+                Ok(())
+            }
+            fn route(&self, op: &PrivilegedOperation) -> Result<PrivilegedRoute, String> {
+                self.ops.lock().unwrap().push(op.clone());
+                let reply = match op {
+                    PrivilegedOperation::TrimWorkingSet { .. } => {
+                        PrivilegedReply::ReclaimedBytes(4_194_304)
+                    }
+                    PrivilegedOperation::WaitChains { .. } => {
+                        PrivilegedReply::WaitChains(Box::default())
+                    }
+                    PrivilegedOperation::ProcessModules { .. } => {
+                        PrivilegedReply::ProcessModules(Vec::new())
+                    }
+                    PrivilegedOperation::ProcessMemoryMap { .. } => {
+                        PrivilegedReply::MemoryMap(Box::default())
+                    }
+                    _ => PrivilegedReply::Done,
+                };
+                Ok(PrivilegedRoute::Replied(Box::new(reply)))
+            }
+            fn ensure_kernel_sensors_ready(&self) -> Result<(), String> {
+                Ok(())
+            }
+            fn kernel_sensors_diagnostic_status(&self) -> String {
+                String::new()
+            }
+            fn find_handle_lockers(&self, _: Vec<String>) -> argus_core::handles::HandleReport {
+                Default::default()
+            }
+        }
+
+        let dir =
+            std::env::temp_dir().join(format!("argus-governor-dryrun-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = SettingsStore::load(dir.join("settings.json"));
+        let sampler = Sampler::inactive();
+        let router = InspectRouter {
+            ops: Mutex::new(Vec::new()),
+        };
+
+        // Self-PID wait chains refused before IPC.
+        assert!(matches!(
+            wait_chains(false, &router, std::process::id(), 123),
+            Err(AppActionError::Action(ActionError::Refused))
+        ));
+
+        // Protected binaries refused in blocked_programs.
+        assert!(matches!(
+            set_blocked_programs(false, &store, &router, vec!["explorer.exe".into()]),
+            Err(AppActionError::Action(ActionError::Refused))
+        ));
+
+        // Valid blocked program normalizes & routes with active = true.
+        set_blocked_programs(false, &store, &router, vec![" BloatWare.EXE ".into()]).unwrap();
+        assert_eq!(store.get().governor.blocked_programs, vec!["bloatware.exe"]);
+
+        // Enabling dry_run sends SyncBlockedPrograms with active = false!
+        set_governor_dry_run(
+            false,
             &store,
             &sampler,
-            &loc,
-            moved_dir.to_string_lossy().into_owned(),
+            &router,
             true,
+            false,
+            |_, _, _, _| {},
         )
         .unwrap();
-        assert_eq!(
-            left,
-            Some(HistoryLeftBehind {
-                dir: default_dir.display().to_string(),
-                files: 1,
-            })
-        );
-        assert_eq!(*path_lock.read().unwrap(), moved_dir);
-        assert!(moved_dir.join("2026-01-01.hist").exists());
-        assert!(moved_dir.join("2026-01-02.hist").exists());
+        assert!(store.get().governor.dry_run);
 
-        drop(held);
-        sampler.shutdown();
-        worker.join().unwrap();
-        std::fs::remove_dir_all(root).unwrap();
+        let reclaimed = trim_working_set(false, &sampler, &router, 9999, 123).unwrap();
+        assert_eq!(reclaimed, 4_194_304);
+
+        let recorded = router.ops.lock().unwrap().clone();
+        assert_eq!(
+            recorded,
+            vec![
+                PrivilegedOperation::SyncBlockedPrograms {
+                    blocked: vec!["bloatware.exe".into()],
+                    active: true,
+                },
+                PrivilegedOperation::SyncBlockedPrograms {
+                    blocked: vec!["bloatware.exe".into()],
+                    active: false,
+                },
+                PrivilegedOperation::TrimWorkingSet {
+                    pid: 9999,
+                    create_time: ProcessBirthMs::from_raw(123),
+                },
+            ]
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

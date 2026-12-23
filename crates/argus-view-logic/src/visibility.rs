@@ -5,10 +5,10 @@ use argus_core::ProcessRow;
 use std::collections::BTreeSet;
 
 pub const RULES: &str = "processVisibility";
-/// The preference that hides system processes on `page`: the network page
-/// has its own, every other page follows the process page's.
-pub fn preference(page: crate::page::Page) -> &'static str {
-    if page == crate::page::Page::Network {
+/// Preference key of the "only processes with a window" filter.
+pub const WINDOW_ONLY: &str = "windowOnly.processes";
+pub fn preference(page: &str) -> &'static str {
+    if page == "network" {
         "hideSystem.network"
     } else {
         "hideSystem.processes"
@@ -20,6 +20,10 @@ pub fn preference(page: crate::page::Page) -> &'static str {
 pub struct Rules {
     pub keep: BTreeSet<String>,
     pub hide: BTreeSet<String>,
+    /// Keep only processes that own a visible desktop/taskbar window. A view
+    /// filter held outside the saved name lists.
+    #[serde(skip)]
+    pub window_only: bool,
 }
 impl Default for Rules {
     fn default() -> Self {
@@ -36,6 +40,7 @@ impl Default for Rules {
             .map(str::to_owned)
             .collect(),
             hide: BTreeSet::new(),
+            window_only: false,
         }
     }
 }
@@ -47,6 +52,7 @@ impl Rules {
                 .unwrap_or_else(|_| Self::default().keep),
             hide: normalize(&saved.hide.into_iter().collect::<Vec<_>>().join(","))
                 .unwrap_or_default(),
+            window_only: false,
         }
     }
     pub fn hides(&self, name: &str, windows: bool) -> bool {
@@ -54,7 +60,8 @@ impl Rules {
         !self.keep.contains(&name) && (windows || self.hide.contains(&name))
     }
     pub fn hides_process(&self, process: &ProcessRow) -> bool {
-        self.hides(&process.name, process.windows_process)
+        (self.window_only && !process.app_window)
+            || self.hides(&process.name, process.windows_process)
     }
 }
 
@@ -106,6 +113,7 @@ mod tests {
         let rules = Rules {
             keep: normalize("CMD.exe;helper.exe").unwrap(),
             hide: normalize("HELPER.exe, worker.exe").unwrap(),
+            window_only: false,
         };
         assert!(!rules.hides("helper.exe", false));
         assert!(rules.hides("WORKER.exe", false));
@@ -114,5 +122,27 @@ mod tests {
         for input in ["C:\\Windows\\app.exe", "*.exe", "a\0.exe", "x/y"] {
             assert!(normalize(input).is_err());
         }
+    }
+    #[test]
+    fn window_only_keeps_processes_with_a_desktop_window() {
+        let mut rules = Rules::default();
+        rules.window_only = true;
+        let with_window: argus_core::ProcessRow = serde_json::from_value(serde_json::json!({
+            "pid": 10, "name": "game.exe", "appWindow": true
+        }))
+        .unwrap();
+        let without_window: argus_core::ProcessRow = serde_json::from_value(serde_json::json!({
+            "pid": 11, "name": "worker.exe", "appWindow": false
+        }))
+        .unwrap();
+        assert!(!rules.hides_process(&with_window));
+        assert!(rules.hides_process(&without_window));
+        // Name rules still apply to the window-owning process.
+        rules.keep = std::collections::BTreeSet::new();
+        rules.hide = normalize("blank.exe").unwrap();
+        assert!(rules.hides_process(&argus_core::ProcessRow {
+            name: "blank.exe".into(),
+            ..with_window
+        }));
     }
 }

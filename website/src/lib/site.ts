@@ -2,14 +2,13 @@ import data from "../../content/site.json";
 import { downloadOrigin, origin, repo } from "../../scripts/release.mjs";
 import { languages, localized, notesLanguage, languageInfo, type Language } from "./languages";
 import { withLanguages } from "./site-i18n";
-import type { Figures } from "./repository";
 
 export { downloadOrigin, origin, repo };
 
 export type { Language } from "./languages";
 export { localized } from "./languages";
-export const policies = ["privacy", "security"] as const;
-export type Policy = (typeof policies)[number];
+export type Policy = "privacy" | "signing" | "security";
+export const policies: Policy[] = ["privacy", "signing", "security"];
 interface Download {
   name: string;
   size: number;
@@ -47,14 +46,11 @@ interface Snapshot {
     {
       operatingSystem: string;
       requirements: string;
+      signing: string;
       privacy: string;
-      // The README's feature demos that fit a phone's width, with their
-      // captions; absent from a site.json written before they were read.
-      features?: FeatureDemo[];
     }
   >;
   editions: Edition[];
-  editionsEn?: Edition[];
   contact: boolean;
   // Each language that has release notes; the others fall back to changelogLanguage.
   changelog: Partial<Record<Language, ReleaseNote[]>>;
@@ -62,17 +58,6 @@ interface Snapshot {
   activity: { total: number; first: string; days: [string, number][] };
   // GitHub's figures, absent when they could not be fetched.
   repository: { stars: number; forks: number; releases: number; downloads: number; checked: string } | null;
-}
-// One animated demo of the README's feature table (docs/images/features/),
-// as the README shows it: an image per theme, its description, and the
-// caption as the title, the language's colon and the text.
-export interface FeatureDemo {
-  light: string;
-  dark: string;
-  alt: string;
-  title: string;
-  separator: string;
-  text: string;
 }
 // One release of the changelog: plain text for summaries, HTML (links kept) for the full notes.
 export interface ReleaseNote {
@@ -100,8 +85,8 @@ export interface Edition {
   routes: Record<string, string>;
   nav: { label: string; items: DocLink[] }[];
 }
-// Keep in sync with siteFormat in scripts/paths.mjs.
-if (data.format !== 8)
+// Written by scripts/content.mjs; raise siteFormat there when this shape changes.
+if (data.format !== 7)
   throw Error("content/site.json is from an older version of the website scripts. Restart start-website.bat.");
 const snapshot = data as unknown as Snapshot;
 // The language a page's release notes are in: its own changelog, or the
@@ -113,16 +98,7 @@ export const site = {
   changelog: Object.fromEntries(languages.map(({ id }) => [id, snapshot.changelog[changelogLanguage(id)]])) as Record<Language, ReleaseNote[]>,
   translations: Object.fromEntries(languages.map(({ id }) => [id, snapshot.translations[id] ?? snapshot.translations[notesLanguage(id)]])) as Snapshot["translations"],
 };
-// The stars and forks the build fetched, which pages show until the browser has newer ones.
-export const builtFigures = (): Figures | null =>
-  site.repository && { stars: site.repository.stars, forks: site.repository.forks, checked: site.repository.checked };
 export const [stable, development] = site.editions;
-export const [stableEn, developmentEn] = site.editionsEn ?? site.editions;
-export const docsEditionsFor = (lang: Language) =>
-  lang === "zh" || lang === "zh-TW"
-    ? { stable, development }
-    : { stable: stableEn, development: developmentEn };
-export const docsBaseFor = (lang: Language) => docsEditionsFor(lang).stable.base;
 // The first native release documents the interface demonstrated on the home page.
 const [releaseMajor, releaseMinor] = site.release.version.split(".").map(Number);
 export const nativeStable = releaseMajor > 0 || (releaseMajor === 0 && releaseMinor >= 4);
@@ -139,6 +115,7 @@ export const text = withLanguages({
     install: "下载 Windows 版",
     skip: "跳到正文",
     privacy: "隐私政策",
+    signing: "代码签名策略",
     security: "安全报告",
     contact: "联系维护者",
     questions: "常见问题",
@@ -157,6 +134,7 @@ export const text = withLanguages({
     install: "Download for Windows",
     skip: "Skip to content",
     privacy: "Privacy",
+    signing: "Code signing policy",
     security: "Security",
     contact: "Contact",
     questions: "Questions",
@@ -210,7 +188,7 @@ export function softwareSchema(lang: Language, features?: string[]) {
     installUrl: origin + localized(lang, "/download/"),
     fileSize: mebibytes(release.files.installer.size) + " MiB",
     releaseNotes: origin + localized(lang, "/changelog/"),
-    softwareHelp: { "@type": "CreativeWork", url: origin + docsBaseFor(lang) },
+    softwareHelp: { "@type": "CreativeWork", url: origin + stable.base },
     featureList: features,
     license: repo + "/blob/" + release.tag + "/LICENSE",
     isAccessibleForFree: true,

@@ -1,18 +1,16 @@
 //! Context menu geometry, entries and keyboard/pointer interaction.
 use super::*;
 
-mod tabs;
-
-/// Menu row height, padding, and gap between icon, label, and hint.
+/// `.menu-item`: row height, and its padding and the gap between icon, label and hint.
 const ROW: f32 = 30.;
 const GAP: f32 = 10.;
 const ICON: f32 = 16.;
 /// The submenu arrow (`ChevronRight size={12}`).
 const CHEVRON: f32 = 12.;
-/// Menu padding inside its 1 px border, and its minimum width.
+/// `.menu`: padding inside its 1 px border, and its minimum width.
 const INSET: f32 = 4.;
 const MIN_WIDTH: f32 = 220.;
-/// Menu separator height: a 1 px line with 4 px above and below.
+/// `.menu-sep`: a 1 px line with 4 px above and below.
 const SEPARATOR: f32 = 9.;
 /// Room kept from the window's edges.
 const MARGIN: f32 = 8.;
@@ -28,13 +26,13 @@ const ENTER_SECONDS: f32 = 0.167;
 /// by the difference once grown; menus here are placed the same way.
 const ENTER_SCALE: f32 = 0.96;
 
-/// Where the keyboard focus sits in an open menu. The first item takes it
-/// when the menu opens, and the focus highlight shows once a key moves it.
+/// Where the keyboard is in an open menu. The first item
+/// takes it when the menu opens, and the highlight shows once a key moves it
+/// (`:focus-visible`).
 #[derive(Clone, Copy, PartialEq)]
 enum MenuFocus {
     None,
     Top(usize),
-    Tab,
     Sub(usize),
 }
 
@@ -48,62 +46,7 @@ enum Entry {
 struct Submenu {
     /// The item of the menu that owns it.
     owner: usize,
-    tab: usize,
     opened: Instant,
-    viewport_origin: Cell<Option<Point<Pixels>>>,
-    retained_origin: Option<Point<Pixels>>,
-    parent_scroll_at_refresh: Cell<Option<Pixels>>,
-    /// Whether it was placed left of its owner, once drawn.
-    on_left: Cell<Option<bool>>,
-}
-
-impl Submenu {
-    fn new(owner: usize) -> Self {
-        Self {
-            owner,
-            tab: 0,
-            opened: Instant::now(),
-            viewport_origin: Cell::new(None),
-            retained_origin: None,
-            parent_scroll_at_refresh: Cell::new(None),
-            on_left: Cell::new(None),
-        }
-    }
-
-    fn retain_for_owner(&mut self, owner: usize) {
-        self.owner = owner;
-        self.retained_origin = self.viewport_origin.get();
-        self.parent_scroll_at_refresh.set(None);
-    }
-
-    fn place(
-        &self,
-        beside_owner: Point<Pixels>,
-        parent_scroll: Pixels,
-        submenu_size: Size<Pixels>,
-        viewport: Size<Pixels>,
-    ) -> Point<Pixels> {
-        let origin = if let Some(retained) = self.retained_origin {
-            let initial_scroll = self.parent_scroll_at_refresh.get().unwrap_or(parent_scroll);
-            self.parent_scroll_at_refresh.set(Some(initial_scroll));
-            point(retained.x, retained.y + (parent_scroll - initial_scroll))
-        } else {
-            beside_owner
-        };
-        let margin = px(MARGIN);
-        let origin = point(
-            origin
-                .x
-                .min(viewport.width - submenu_size.width - margin)
-                .max(margin),
-            origin
-                .y
-                .min(viewport.height - submenu_size.height - margin)
-                .max(margin),
-        );
-        self.viewport_origin.set(Some(origin));
-        origin
-    }
 }
 
 /// A surface of a menu.
@@ -116,9 +59,6 @@ enum Part {
 /// An open context menu.
 pub(super) struct Popup {
     items: Vec<MenuItem>,
-    scrollable: bool,
-    menu_scroll: ScrollHandle,
-    submenu_scroll: ScrollHandle,
     /// The pointer when it opened: the menu grows from there toward free space.
     position: Point<Pixels>,
     /// The window's size then; resizing the window closes the menu.
@@ -137,15 +77,10 @@ pub(super) struct Popup {
 
 impl Popup {
     fn children(&self) -> &[MenuItem] {
-        let Some(sub) = &self.sub else { return &[] };
-        let Some(owner) = self.items.get(sub.owner) else {
-            return &[];
-        };
-        if owner.tabbed {
-            owner.children.get(sub.tab).map_or(&[], |tab| &tab.children)
-        } else {
-            &owner.children
-        }
+        self.sub
+            .as_ref()
+            .and_then(|sub| self.items.get(sub.owner))
+            .map_or(&[], |owner| &owner.children)
     }
     fn item(&self, entry: Entry) -> Option<&MenuItem> {
         match entry {
@@ -155,7 +90,7 @@ impl Popup {
     }
     /// Whether the keyboard is in the submenu.
     fn in_sub(&self) -> bool {
-        matches!(self.focus, MenuFocus::Tab | MenuFocus::Sub(_)) && self.sub.is_some()
+        matches!(self.focus, MenuFocus::Sub(_)) && self.sub.is_some()
     }
 }
 
@@ -238,102 +173,17 @@ pub(super) fn in_the_way(cx: &App) -> bool {
         .is_some_and(|presence| presence.open)
 }
 
+/// Whether a menu of `rows` items fits a window `height` tall. A menu does
+/// not scroll: a list that may outgrow the window is checked before it is
+/// offered.
+pub(super) fn fits(rows: usize, height: Pixels) -> bool {
+    px(ROW * rows as f32 + 2. * (INSET + 1. + MARGIN)) <= height
+}
+
 /// A menu's border box and where each entry starts in it.
 struct MenuLayout {
     size: Size<Pixels>,
     tops: Vec<f32>,
-    needs_scrollbar: bool,
-    limited_width: bool,
-}
-
-impl MenuLayout {
-    fn opening_size(&self, scale: f32) -> Size<Pixels> {
-        let width = if self.limited_width {
-            self.size.width
-        } else {
-            self.size.width * scale
-        };
-        size(width, self.size.height * scale)
-    }
-}
-
-fn constrain_menu_layout(layout: &mut MenuLayout, viewport: Size<Pixels>, scrollable: bool) {
-    let max_height = (viewport.height - px(2. * MARGIN)).max(px(0.));
-    if scrollable && layout.size.height > max_height {
-        layout.size.height = max_height;
-        layout.size.width += px(scrollbar::SIZE);
-        layout.needs_scrollbar = true;
-    }
-    let max_width = (viewport.width - px(2. * MARGIN)).max(px(0.));
-    if layout.size.width > max_width {
-        layout.size.width = max_width;
-        layout.limited_width = true;
-    }
-}
-
-fn same_item_identity(old_item: &MenuItem, new_item: &MenuItem) -> bool {
-    if old_item.separator || new_item.separator {
-        return old_item.separator == new_item.separator;
-    }
-    match (&old_item.action, &new_item.action) {
-        (FrontendAction::Device(old_device_id), FrontendAction::Device(new_device_id)) => {
-            old_device_id == new_device_id
-        }
-        (
-            FrontendAction::SetDeviceHidden(old_change),
-            FrontendAction::SetDeviceHidden(new_change),
-        ) => old_change.get("key") == new_change.get("key"),
-        (
-            FrontendAction::SetDeviceNameHidden(old_change),
-            FrontendAction::SetDeviceNameHidden(new_change),
-        ) => old_change.get("key") == new_change.get("key"),
-        _ => {
-            old_item.label == new_item.label
-                && std::mem::discriminant(&old_item.action)
-                    == std::mem::discriminant(&new_item.action)
-        }
-    }
-}
-
-fn same_item_sequence(old_items: &[MenuItem], new_items: &[MenuItem]) -> bool {
-    old_items.len() == new_items.len()
-        && old_items
-            .iter()
-            .zip(new_items)
-            .all(|(old, new)| same_item_identity(old, new))
-}
-
-fn replacement_submenu(
-    old_items: &[MenuItem],
-    new_items: &[MenuItem],
-    owner_index: usize,
-) -> Option<(usize, bool)> {
-    let old_owner = old_items.get(owner_index)?;
-    let matches_owner =
-        |item: &MenuItem| !item.children.is_empty() && same_item_identity(old_owner, item);
-    let current_owner = new_items
-        .get(owner_index)
-        .filter(|item| matches_owner(item));
-    let exact_children = new_items.iter().enumerate().find(|(_, item)| {
-        matches_owner(item) && same_item_sequence(&old_owner.children, &item.children)
-    });
-    let (new_owner_index, new_owner) = current_owner
-        .map(|item| (owner_index, item))
-        .or(exact_children)
-        .or_else(|| {
-            new_items
-                .iter()
-                .enumerate()
-                .find(|(_, item)| matches_owner(item))
-        })?;
-    Some((
-        new_owner_index,
-        same_item_sequence(&old_owner.children, &new_owner.children),
-    ))
-}
-
-fn menu_needs_scroll(layout: &MenuLayout, viewport: Size<Pixels>) -> bool {
-    layout.size.height + px(2. * MARGIN) > viewport.height
 }
 
 /// The menu's size: as wide as its widest row
@@ -367,34 +217,14 @@ fn measure(items: &[MenuItem], window: &Window, cx: &App) -> MenuLayout {
     MenuLayout {
         size: size(px(widest), px(y + INSET + 1.)),
         tops,
-        needs_scrollbar: false,
-        limited_width: false,
     }
 }
 
-/// The menu at the pointer, opening toward the free side as Windows menus do:
-/// to the right, or to the left in a right-to-left interface.
-/// `menu` is its size as placed (`MenuLayout::opening_size`).
+/// The menu at the pointer, opening toward the free side as Windows menus do.
+/// `menu` is its size as placed (`ENTER_SCALE`).
 fn menu_origin(at: Point<Pixels>, menu: Size<Pixels>, viewport: Size<Pixels>) -> Point<Pixels> {
-    menu_origin_in(
-        at,
-        menu,
-        viewport,
-        gpui_kit::gpui::is_right_to_left_interface(),
-    )
-}
-
-/// `menu_origin` in an interface read right to left or not.
-fn menu_origin_in(
-    at: Point<Pixels>,
-    menu: Size<Pixels>,
-    viewport: Size<Pixels>,
-    right_to_left: bool,
-) -> Point<Pixels> {
     let margin = px(MARGIN);
-    let fits_right = at.x + menu.width <= viewport.width - margin;
-    let fits_left = at.x - menu.width >= margin;
-    let x = if !fits_right || (right_to_left && fits_left) {
+    let x = if at.x + menu.width > viewport.width - margin {
         (at.x - menu.width).max(margin)
     } else {
         at.x
@@ -418,48 +248,11 @@ fn submenu_origin(
     sub: Size<Pixels>,
     viewport: Size<Pixels>,
 ) -> Point<Pixels> {
-    submenu_origin_in(
-        menu,
-        menu_size,
-        owner_top,
-        sub,
-        viewport,
-        gpui_kit::gpui::is_right_to_left_interface(),
-    )
-}
-
-/// `key` inside a submenu placed `on_left` of its owner or not, named the
-/// way a submenu on the right reads them: "right" goes in, "left" goes back.
-fn submenu_key(key: &str, on_left: bool) -> &str {
-    match key {
-        "left" if on_left => "right",
-        "right" if on_left => "left",
-        other => other,
-    }
-}
-
-/// `submenu_origin` in an interface read right to left or not.
-fn submenu_origin_in(
-    menu: Point<Pixels>,
-    menu_size: Size<Pixels>,
-    owner_top: f32,
-    sub: Size<Pixels>,
-    viewport: Size<Pixels>,
-    right_to_left: bool,
-) -> Point<Pixels> {
     let margin = px(MARGIN);
     let left = menu.x + px(1. + INSET);
     let right = menu.x + menu_size.width - px(1. + INSET);
     let top = menu.y + px(owner_top);
-    let fits_right = right + sub.width <= viewport.width - margin;
-    let fits_left = left - sub.width + px(4.) >= margin;
-    // When neither side fits, cover as little of the parent as possible.
-    let on_left = match (fits_left, fits_right) {
-        (false, false) => left > viewport.width - right,
-        (true, true) => right_to_left,
-        (left_only, _) => left_only,
-    };
-    let x = if on_left {
+    let x = if right + sub.width > viewport.width - margin {
         (left - sub.width + px(4.)).max(margin)
     } else {
         right - px(4.)
@@ -490,17 +283,6 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_popup_with_anchor(items, at, None, window, cx);
-    }
-
-    pub(in crate::frontend) fn open_popup_with_anchor(
-        &mut self,
-        items: Vec<MenuItem>,
-        at: Point<Pixels>,
-        anchor: Option<&str>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
         let interval = self.interval;
         let items = tidy(
             items
@@ -512,8 +294,6 @@ impl Desktop {
                 })
                 .collect(),
         );
-        let scrollable = anchor == Some(super::layout::PERFORMANCE_DEVICE_PICKER)
-            || menu_needs_scroll(&measure(&items, window, cx), window.viewport_size());
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
         // A right press on a table row also opens the table's own (empty)
@@ -530,16 +310,9 @@ impl Desktop {
             }
         });
         let first = enabled(&items).next();
-        let menu_scroll_handle = ScrollHandle::new();
-        if scrollable && let Some(first) = first {
-            menu_scroll_handle.scroll_to_item(first);
-        }
         self.overlay.popup = Some(Popup {
             focus: first.map_or(MenuFocus::None, MenuFocus::Top),
             items,
-            scrollable,
-            menu_scroll: menu_scroll_handle,
-            submenu_scroll: ScrollHandle::new(),
             position: at,
             viewport: window.viewport_size(),
             opened: Instant::now(),
@@ -548,11 +321,18 @@ impl Desktop {
             hovered: None,
             sub: None,
             timer: None,
-            anchor: anchor.map(str::to_owned),
+            anchor: None,
         });
         cx.set_global(Presence { open: true });
         window.refresh();
         cx.notify();
+    }
+
+    /// Marks the open menu as dropping from the control `anchor`.
+    pub(in crate::frontend) fn anchor_menu(&mut self, anchor: &str) {
+        if let Some(popup) = &mut self.overlay.popup {
+            popup.anchor = Some(anchor.to_owned());
+        }
     }
 
     /// Whether a press on the control `anchor` has just closed its menu: the
@@ -576,169 +356,11 @@ impl Desktop {
     /// and an open submenu stay where they are.
     pub(in crate::frontend) fn update_popup(&mut self, items: Vec<MenuItem>) {
         let items = tidy(items);
-        let Some(popup) = &mut self.overlay.popup else {
-            return;
-        };
-        let top_level_shape_changed = popup.items.len() != items.len();
-        if !popup.scrollable {
-            if !top_level_shape_changed {
-                popup.items = items;
-            }
-            return;
-        }
-        let top_level_shape_changed = !same_item_sequence(&popup.items, &items);
-        let open_owner = popup.sub.as_ref().map(|sub| sub.owner);
-        let updated_owner =
-            open_owner.and_then(|owner| replacement_submenu(&popup.items, &items, owner));
-        let keep_submenu = updated_owner.is_some_and(|(_, same_children)| same_children);
-        popup.items = items;
-        if let (Some(sub), Some((owner, true))) = (&mut popup.sub, updated_owner) {
-            sub.retain_for_owner(owner);
-        } else if popup.sub.is_some() {
-            popup.sub = None;
-            popup.hovered = popup.hovered.filter(|entry| matches!(entry, Entry::Top(_)));
-            popup.timer = None;
-        }
-        if top_level_shape_changed {
-            popup.hovered = None;
-            popup.timer = None;
-            if let Some((owner, true)) = updated_owner {
-                popup.focus = match popup.focus {
-                    MenuFocus::Sub(index) => MenuFocus::Sub(index),
-                    _ => MenuFocus::Top(owner),
-                };
-            } else {
-                popup.focus = enabled(&popup.items)
-                    .next()
-                    .map_or(MenuFocus::None, MenuFocus::Top);
-            }
-        } else if !keep_submenu && matches!(popup.focus, MenuFocus::Sub(_)) {
-            popup.focus = enabled(&popup.items)
-                .next()
-                .map_or(MenuFocus::None, MenuFocus::Top);
-        }
-        match popup.focus {
-            MenuFocus::Top(index)
-                if popup
-                    .items
-                    .get(index)
-                    .is_none_or(|item| item.disabled || item.separator) =>
-            {
-                popup.focus = enabled(&popup.items)
-                    .next()
-                    .map_or(MenuFocus::None, MenuFocus::Top);
-            }
-            MenuFocus::Sub(index) => {
-                let focus_owner = popup.sub.as_ref().map(|sub| sub.owner);
-                if let Some(owner_index) = focus_owner
-                    && let Some(owner) = popup.items.get(owner_index)
-                {
-                    if owner
-                        .children
-                        .get(index)
-                        .is_none_or(|item| item.disabled || item.separator)
-                    {
-                        popup.focus = enabled(&owner.children)
-                            .next()
-                            .map_or(MenuFocus::Top(owner_index), MenuFocus::Sub);
-                    }
-                } else {
-                    popup.focus = enabled(&popup.items)
-                        .next()
-                        .map_or(MenuFocus::None, MenuFocus::Top);
-                }
-            }
-            _ => {}
-        }
-        popup.hovered = popup.hovered.filter(|entry| {
-            popup
-                .item(*entry)
-                .is_some_and(|item| !item.disabled && !item.separator)
-        });
-        if !popup.focus_visible {
-            return;
-        }
-        if let MenuFocus::Top(index) = popup.focus
-            && popup.scrollable
+        if let Some(popup) = &mut self.overlay.popup
+            && popup.items.len() == items.len()
         {
-            popup.menu_scroll.scroll_to_item(index);
+            popup.items = items;
         }
-        if let MenuFocus::Sub(index) = popup.focus
-            && popup
-                .sub
-                .as_ref()
-                .and_then(|sub| popup.items.get(sub.owner))
-                .is_some_and(|owner| owner.scrollable)
-        {
-            popup.submenu_scroll.scroll_to_item(index);
-        }
-    }
-
-    pub(in crate::frontend) fn device_picker_is_open(&self) -> bool {
-        self.overlay
-            .popup
-            .as_ref()
-            .and_then(|popup| popup.anchor.as_deref())
-            == Some(super::layout::PERFORMANCE_DEVICE_PICKER)
-    }
-
-    pub(in crate::frontend) fn scrollable_menu_center(
-        &self,
-        menu_surface: &str,
-    ) -> Option<Point<Pixels>> {
-        let popup = self.overlay.popup.as_ref()?;
-        let scroll_handle = match menu_surface {
-            "menu" if popup.scrollable => &popup.menu_scroll,
-            "submenu"
-                if popup
-                    .sub
-                    .as_ref()
-                    .and_then(|sub| popup.items.get(sub.owner))
-                    .is_some_and(|owner| owner.scrollable) =>
-            {
-                &popup.submenu_scroll
-            }
-            _ => return None,
-        };
-        let bounds = scroll_handle.bounds();
-        (bounds.size.width > px(0.) && bounds.size.height > px(0.)).then(|| bounds.center())
-    }
-
-    pub(in crate::frontend) fn scrollable_menu_item_center(
-        &self,
-        menu_surface: &str,
-        item_index: usize,
-    ) -> Option<Point<Pixels>> {
-        let popup = self.overlay.popup.as_ref()?;
-        let (menu_items, scroll_handle) = match menu_surface {
-            "menu" if popup.scrollable => (popup.items.as_slice(), &popup.menu_scroll),
-            "submenu"
-                if popup
-                    .sub
-                    .as_ref()
-                    .and_then(|sub| popup.items.get(sub.owner))
-                    .is_some_and(|owner| owner.scrollable) =>
-            {
-                (popup.children(), &popup.submenu_scroll)
-            }
-            _ => return None,
-        };
-        let menu_item = menu_items.get(item_index)?;
-        if menu_item.separator || menu_item.disabled {
-            return None;
-        }
-        let bounds = scroll_handle.bounds();
-        if bounds.size.width <= px(0.) || bounds.size.height <= px(0.) {
-            return None;
-        }
-        let preceding_height = menu_items
-            .iter()
-            .take(item_index)
-            .map(|menu_item| if menu_item.separator { SEPARATOR } else { ROW })
-            .sum::<f32>();
-        let top = bounds.top() + px(INSET + preceding_height) + scroll_handle.offset().y;
-        let center = point(bounds.center().x, top + px(ROW / 2.));
-        bounds.contains(&center).then_some(center)
     }
 
     /// The open menu as tests see it: whether it has the keyboard, the item
@@ -755,45 +377,15 @@ impl Desktop {
         let (place, index) = match popup.focus {
             MenuFocus::None => ("none", None),
             MenuFocus::Top(index) => ("menu", Some(index)),
-            MenuFocus::Tab => ("tab", popup.sub.as_ref().map(|sub| sub.tab)),
             MenuFocus::Sub(index) => ("submenu", Some(index)),
         };
         let focused = index.and_then(|index| match popup.focus {
-            MenuFocus::Tab => popup
-                .tabs()
-                .get(index)
-                .map(|tab| json!({"label":tab.label, "checked":true})),
             MenuFocus::Sub(_) => item(popup.children(), index),
             _ => item(&popup.items, index),
         });
-        let hovered = popup.hovered.and_then(|entry| {
-            let (part, row) = match entry {
-                Entry::Top(row) => ("menu", row),
-                Entry::Sub(row) => ("submenu", row),
-            };
-            let menu_item = popup.item(entry)?;
-            Some(json!({"in":part,"index":row,"label":menu_item.label,"checked":menu_item.checked,"disabled":menu_item.disabled}))
-        });
-        let viewport = window.viewport_size();
-        let scroll_details = |handle: &ScrollHandle| {
-            let bounds = handle.bounds();
-            let within_viewport = bounds.size.width > px(0.)
-                && bounds.size.height > px(0.)
-                && bounds.left() >= px(0.)
-                && bounds.top() >= px(0.)
-                && bounds.right() <= viewport.width
-                && bounds.bottom() <= viewport.height;
-            json!({"withinViewport":within_viewport,"left":f32::from(bounds.left()),"top":f32::from(bounds.top()),
-                "right":f32::from(bounds.right()),"bottom":f32::from(bounds.bottom()),
-                "offsetY":f32::from(handle.offset().y),"maxY":f32::from(handle.max_offset().y)})
-        };
         json!({
             "open": true,
             "keyboard": popup.focus_handle.is_focused(window),
-            "hovered": hovered,
-            "menuScroll": scroll_details(&popup.menu_scroll),
-            "submenuScroll": scroll_details(&popup.submenu_scroll),
-            "submenuItems": popup.children().iter().map(|item| json!({"label":item.label,"checked":item.checked,"disabled":item.disabled})).collect::<Vec<_>>(),
             "focus": {"in": place, "index": index, "item": focused},
             "submenu": popup.sub.as_ref().map(|sub| sub.owner),
             "items": popup.items.iter().map(|item| &item.label).collect::<Vec<_>>(),
@@ -859,22 +451,14 @@ impl Desktop {
         };
         if popup.sub.as_ref().is_none_or(|sub| sub.owner != owner) {
             // Another item's submenu gives way to this one.
-            if popup.in_sub() {
-                popup.focus = MenuFocus::Top(owner);
-            }
-            popup.submenu_scroll.set_offset(point(px(0.), px(0.)));
-            popup.sub = Some(Submenu::new(owner));
+            popup.sub = Some(Submenu {
+                owner,
+                opened: Instant::now(),
+            });
         }
         let first = enabled(popup.children()).next();
-        if focus && popup.items[owner].tabbed {
-            popup.focus = MenuFocus::Tab;
-        } else if focus && let Some(first) = first {
+        if focus && let Some(first) = first {
             popup.focus = MenuFocus::Sub(first);
-        }
-        if popup.items[owner].scrollable
-            && let Some(first) = first
-        {
-            popup.submenu_scroll.scroll_to_item(first);
         }
     }
 
@@ -888,9 +472,7 @@ impl Desktop {
         match (refocus, owner) {
             (true, Some(owner)) => popup.focus = MenuFocus::Top(owner),
             // The item that had the keyboard is gone.
-            _ if matches!(popup.focus, MenuFocus::Tab | MenuFocus::Sub(_)) => {
-                popup.focus = MenuFocus::None
-            }
+            _ if matches!(popup.focus, MenuFocus::Sub(_)) => popup.focus = MenuFocus::None,
             _ => {}
         }
     }
@@ -941,7 +523,7 @@ impl Desktop {
         // Only the menu's own items open and close the submenu.
         if hovered && let Entry::Top(index) = entry {
             popup.timer = None;
-            let owner = !popup.items[index].disabled && !popup.items[index].children.is_empty();
+            let owner = !popup.items[index].children.is_empty();
             let open = popup.sub.is_some();
             if owner {
                 self.submenu_later(Some(index), window, cx);
@@ -981,12 +563,8 @@ impl Desktop {
             cx.notify();
             return;
         }
-        let stale_device = self.device_picker_is_open()
-            && matches!(&action, FrontendAction::Device(id) if !self.device_exists(id));
         self.close_menu(window, cx);
-        if !stale_device {
-            self.act(action, window, cx);
-        }
+        self.act(action, window, cx);
     }
 
     /// Keys while a menu is open; it takes them all, as the interface's menu
@@ -1001,24 +579,6 @@ impl Desktop {
             return;
         };
         let in_sub = popup.in_sub();
-        if in_sub && popup.tab_key(key) {
-            window.refresh();
-            cx.notify();
-            return;
-        }
-        // Inside the open submenu or on its owner, left and right follow the
-        // side it was placed on, which is the other one when only that side
-        // had room; elsewhere the side the interface reads to, as another
-        // owner's submenu may open on either.
-        let placed = popup.sub.as_ref().and_then(|sub| {
-            (in_sub || popup.focus == MenuFocus::Top(sub.owner))
-                .then(|| sub.on_left.get())
-                .flatten()
-        });
-        let key = match placed {
-            Some(on_left) => submenu_key(key, on_left),
-            None => mirror::logical_key(key),
-        };
         match key {
             "escape" if in_sub => {
                 popup.timer = None;
@@ -1079,17 +639,6 @@ impl Desktop {
                 } else {
                     MenuFocus::Top(list[next])
                 };
-                if in_sub
-                    && popup
-                        .sub
-                        .as_ref()
-                        .and_then(|sub| popup.items.get(sub.owner))
-                        .is_some_and(|owner| owner.scrollable)
-                {
-                    popup.submenu_scroll.scroll_to_item(list[next]);
-                } else if !in_sub && popup.scrollable {
-                    popup.menu_scroll.scroll_to_item(list[next]);
-                }
                 popup.focus_visible = true;
             }
             _ => return,
@@ -1154,11 +703,15 @@ impl Desktop {
     ) -> Vec<AnyElement> {
         let reduce = cx.reduce_motion();
         let viewport = window.viewport_size();
-        let enter_scale = if reduce { 1. } else { ENTER_SCALE };
-        let mut layout = measure(&popup.items, window, cx);
-        let content_height = layout.size.height;
-        constrain_menu_layout(&mut layout, viewport, popup.scrollable);
-        let origin = menu_origin(popup.position, layout.opening_size(enter_scale), viewport);
+        let placed = |size: Size<Pixels>| {
+            if reduce {
+                size
+            } else {
+                gpui_kit::size(size.width * ENTER_SCALE, size.height * ENTER_SCALE)
+            }
+        };
+        let layout = measure(&popup.items, window, cx);
+        let origin = menu_origin(popup.position, placed(layout.size), viewport);
         let opacity = entered(popup.opened, reduce);
         *animating |= opacity < 1.;
         let mut surfaces = vec![
@@ -1178,32 +731,20 @@ impl Desktop {
             .as_ref()
             .and_then(|sub| Some((sub, popup.items.get(sub.owner)?)))
         {
-            let mut sub_layout = if owner.tabbed {
-                tabs::measure_panel(&owner.children, window, cx)
-            } else {
-                measure(&owner.children, window, cx)
-            };
-            constrain_menu_layout(&mut sub_layout, viewport, owner.scrollable);
-            let parent_scroll = popup
-                .menu_scroll
-                .offset()
-                .y
-                .clamp(layout.size.height - content_height, px(0.));
-            let beside_owner = submenu_origin(
+            let sub_layout = measure(&owner.children, window, cx);
+            let sub_origin = submenu_origin(
                 origin,
                 layout.size,
-                layout.tops[sub.owner] + f32::from(parent_scroll),
-                size(sub_layout.size.width * enter_scale, sub_layout.size.height),
+                layout.tops[sub.owner],
+                gpui_kit::size(placed(sub_layout.size).width, sub_layout.size.height),
                 viewport,
             );
-            let sub_origin = sub.place(beside_owner, parent_scroll, sub_layout.size, viewport);
-            sub.on_left.set(Some(sub_origin.x < origin.x));
             let sub_opacity = entered(sub.opened, reduce);
             *animating |= sub_opacity < 1.;
             surfaces.push(
                 self.menu_surface(
                     popup,
-                    popup.children(),
+                    &owner.children,
                     Part::Submenu,
                     sub_origin,
                     &sub_layout,
@@ -1216,7 +757,7 @@ impl Desktop {
         surfaces
     }
 
-    /// One menu surface: items and separators on `Palette::flyout`.
+    /// One menu (`.menu`): items and separators on the flyout surface.
     #[allow(clippy::too_many_arguments)]
     fn menu_surface(
         &self,
@@ -1242,135 +783,113 @@ impl Desktop {
             _ => false,
         };
         let open_owner = popup.sub.as_ref().map(|sub| sub.owner);
-        let rows = items
-            .iter()
-            .enumerate()
-            .map(|(index, item)| {
-                if item.separator {
-                    return div()
-                        .id(("menu-separator", index))
-                        .flex_shrink_0()
-                        .h(px(1.))
-                        .mx(px(-INSET))
-                        .my(px(INSET))
-                        .bg(p.stroke);
-                }
-                let this_entry = entry(index);
-                let owner = !sub && !item.children.is_empty();
-                // Highlight when hovered, keyboard-focused, or owning an open
-                // submenu; never a disabled item, which keys pass over too.
-                let lit = !item.disabled
-                    && (popup.hovered == Some(this_entry)
-                        || (popup.focus_visible && focused(index))
-                        || (owner && open_owner == Some(index)));
-                // A disabled item looks it, a dangerous one too: in red it
-                // would look as if it could be chosen.
-                let color = if item.disabled {
-                    p.faint
-                } else if item.danger {
-                    p.danger
-                } else {
-                    p.ink
-                };
-                let glyph = if item.checked {
-                    Some("CheckIcon")
-                } else {
-                    item.icon
-                };
-                let label = div()
-                    .when(layout.limited_width, |label| label.min_w_0().truncate())
-                    .child(item.label.clone());
-                div()
-                    .id((if sub { "submenu-item" } else { "menu-item" }, index))
-                    .role(Role::MenuItem)
-                    .aria_label(item.label.clone())
-                    .when(owner, |d| d.aria_expanded(open_owner == Some(index)))
-                    .when_some(item.hint, |d, hint| d.aria_keyshortcuts(hint))
-                    .flex()
+        let rows = items.iter().enumerate().map(|(index, item)| {
+            if item.separator {
+                return div()
+                    .id(("menu-separator", index))
                     .flex_shrink_0()
-                    .items_center()
-                    .h(px(ROW))
-                    .px(px(GAP))
-                    .gap(px(GAP))
-                    .rounded(px(4.))
-                    .text_color(color)
-                    .when(lit, |d| d.bg(p.hover))
-                    .child(
+                    .h(px(1.))
+                    .mx(px(-INSET))
+                    .my(px(INSET))
+                    .bg(p.stroke);
+            }
+            let this_entry = entry(index);
+            let owner = !sub && !item.children.is_empty();
+            // `:hover`, `:focus-visible` and the item whose submenu is open;
+            // never a disabled item, which keys pass over too.
+            let lit = !item.disabled
+                && (popup.hovered == Some(this_entry)
+                    || (popup.focus_visible && focused(index))
+                    || (owner && open_owner == Some(index)));
+            // A disabled item looks it, a dangerous one too: in red it
+            // would look as if it could be chosen.
+            let color = if item.disabled {
+                p.faint
+            } else if item.danger {
+                p.danger
+            } else {
+                p.ink
+            };
+            let glyph = if item.checked {
+                Some("CheckIcon")
+            } else {
+                item.icon
+            };
+            div()
+                .id((if sub { "submenu-item" } else { "menu-item" }, index))
+                .role(Role::MenuItem)
+                .aria_label(item.label.clone())
+                .when(owner, |d| d.aria_expanded(open_owner == Some(index)))
+                .when_some(item.hint, |d, hint| d.aria_keyshortcuts(hint))
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .h(px(ROW))
+                .px(px(GAP))
+                .gap(px(GAP))
+                .rounded(px(4.))
+                .text_color(color)
+                .when(lit, |d| d.bg(p.hover))
+                .child(
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .size(px(ICON))
+                        .when_some(glyph, |d, glyph| d.child(icon(glyph, color))),
+                )
+                .child(item.label.clone())
+                .when_some(item.hint, |d, hint| {
+                    d.child(
                         div()
-                            .flex()
-                            .flex_shrink_0()
-                            .size(px(ICON))
-                            .when_some(glyph, |d, glyph| d.child(icon(glyph, color))),
+                            .ml_auto()
+                            .text_size(theme::font(12.))
+                            .text_color(p.faint)
+                            .child(hint),
                     )
-                    .child(label)
-                    .when_some(item.hint, |d, hint| {
-                        d.child(
-                            div()
-                                .ml_auto()
-                                .text_size(theme::font(12.))
-                                .text_color(p.faint)
-                                .child(hint),
-                        )
-                    })
-                    .when_some(item.detail.clone(), |d, detail| {
-                        d.child(
-                            div()
-                                .ml_auto()
-                                .text_size(theme::font(12.))
-                                .text_color(p.faint)
-                                .child(detail),
-                        )
-                    })
-                    .when(owner, |d| {
-                        d.child(
-                            div()
-                                .when(item.detail.is_none(), |d| d.ml_auto())
-                                .flex_shrink_0()
-                                .child(icon("ChevronRight", p.faint).size(px(CHEVRON))),
-                        )
-                    })
-                    .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
-                    .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
-                        this.menu_hover(this_entry, *hovered, window, cx);
+                })
+                .when_some(item.detail.clone(), |d, detail| {
+                    d.child(
+                        div()
+                            .ml_auto()
+                            .text_size(theme::font(12.))
+                            .text_color(p.faint)
+                            .child(detail),
+                    )
+                })
+                .when(owner, |d| {
+                    d.child(
+                        div()
+                            .when(item.detail.is_none(), |d| d.ml_auto())
+                            .flex_shrink_0()
+                            .child(icon("ChevronRight", p.faint).size(px(CHEVRON))),
+                    )
+                })
+                .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
+                .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                    this.menu_hover(this_entry, *hovered, window, cx);
+                }))
+                .when(!item.disabled, |d| {
+                    d.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        if let Some(popup) = &mut this.overlay.popup {
+                            popup.focus_visible = false;
+                        }
+                        this.menu_activate(this_entry, window, cx);
                     }))
-                    .when(!item.disabled, |d| {
-                        d.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            if let Some(popup) = &mut this.overlay.popup {
-                                popup.focus = match this_entry {
-                                    Entry::Top(index) => MenuFocus::Top(index),
-                                    Entry::Sub(index) => MenuFocus::Sub(index),
-                                };
-                                popup.focus_visible = false;
-                            }
-                            this.menu_activate(this_entry, window, cx);
-                        }))
-                    })
-            })
-            .collect::<Vec<_>>();
-        let scroll_handle = match part {
-            Part::Menu => &popup.menu_scroll,
-            Part::Submenu => &popup.submenu_scroll,
-        };
-        let scroll_id = match part {
-            Part::Menu => "menu-scroll-content",
-            Part::Submenu => "submenu-scroll-content",
-        };
-        let scrollbar_id = match part {
-            Part::Menu => "menu-scrollbar",
-            Part::Submenu => "submenu-scrollbar",
-        };
-        let mut surface = div()
+                })
+        });
+        div()
             .id(match part {
                 Part::Menu => "menu",
                 Part::Submenu => "submenu",
             })
             .role(Role::Menu)
             .absolute()
-            .left_at(origin.x)
+            .left(origin.x)
             .top(origin.y)
             .w(layout.size.width)
             .flex()
             .flex_col()
+            .p(px(INSET))
             .border_1()
             .border_color(p.stroke_strong)
             .rounded(px(8.))
@@ -1381,9 +900,6 @@ impl Desktop {
             .line_height(relative(1.4))
             .whitespace_nowrap()
             .when(!sub, |d| d.track_focus(&popup.focus_handle))
-            .when(sub && !popup.tabs().is_empty(), |d| {
-                d.child(self.menu_tabs(popup, cx))
-            })
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
@@ -1394,31 +910,8 @@ impl Desktop {
                         popup.timer = None;
                     }
                 }))
-            });
-        if layout.needs_scrollbar {
-            surface = surface
-                .h(layout.size.height)
-                .child(
-                    div()
-                        .id(scroll_id)
-                        .relative()
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .track_scroll(scroll_handle)
-                        .flex()
-                        .flex_col()
-                        .pt(px(INSET))
-                        .pb(px(INSET))
-                        .pl(px(INSET))
-                        .pr(px(INSET + scrollbar::SIZE))
-                        .children(rows),
-                )
-                .child(scrollbar::scrollbar(scrollbar_id, scroll_handle, p.dark).border(1.));
-        } else {
-            surface = surface.p(px(INSET)).children(rows);
-        }
-        surface
+            })
+            .children(rows)
     }
 }
 /// Task Manager's order, highest first.
@@ -1452,16 +945,8 @@ impl MenuItem {
         self.children = children;
         self
     }
-    fn tabbed(mut self, tabs: Vec<MenuItem>) -> Self {
-        self.tabbed = true;
-        self.submenu(tabs)
-    }
     pub(super) fn detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
-        self
-    }
-    pub(super) fn scrollable(mut self) -> Self {
-        self.scrollable = true;
         self
     }
     /// A check toggled in place, the menu staying open.
@@ -1492,26 +977,29 @@ impl Desktop {
         }
         // A right press on one of the rows picked together keeps them and
         // opens what acts on all of them; on another row it picks that one.
-        if self.nav.page == Page::Processes && row.section.is_none() && self.is_picked(&row.key) {
-            self.process.details_hold = None;
+        if self.nav.page == "processes" && row.section.is_none() && self.is_picked(&row.key) {
+            self.process.deselect_due = None;
             let items = self.selection_menu(column, cx);
             self.open_popup(items, window, cx);
             cx.notify();
             return;
         }
         if row.section.is_none() {
-            self.process.details_hold = None;
-            if self.nav.page == Page::Processes {
+            self.process.deselect_due = None;
+            if self.nav.page == "processes" {
                 self.end_picks(Some(&row.key));
             }
-            let before = self.process.selected.insert(self.nav.page, row.key.clone());
+            let before = self
+                .process
+                .selected
+                .insert(self.nav.page.clone(), row.key.clone());
             // The details pane shows the row now: read what it lists, as a
             // left press does.
-            if self.nav.page == Page::Processes && before.as_ref() != Some(&row.key) {
+            if self.nav.page == "processes" && before.as_ref() != Some(&row.key) {
                 self.details_track(&row.key, window, cx);
                 self.sync_extra_counters(true);
             }
-        } else if row.user.is_none() {
+        } else if row.user.is_none() && self.nav.page != "startup" {
             return;
         }
         // The other lists copy the cells shown as their details, taken now:
@@ -1519,7 +1007,7 @@ impl Desktop {
         let details = self.cells_text(&row, cx);
         // Their name column is what Ctrl+C copies; it gets its own item, as
         // the process list's copy submenu has "Name".
-        let first = tables::first_column(self.nav.page);
+        let first = tables::first_column(&self.nav.page);
         let name_cell = details
             .is_some()
             .then(|| self.cell_copy(&row, first, cx))
@@ -1527,16 +1015,18 @@ impl Desktop {
         let cell = column
             .filter(|key| {
                 row.section.is_none()
-                    && self.nav.page.is_list()
+                    && list_copy::LISTS.contains(&self.nav.page.as_str())
                     && !(name_cell.is_some() && *key == first)
             })
             .and_then(|key| self.cell_copy(&row, key, cx));
         let mut items = self.row_menu(&row);
-        let add_cell = |copies: &mut Vec<MenuItem>| {
-            if let Some((name, value)) = cell {
-                let nothing = value.is_empty() || value == label("format.missing");
-                list_copy::add_column(copies, &name, value, nothing);
-            }
+        let column_item = |(name, value): (String, String)| {
+            let nothing = value.is_empty() || value == label("format.missing");
+            MenuItem::new(
+                tr!("processes.menu.copyColumn", column = &name),
+                FrontendAction::CopyAs(value, tr!("processes.menu.columnWhat", column = &name)),
+            )
+            .disabled(nothing)
         };
         // The other lists gather their copies in one submenu, the clicked
         // column's too, so the menu keeps its height whatever it holds (a
@@ -1553,7 +1043,7 @@ impl Desktop {
                     .hint("Ctrl+C"),
                 );
             }
-            add_cell(&mut more);
+            more.extend(cell.map(column_item));
             more.push(MenuItem::separator());
             more.push(
                 MenuItem::new(
@@ -1563,14 +1053,16 @@ impl Desktop {
                 .hint("Ctrl+Shift+C"),
             );
             items = list_copy::gather_copies(items, more, label("common.edit.copy"));
-        } else {
-            add_cell(&mut items);
+        } else if let Some(cell) = cell {
+            // The process list's cell copy follows its copy submenu.
+            items.insert(list_copy::copy_position(&items), column_item(cell));
         }
         self.open_popup(items, window, cx);
         cx.notify();
     }
     pub(in crate::frontend) fn row_menu(&self, row: &Row) -> Vec<MenuItem> {
         if row.section.is_some() {
+            let searching = !self.process.query.trim().is_empty();
             let mut items = vec![
                 MenuItem::new(
                     label(if row.expanded {
@@ -1581,21 +1073,30 @@ impl Desktop {
                     FrontendAction::Fold(row.key.clone()),
                 )
                 // Every match shows while searching: headings cannot fold.
-                .disabled(self.process.searching()),
+                .disabled(searching),
             ];
-            items.extend(self.user_menu(row));
+            if self.nav.page == "startup" {
+                items.push(MenuItem::separator());
+                items.extend(self.startup_expand_items());
+            } else {
+                items.extend(self.user_menu(row));
+            }
             return items;
         }
-        let mut items = match self.nav.page {
-            Page::Processes => self.process_menu(row),
-            Page::Services => self.service_menu(row),
-            Page::Startup => {
+        let mut items = match self.nav.page.as_str() {
+            "processes" => self.process_menu(row),
+            "services" => self.service_menu(row),
+            "startup" => {
                 let Some(item) = row.startup_info() else {
                     return Vec::new();
                 };
-                let path = item.path.as_deref().filter(|p| !p.is_empty());
-                // Asks first. A packaged task belongs to its app, which only
-                // lets it be disabled.
+                let reveal = item
+                    .reveal_path
+                    .as_deref()
+                    .or_else(|| item.exists.then_some(item.path.as_deref()).flatten())
+                    .filter(|p| !p.is_empty());
+                // Asks first. Packaged tasks and Windows services can only be
+                // disabled from the Startup page.
                 let delete = MenuItem::new(
                     label("common.delete"),
                     FrontendAction::Dialog(
@@ -1610,7 +1111,7 @@ impl Desktop {
                 )
                 .icon("TrashIcon")
                 .danger();
-                let delete = if item.location == "package" {
+                let delete = if matches!(item.location, "package" | "service") {
                     delete
                         .disabled(true)
                         .detail(label("startup.delete.disableOnly"))
@@ -1635,11 +1136,11 @@ impl Desktop {
                     MenuItem::new(
                         label("common.openFileLocation"),
                         FrontendAction::Invoke(crate::app_command::UiCommand::RevealInExplorer {
-                            path: path.unwrap_or_default().to_owned(),
+                            path: reveal.unwrap_or_default().to_owned(),
                         }),
                     )
                     .icon("FolderIcon")
-                    .disabled(!item.exists || path.is_none()),
+                    .disabled(reveal.is_none()),
                     MenuItem::new(
                         label("common.command"),
                         FrontendAction::Copy(item.command.clone(), "startup.copied.command"),
@@ -1651,19 +1152,16 @@ impl Desktop {
                     MenuItem::separator(),
                 ]
             }
-            Page::Network => self.connection_menu(row),
+            "network" => self.connection_menu(row),
             _ => vec![],
         };
         // A program's heading has no mark of its own: its connections do.
-        if self.nav.page != Page::Processes && !(self.nav.page == Page::Network && row.expandable) {
+        if self.nav.page != "processes" && !(self.nav.page == "network" && row.expandable) {
             items.extend(self.mark_menu(row));
         }
         items
     }
     fn process_menu(&self, row: &Row) -> Vec<MenuItem> {
-        if let Some((shown, owner)) = row.window() {
-            return self.window_row_menu(row, shown, owner);
-        }
         let members: Vec<&argus_core::ProcessRow> = row.members().collect();
         let Some(&primary) = members.first() else {
             return Vec::new();
@@ -1672,7 +1170,7 @@ impl Desktop {
         let identity_ready = members.iter().all(|member| member.create_time.0 >= 0);
         let args = json!({"members": &members, "name": row.title});
         let mut items = Vec::new();
-        if self.process.view == ProcessView::Tree && row.expandable {
+        if self.process.view == "tree" && row.expandable {
             for (expand, name, glyph) in [
                 (true, "common.expand", "ChevronDown"),
                 (false, "common.collapse", "ChevronRight"),
@@ -1683,7 +1181,7 @@ impl Desktop {
                         FrontendAction::TreeExpand(row.key.clone(), expand),
                     )
                     .icon(glyph)
-                    .disabled(self.process.searching() || row.expanded == expand),
+                    .disabled(!self.process.query.trim().is_empty() || row.expanded == expand),
                 );
             }
             items.push(MenuItem::separator());
@@ -1712,91 +1210,175 @@ impl Desktop {
                 .disabled(!identity_ready),
             );
         }
-        if let Some(shell) = desktop_shell_member(&members, self.held.desktop_shell.get()) {
+        if self.data.get("desktopShell").is_some_and(|shell| {
+            members.iter().any(|member| {
+                shell["pid"].as_u64() == Some(u64::from(member.pid))
+                    && shell["createTime"].as_i64() == Some(member.create_time.0)
+            })
+        }) {
             items.push(
                 MenuItem::new(
                     label("tasks.explorer.restart"),
-                    FrontendAction::Dialog("restartExplorer".into(), json!(shell)),
+                    FrontendAction::Dialog("restartExplorer".into(), json!(primary)),
                 )
                 .icon("RestartIcon"),
             );
         }
         items.push(MenuItem::separator());
-        let hybrid = self
-            .snapshot
-            .as_ref()
-            .is_some_and(|snapshot| hybrid_cpu(&snapshot.hardware.cpu));
-        items.extend(Self::batch_items(&members, &args, identity_ready, hybrid));
-        let mut advanced = Vec::new();
-        if !group && primary.create_time.0 > 0 {
-            advanced.push(
-                MenuItem::new(
-                    label("details.inspector.title"),
-                    FrontendAction::Dialog(
-                        "inspector".into(),
-                        json!({
-                            "pid": primary.pid,
-                            "createTime": primary.create_time,
-                            "name": primary.name,
-                        }),
-                    ),
-                )
-                .icon("SearchIcon"),
-            );
-        }
-        advanced.push(
+        items.extend(self.batch_items(&members, &args, identity_ready));
+        let is_featured = self.process.featured.has(&primary.name);
+        items.push(MenuItem::separator());
+        items.push(
             MenuItem::new(
-                label("processes.menu.addRule"),
-                FrontendAction::Dialog("ruleScope".into(), json!({"name": primary.name})),
+                label(if is_featured {
+                    "processes.featured.remove"
+                } else {
+                    "processes.featured.add"
+                }),
+                FrontendAction::Featured(Some(primary.name.to_string())),
             )
-            .icon("AddRuleIcon"),
+            .icon(if is_featured {
+                "StarFilledIcon"
+            } else {
+                "StarIcon"
+            }),
         );
-        // Task Manager's "Debug" and "Create memory dump file", for one
-        // process: "Debug" only where a debugger is registered, as there.
         if !group {
-            advanced.push(MenuItem::separator());
-            let pid = primary.pid;
-            let target = json!({
-                "pid": pid,
+            let is_desktop_shell = self.data.get("desktopShell").is_some_and(|shell| {
+                shell["pid"].as_u64() == Some(u64::from(primary.pid))
+                    && shell["createTime"].as_i64() == Some(primary.create_time.0)
+            });
+            let critical_system = [
+                "smss.exe",
+                "csrss.exe",
+                "wininit.exe",
+                "services.exe",
+                "lsass.exe",
+                "winlogon.exe",
+            ]
+            .iter()
+            .any(|crit| primary.name.eq_ignore_ascii_case(crit));
+            let inspectable = primary.pid > 4 && identity_ready;
+            let essential_or_xlst = argus_core::actions::essential_image(&primary.name)
+                || argus_core::actions::is_xlst_ecosystem_image(&primary.name);
+            let controllable = inspectable
+                && primary.pid != std::process::id()
+                && !primary.frozen
+                && !is_desktop_shell
+                && !critical_system
+                && !essential_or_xlst;
+            let trimmable = inspectable
+                && primary.pid != std::process::id()
+                && !critical_system
+                && !essential_or_xlst;
+            let sched_target = json!({
+                "pid": primary.pid,
                 "createTime": primary.create_time.0,
                 "name": row.title,
+                "imageName": primary.name,
+                "controllable": controllable,
             });
-            // The System process and Idle have no program to debug or dump.
-            let kernel = pid == 0 || pid == 4;
-            let dump = MenuItem::new(
-                label("processes.menu.createDump"),
-                FrontendAction::Dialog("dump".into(), target.clone()),
-            )
-            .icon("DumpIcon")
-            .disabled(!identity_ready || kernel);
-            advanced.push(if argus_core::dump::holds_credentials(&primary.name) {
-                dump.disabled(true)
-                    .detail(label("processes.menu.dumpCredentials"))
-            } else {
-                dump
-            });
-            if let Some(debugger) = self.held.debugger.get() {
-                let mut args = target;
-                args["debugger"] = json!(debugger);
-                advanced.push(
+            items.push(
+                MenuItem::new(
+                    label("processes.menu.scheduling"),
+                    FrontendAction::Dialog("scheduling".into(), sched_target.clone()),
+                )
+                .icon("SlidersIcon")
+                .disabled(!inspectable || primary.pid == std::process::id()),
+            );
+            items.push(
+                MenuItem::new(
+                    label("processes.menu.threads"),
+                    FrontendAction::Dialog("threads".into(), sched_target.clone()),
+                )
+                .icon("TreeIcon")
+                .disabled(!inspectable),
+            );
+            items.push(
+                MenuItem::new(
+                    label("processes.menu.modulesMemory"),
+                    FrontendAction::Dialog("modules".into(), sched_target.clone()),
+                )
+                .icon("LayersIcon")
+                .disabled(!inspectable),
+            );
+            items.push(
+                MenuItem::new(
+                    label("processes.menu.waitChain"),
+                    FrontendAction::Dialog("waitChain".into(), sched_target),
+                )
+                .icon("PulseIcon")
+                .disabled(!inspectable || primary.pid == std::process::id()),
+            );
+            items.push(
+                MenuItem::new(
+                    label("processes.menu.trimMemory"),
+                    FrontendAction::Invoke(crate::app_command::UiCommand::TrimWorkingSet {
+                        pid: primary.pid,
+                        create_time: primary.create_time.0,
+                        name: Some(row.title.clone()),
+                    }),
+                )
+                .icon("MemoryIcon")
+                .disabled(!trimmable),
+            );
+            if primary.suspended {
+                items.push(
                     MenuItem::new(
-                        label("processes.menu.debug"),
-                        FrontendAction::Dialog("debug".into(), args),
+                        label("processes.menu.resumeTree"),
+                        FrontendAction::Invoke(crate::app_command::UiCommand::SuspendProcess {
+                            pid: primary.pid,
+                            create_time: primary.create_time.0,
+                            resume: true,
+                            tree: true,
+                            name: Some(row.title.clone()),
+                        }),
                     )
-                    .icon("BugIcon")
-                    .disabled(!identity_ready || kernel),
+                    .icon("PlayIcon")
+                    .disabled(!controllable),
+                );
+            } else {
+                items.push(
+                    MenuItem::new(
+                        label("processes.menu.suspendTree"),
+                        FrontendAction::Dialog(
+                            "suspendTree".into(),
+                            json!({
+                                "members": [primary],
+                                "name": row.title,
+                                "resume": false,
+                                "tree": true,
+                            }),
+                        ),
+                    )
+                    .icon("PauseIcon")
+                    .disabled(!controllable),
                 );
             }
         }
         items.push(
             MenuItem::new(
-                label("processes.menu.advanced"),
+                label("processes.menu.addRule"),
                 FrontendAction::CloseOverlay,
             )
-            .icon("AdvancedIcon")
-            .submenu(advanced),
+            .icon("BoltIcon")
+            .submenu(vec![
+                MenuItem::new(
+                    label("processes.menu.addRuleOrdinary"),
+                    FrontendAction::Dialog(
+                        "ruleOrdinary".into(),
+                        json!({"name": primary.name, "gameMode": false}),
+                    ),
+                ),
+                MenuItem::new(
+                    label("processes.menu.addRuleGamemode"),
+                    FrontendAction::Dialog(
+                        "ruleGamemode".into(),
+                        json!({"name": primary.name, "gameMode": true}),
+                    ),
+                ),
+            ]),
         );
-        items.push(MenuItem::separator());
         let watch_target = members
             .iter()
             .copied()
@@ -1816,9 +1398,8 @@ impl Desktop {
             .icon("EyeIcon")
             .disabled(watch_target.is_none()),
         );
-        items.push(self.featured_menu_item(&members));
         items.push(MenuItem::separator());
-        if row.expandable && self.process.view != ProcessView::Tree {
+        if row.expandable && self.process.view != "tree" {
             items.push(MenuItem::new(
                 label(if row.expanded {
                     "common.collapse"
@@ -1827,6 +1408,42 @@ impl Desktop {
                 }),
                 FrontendAction::Fold(row.key.clone()),
             ));
+        }
+        // Task Manager's "Debug" and "Create memory dump file", for one
+        // process: "Debug" only where a debugger is registered, as there.
+        if !group {
+            let pid = primary.pid;
+            let target = json!({
+                "pid": pid,
+                "createTime": primary.create_time.0,
+                "name": row.title,
+            });
+            // The System process and Idle have no program to debug or dump.
+            let kernel = pid == 0 || pid == 4;
+            if let Some(debugger) = self.data.get("debugger").and_then(Value::as_str) {
+                let mut args = target.clone();
+                args["debugger"] = json!(debugger);
+                items.push(
+                    MenuItem::new(
+                        label("processes.menu.debug"),
+                        FrontendAction::Dialog("debug".into(), args),
+                    )
+                    .icon("BugIcon")
+                    .disabled(!identity_ready || kernel),
+                );
+            }
+            let dump = MenuItem::new(
+                label("processes.menu.createDump"),
+                FrontendAction::Dialog("dump".into(), target),
+            )
+            .icon("DumpIcon")
+            .disabled(!identity_ready || kernel);
+            items.push(if argus_core::dump::holds_credentials(&primary.name) {
+                dump.disabled(true)
+                    .detail(label("processes.menu.dumpCredentials"))
+            } else {
+                dump
+            });
         }
         if let Some(window_menu) = self.process_window_menu(row) {
             items.push(window_menu);
@@ -1870,10 +1487,9 @@ impl Desktop {
         );
         if !group {
             let command = self
-                .held
-                .details
-                .get(&row.key)
-                .and_then(|info| info.command_line.as_deref())
+                .data
+                .get(&format!("details:{}", row.key))
+                .and_then(|info| info["commandLine"].as_str())
                 .or(primary.facts.command_line.as_deref())
                 .filter(|command| !command.is_empty());
             copies.push(
@@ -1900,6 +1516,7 @@ impl Desktop {
                 .icon("CopyIcon")
                 .submenu(copies),
         );
+        items.push(MenuItem::separator());
         items.push(
             MenuItem::new(
                 label("processes.menu.details"),
@@ -1910,86 +1527,49 @@ impl Desktop {
         );
         items
     }
-    /// A window row's menu: what Windows does with that window, and its
-    /// title. Nothing here acts on the process that shows it.
-    fn window_row_menu(
-        &self,
-        row: &Row,
-        shown: &argus_core::app_windows::TaskbarWindow,
-        owner: &argus_core::ProcessRow,
-    ) -> Vec<MenuItem> {
-        use argus_core::app_windows::{ProcessWindow, WindowState};
-
-        let state = if self.options.fixture.is_some() {
-            // A mock window has no placement: it shows as a normal one.
-            Some(WindowState::Normal)
-        } else {
-            crate::platform::window_state(shown.handle)
-        };
-        let Some(state) = state else {
-            // The window closed since the list showed it.
-            return Vec::new();
-        };
-        let mut items = window_actions(
-            owner.pid,
-            owner.create_time.0,
-            &row.title,
-            ProcessWindow {
-                handle: shown.handle,
-                state,
-            },
-        );
-        // Enter and a double click bring it to the front, as in Windows Task Manager.
-        if let Some(front) = items.first_mut() {
-            front.hint = Some("Enter");
-        }
-        items.push(MenuItem::separator());
-        items.push(
-            MenuItem::new(
-                label("processes.window.copyTitle"),
-                FrontendAction::Copy(row.title.clone(), "actions.copyWhat.windowTitle"),
-            )
-            .icon("CopyIcon")
-            .hint("Ctrl+C"),
-        );
-        items
-    }
     /// System Informer's "Window" submenu for a foreground process; hidden when
     /// no controllable taskbar window is available (background processes,
     /// multi-window groups, or unresolved process identities).
     fn process_window_menu(&self, row: &Row) -> Option<MenuItem> {
-        use argus_core::app_windows::{ProcessWindow, WindowState};
+        use argus_core::app_windows::WindowState;
 
         let target = window_target(row)?;
         let pid = target.pid;
-        let shown = if self.options.fixture.is_some() {
+        let (state, topmost) = if self.options.fixture.is_some() {
             if !target.app_window {
                 return None;
             }
             let raw = self.fixture_raw_process(pid, target.create_time.0);
-            ProcessWindow {
-                // A mock process has no window, and its requests are only
-                // recorded, never sent: no handle names one.
-                handle: 0,
-                state: match raw.and_then(|p| p["windowState"].as_str()) {
-                    Some("minimized") => WindowState::Minimized,
-                    Some("maximized") => WindowState::Maximized,
-                    _ => WindowState::Normal,
-                },
-            }
+            let state = match raw.and_then(|p| p["windowState"].as_str()) {
+                Some("minimized") => WindowState::Minimized,
+                Some("maximized") => WindowState::Maximized,
+                _ => WindowState::Normal,
+            };
+            (
+                state,
+                raw.and_then(|p| p["windowTopmost"].as_bool())
+                    .unwrap_or(false),
+            )
         } else {
-            crate::platform::process_window(pid)?
+            crate::platform::process_window_info(pid)?
         };
-        Some(window_submenu(pid, target.create_time.0, &row.title, shown))
+        Some(window_submenu(
+            pid,
+            target.create_time.0,
+            &row.title,
+            state,
+            topmost,
+        ))
     }
-    /// Actions shared by single processes, groups and multiple selections.
-    /// Each item's dialog takes `base` (the members and how to name them)
-    /// with its own choice.
+    /// What acts on every one of `members` alike: the priority, I/O and
+    /// memory priority submenus (checked where all of them agree), efficiency
+    /// mode, and suspending or resuming. Each item's dialog takes `base`
+    /// (the members and how to name them) with its own choice.
     pub(super) fn batch_items(
+        &self,
         members: &[&argus_core::ProcessRow],
         base: &Value,
         identity_ready: bool,
-        hybrid: bool,
     ) -> Vec<MenuItem> {
         let with = |field: &str, value: Value| {
             let mut args = base.clone();
@@ -1997,6 +1577,86 @@ impl Desktop {
             args
         };
         let mut items = Vec::new();
+        // The priority every process shares, if they agree.
+        let priorities = members
+            .iter()
+            .map(|member| model::priority_class(member))
+            .collect::<HashSet<_>>();
+        let current = (priorities.len() == 1)
+            .then(|| priorities.into_iter().next().flatten())
+            .flatten();
+        let efficient = members.iter().all(|member| member.efficiency);
+        items.push(
+            MenuItem::new(
+                label("processes.menu.setPriority"),
+                FrontendAction::CloseOverlay,
+            )
+            .disabled(!identity_ready)
+            .icon("GaugeIcon")
+            .submenu(
+                PRIORITIES
+                    .into_iter()
+                    .map(|priority| {
+                        MenuItem::new(
+                            label(&format!("processes.priority.{priority}")),
+                            FrontendAction::Dialog(
+                                "priority".into(),
+                                with("priority", json!(priority)),
+                            ),
+                        )
+                        .checked(current == Some(priority))
+                    })
+                    .collect(),
+            ),
+        );
+        // I/O and memory priority submenus, checked where every member agrees.
+        for (kind, levels, glyph, value_of) in [
+            (
+                "ioPriority",
+                &IO_PRIORITIES[..],
+                "DiskIcon",
+                (|m: &argus_core::ProcessRow| m.io_priority.map(|p| p.as_str()))
+                    as fn(&argus_core::ProcessRow) -> Option<&'static str>,
+            ),
+            (
+                "memoryPriority",
+                &MEMORY_PRIORITIES[..],
+                "MemoryIcon",
+                (|m: &argus_core::ProcessRow| m.memory_priority.map(|p| p.as_str()))
+                    as fn(&argus_core::ProcessRow) -> Option<&'static str>,
+            ),
+        ] {
+            let current = shared_text(members, value_of);
+            items.push(
+                MenuItem::new(
+                    label(&format!("processes.menu.{kind}")),
+                    FrontendAction::CloseOverlay,
+                )
+                .disabled(!identity_ready)
+                .icon(glyph)
+                .submenu(
+                    levels
+                        .iter()
+                        .map(|&level| {
+                            MenuItem::new(
+                                label(&format!("processes.{kind}.{level}")),
+                                FrontendAction::Dialog(kind.into(), with("priority", json!(level))),
+                            )
+                            .checked(current == Some(level))
+                        })
+                        .collect(),
+                ),
+            );
+        }
+        items.push(
+            MenuItem::new(
+                label("common.efficiencyMode"),
+                FrontendAction::Dialog("efficiency".into(), with("on", json!(!efficient))),
+            )
+            .icon("LeafIcon")
+            .disabled(!identity_ready)
+            .checked(efficient),
+        );
         // Suspending nests (each call adds one to every thread's suspend count
         // and a resume takes one off), so each action only takes the members
         // in the other state: suspending a process twice would leave it
@@ -2017,11 +1677,6 @@ impl Desktop {
                 continue;
             }
             let mut args = with("on", json!(on));
-            if base["picked"].is_u64() {
-                args["name"] = json!(picks::named(
-                    members.iter().map(|member| member.name.as_ref())
-                ));
-            }
             args["members"] = json!(members);
             items.push(
                 MenuItem::new(label(name), FrontendAction::Dialog("suspend".into(), args))
@@ -2029,80 +1684,6 @@ impl Desktop {
                     .disabled(!identity_ready),
             );
         }
-        let efficient = members.iter().all(|member| member.efficiency);
-        items.push(
-            MenuItem::new(
-                label("common.efficiencyMode"),
-                FrontendAction::Dialog("efficiency".into(), with("on", json!(!efficient))),
-            )
-            .icon("LeafIcon")
-            .disabled(!identity_ready)
-            .checked(efficient),
-        );
-        let page = |title: &str, kind: &str, levels: &[&str], current: Option<&str>| {
-            let mut choices: Vec<_> = levels
-                .iter()
-                .map(|&level| {
-                    MenuItem::new(
-                        label(&format!("processes.{kind}.{level}")),
-                        FrontendAction::Dialog(kind.into(), with("priority", json!(level))),
-                    )
-                    .checked(current == Some(level))
-                })
-                .collect();
-            // Core sets chosen elsewhere are visible but cannot be applied.
-            if current == Some("custom") {
-                choices.push(
-                    MenuItem::new(
-                        label("processes.cpuSets.custom"),
-                        FrontendAction::CloseOverlay,
-                    )
-                    .checked(true)
-                    .disabled(true),
-                );
-            }
-            MenuItem::new(label(title), FrontendAction::CloseOverlay).submenu(choices)
-        };
-        let mut tabs = vec![
-            page(
-                "details.section.process",
-                "priority",
-                &PRIORITIES,
-                shared_text(members, model::priority_class),
-            ),
-            page(
-                "processes.column.io.label",
-                "ioPriority",
-                &IO_PRIORITIES,
-                shared_text(members, |m| m.io_priority.map(|p| p.as_str())),
-            ),
-            page(
-                "common.resource.memory",
-                "memoryPriority",
-                &MEMORY_PRIORITIES,
-                shared_text(members, |m| m.memory_priority.map(|p| p.as_str())),
-            ),
-        ];
-        // The service may still set cores when a member's current set is unknown.
-        if hybrid {
-            tabs.push(page(
-                "processes.menu.cpuSets",
-                "cpuSets",
-                &CPU_SETS,
-                shared_text(members, |m| m.cpu_sets.map(|s| s.as_str())),
-            ));
-        }
-        let title = if hybrid {
-            "processes.menu.priorityAndCores"
-        } else {
-            "details.priority"
-        };
-        items.push(
-            MenuItem::new(label(title), FrontendAction::CloseOverlay)
-                .icon("GaugeIcon")
-                .disabled(!identity_ready)
-                .tabbed(tabs),
-        );
         items
     }
     fn service_menu(&self, row: &Row) -> Vec<MenuItem> {
@@ -2250,7 +1831,7 @@ impl Desktop {
                     FrontendAction::Fold(row.key.clone()),
                 )
                 // Every match shows while searching: headings cannot fold.
-                .disabled(self.process.searching()),
+                .disabled(!self.process.query.trim().is_empty()),
                 MenuItem::separator(),
                 reveal,
                 end,
@@ -2343,6 +1924,89 @@ impl Desktop {
         }
         items
     }
+    pub(in crate::frontend) fn table_header_menu(
+        &mut self,
+        column: Option<String>,
+        at: Option<Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.nav.page.as_str() {
+            "processes" => self.process_header_menu(column, at, window, cx),
+            "startup" => self.startup_header_menu(column, at, window, cx),
+            _ => {}
+        }
+    }
+    fn startup_expand_items(&self) -> Vec<MenuItem> {
+        let searching = !self.process.query.trim().is_empty();
+        [
+            (true, "processes.tree.expandAll", "ExpandAllIcon"),
+            (false, "processes.tree.collapseAll", "CollapseAllIcon"),
+        ]
+        .into_iter()
+        .map(|(expand, title, glyph)| {
+            let disabled = searching
+                || !self
+                    .process
+                    .rows
+                    .iter()
+                    .any(|row| row.section.is_some() && row.expanded != expand);
+            MenuItem::new(label(title), FrontendAction::StartupExpandAll(expand))
+                .icon(glyph)
+                .disabled(disabled)
+        })
+        .collect()
+    }
+    pub(in crate::frontend) fn startup_header_menu(
+        &mut self,
+        column: Option<String>,
+        at: Option<Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut items = self.startup_expand_items();
+        if let Some(key) = column.filter(|k| !k.is_empty()) {
+            let sortable = tables::sortable("startup", &key);
+            items.push(MenuItem::separator());
+            for (descending, text, glyph) in [
+                (
+                    false,
+                    "processes.columns.sortAscending",
+                    "SortAscendingIcon",
+                ),
+                (
+                    true,
+                    "processes.columns.sortDescending",
+                    "SortDescendingIcon",
+                ),
+            ] {
+                items.push(
+                    MenuItem::new(
+                        label(text),
+                        FrontendAction::TableSort {
+                            key: key.clone(),
+                            desc: descending,
+                        },
+                    )
+                    .icon(glyph)
+                    .disabled(!sortable),
+                );
+            }
+            let overridden = self.list_widths("startup").contains_key(&key);
+            items.push(
+                MenuItem::new(
+                    label("processes.columns.fitWidth"),
+                    FrontendAction::RestoreListColumn(key),
+                )
+                .icon("FitWidthIcon")
+                .disabled(!overridden),
+            );
+        }
+        match at {
+            Some(at) => self.open_popup_at(items, at, window, cx),
+            None => self.open_popup(items, window, cx),
+        }
+    }
     fn fixture_raw_process(&self, pid: u32, create_time: i64) -> Option<&Value> {
         self.fixture_raw
             .as_ref()?
@@ -2358,14 +2022,6 @@ impl Desktop {
 /// The I/O priorities a user can set; Windows keeps high and critical.
 const IO_PRIORITIES: [&str; 3] = ["veryLow", "low", "normal"];
 const MEMORY_PRIORITIES: [&str; 5] = ["veryLow", "low", "medium", "belowNormal", "normal"];
-/// The CPU Sets a user can choose on a hybrid CPU.
-const CPU_SETS: [&str; 3] = ["all", "performance", "efficient"];
-
-/// Whether the CPU has performance and efficiency cores: the topology the
-/// core sets are built from counts its performance cores only then.
-pub(super) fn hybrid_cpu(cpu: &argus_core::hardware::CpuInfo) -> bool {
-    cpu.performance_cores > 0
-}
 
 /// The text value `value_of` gives that every member shares; None when they differ or one lacks it.
 fn shared_text(
@@ -2377,21 +2033,6 @@ fn shared_text(
         .iter()
         .all(|member| value_of(member) == Some(first))
         .then_some(first)
-}
-
-/// The member that is the desktop's own Explorer, whose identity a restart
-/// must name. An app group stands for its earliest-started member, and after
-/// a restart the new shell is usually the latest of the Explorer processes
-/// (a folder window may run in a process of its own).
-fn desktop_shell_member<'a>(
-    members: &[&'a argus_core::ProcessRow],
-    shell: Option<&crate::explorer::Identity>,
-) -> Option<&'a argus_core::ProcessRow> {
-    let shell = shell?;
-    members
-        .iter()
-        .copied()
-        .find(|member| member.pid == shell.pid && member.create_time == shell.create_time)
 }
 
 /// The single member of `row` whose window a "Window" submenu may
@@ -2417,51 +2058,29 @@ fn window_target(row: &Row) -> Option<&argus_core::ProcessRow> {
     (pid != 0 && pid != 4).then_some(target)
 }
 
-/// The "Window" submenu for the window `shown`, as it was when the menu
-/// opened. Each item names that window, so one that closes while the menu is
-/// open fails the action instead of passing it to another of the process's
-/// windows.
 fn window_submenu(
     pid: u32,
     create_time: i64,
     name: &str,
-    shown: argus_core::app_windows::ProcessWindow,
+    state: argus_core::app_windows::WindowState,
+    topmost: bool,
 ) -> MenuItem {
-    let mut items = window_actions(pid, create_time, name, shown);
-    // In the process's menu the window is the submenu's: "Close" says enough.
-    if let Some(close) = items.last_mut() {
-        close.label = label("common.close");
-    }
+    use argus_core::app_windows::{WindowAction, WindowState};
+
+    let invoke = |action: WindowAction| {
+        FrontendAction::Invoke(crate::app_command::UiCommand::ControlProcessWindow {
+            pid,
+            create_time,
+            action,
+            name: (!name.is_empty()).then(|| name.to_owned()),
+        })
+    };
     MenuItem::new(
         label("processes.window.label"),
         FrontendAction::CloseOverlay,
     )
     .icon("AppIcon")
-    .submenu(items)
-}
-
-/// What can be done with the window `shown` of the process `pid`, as it was
-/// when the menu opened: bring it to the front, restore, minimize or
-/// maximize it, or close it.
-fn window_actions(
-    pid: u32,
-    create_time: i64,
-    name: &str,
-    shown: argus_core::app_windows::ProcessWindow,
-) -> Vec<MenuItem> {
-    use argus_core::app_windows::{WindowAction, WindowState};
-
-    let state = shown.state;
-    let invoke = |action: WindowAction| {
-        FrontendAction::Invoke(crate::app_command::UiCommand::ControlProcessWindow {
-            pid,
-            create_time,
-            window: shown.handle,
-            action,
-            name: (!name.is_empty()).then(|| name.to_owned()),
-        })
-    };
-    vec![
+    .submenu(vec![
         MenuItem::new(
             label("processes.window.bringToFront"),
             invoke(WindowAction::BringToFront),
@@ -2481,179 +2100,36 @@ fn window_actions(
             invoke(WindowAction::Maximize),
         )
         .disabled(state == WindowState::Maximized),
+        MenuItem::new(
+            label(if topmost {
+                "processes.window.untopmost"
+            } else {
+                "processes.window.topmost"
+            }),
+            invoke(WindowAction::ToggleTopmost),
+        )
+        .icon(if topmost { "UnpinIcon" } else { "PinIcon" }),
+        MenuItem::new(
+            label("processes.window.center"),
+            invoke(WindowAction::Center),
+        )
+        .icon("CrosshairIcon"),
         MenuItem::separator(),
-        MenuItem::new(label("processes.window.close"), invoke(WindowAction::Close)),
-    ]
+        MenuItem::new(label("common.close"), invoke(WindowAction::Close)),
+    ])
 }
 
 #[cfg(test)]
 mod tests {
     // Named imports keep the glob-imported GPUI `test` macro out of scope.
     use super::{
-        FrontendAction, MenuItem, MenuLayout, ROW, Submenu, constrain_menu_layout,
-        desktop_shell_member, menu_needs_scroll, menu_origin, menu_origin_in, replacement_submenu,
-        same_item_sequence, submenu_key, submenu_origin, submenu_origin_in, tidy, window_submenu,
-        window_target,
+        FrontendAction, MenuItem, menu_origin, submenu_origin, tidy, window_submenu, window_target,
     };
-    use argus_core::app_windows::{ProcessWindow, WindowState};
+    use argus_core::app_windows::WindowState;
     use gpui_kit::{point, px, size};
 
     fn item(label: &str) -> MenuItem {
         MenuItem::new(label, FrontendAction::CloseOverlay)
-    }
-
-    #[test]
-    fn suspend_and_resume_name_only_their_target_members() {
-        use super::Desktop;
-        use argus_core::ProcessRow;
-        use serde_json::json;
-        let running = ProcessRow {
-            pid: 1,
-            name: "Running.exe".into(),
-            ..Default::default()
-        };
-        let paused = ProcessRow {
-            pid: 2,
-            name: "Paused.exe".into(),
-            suspended: true,
-            ..Default::default()
-        };
-        let frozen = ProcessRow {
-            pid: 3,
-            name: "Frozen.exe".into(),
-            frozen: true,
-            ..Default::default()
-        };
-        let members = [&running, &paused, &frozen];
-        let base =
-            json!({"name": "Running.exe, Paused.exe, Frozen.exe", "members": members, "picked": 3});
-        let actions = Desktop::batch_items(&members, &base, true, false);
-        let mut checked = 0;
-        for action in actions {
-            if let FrontendAction::Dialog(kind, args) = action.action
-                && kind == "suspend"
-            {
-                let target = if args["on"] == true {
-                    &running
-                } else {
-                    &paused
-                };
-                assert_eq!(args["members"], json!([target]));
-                assert_eq!(args["name"], json!(target.name));
-                checked += 1;
-            }
-        }
-        assert_eq!(checked, 2);
-    }
-
-    #[test]
-    fn priority_pages_keep_each_action_and_the_entire_selection() {
-        use super::Desktop;
-        use argus_core::{
-            ProcessRow,
-            actions::{IoPriority, MemoryPriority},
-        };
-        use serde_json::json;
-
-        let row = |pid, base_priority, memory_priority| ProcessRow {
-            pid,
-            base_priority,
-            memory_priority,
-            io_priority: Some(IoPriority::Low),
-            ..Default::default()
-        };
-        let a = row(1, 8, Some(MemoryPriority::Medium));
-        let b = row(2, 13, None);
-        let members = [&a, &b];
-        let base = json!({"members":members,"picked":2});
-        for ready in [true, false] {
-            let menu = Desktop::batch_items(&members, &base, ready, true);
-            let panel = menu.iter().find(|item| item.tabbed).unwrap();
-            assert_eq!(panel.disabled, !ready);
-            assert_eq!(panel.children.len(), 4);
-            for (tab, (kind, count)) in panel.children.iter().zip([
-                ("priority", 6),
-                ("ioPriority", 3),
-                ("memoryPriority", 5),
-                ("cpuSets", 3),
-            ]) {
-                assert_eq!(tab.children.len(), count);
-                for choice in &tab.children {
-                    let FrontendAction::Dialog(action, args) = &choice.action else {
-                        panic!()
-                    };
-                    assert_eq!(action, kind);
-                    assert_eq!(args["members"], base["members"]);
-                    assert_eq!(args["picked"], 2);
-                    assert_eq!(
-                        choice.checked,
-                        kind == "ioPriority" && args["priority"] == "low"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_core_submenu_follows_the_cpu_and_checks_what_members_share() {
-        use super::{Desktop, hybrid_cpu};
-        use argus_core::ProcessRow;
-        use argus_core::actions::CpuSets;
-        use serde_json::json;
-        let mut cpu = argus_core::hardware::CpuInfo::default();
-        assert!(!hybrid_cpu(&cpu));
-        cpu.performance_cores = 8;
-        assert!(hybrid_cpu(&cpu));
-
-        let row = |pid, sets| ProcessRow {
-            pid,
-            name: "Game.exe".into(),
-            cpu_sets: sets,
-            ..Default::default()
-        };
-        let core_menu = |members: &[&ProcessRow], hybrid| {
-            let base = json!({"name": "Game.exe", "members": members});
-            Desktop::batch_items(members, &base, true, hybrid)
-                .into_iter()
-                .flat_map(|item| item.children)
-                .find(|item| {
-                    item.children.iter().any(|child| {
-                        matches!(&child.action, FrontendAction::Dialog(kind, _) if kind == "cpuSets")
-                    })
-                })
-        };
-        let checked = |menu: &MenuItem| {
-            menu.children
-                .iter()
-                .filter(|child| child.checked)
-                .map(|child| match &child.action {
-                    FrontendAction::Dialog(_, args) => {
-                        args["priority"].as_str().unwrap().to_owned()
-                    }
-                    _ => "custom".to_owned(),
-                })
-                .collect::<Vec<_>>()
-        };
-        let performance = row(1, Some(CpuSets::Performance));
-        // Not offered without a choice of cores, whatever the process reads.
-        assert!(core_menu(&[&performance], false).is_none());
-        // A process whose sets can't be read is offered them, unchecked.
-        assert!(checked(&core_menu(&[&row(2, None)], true).unwrap()).is_empty());
-        let both = core_menu(&[&performance, &row(3, Some(CpuSets::Performance))], true).unwrap();
-        assert_eq!(checked(&both), ["performance"]);
-        let mixed = core_menu(&[&performance, &row(4, Some(CpuSets::All))], true).unwrap();
-        assert!(checked(&mixed).is_empty());
-        // A set chosen elsewhere is shown, checked, and can't be chosen here.
-        let custom = core_menu(&[&row(5, Some(CpuSets::Custom))], true).unwrap();
-        assert_eq!(checked(&custom), ["custom"]);
-        assert!(custom.children.last().unwrap().disabled);
-    }
-
-    fn device_visibility_item(label: &str, key: &str, hidden: bool) -> MenuItem {
-        MenuItem::new(
-            label,
-            FrontendAction::SetDeviceHidden(serde_json::json!({"key":key,"hidden":hidden})),
-        )
     }
 
     #[test]
@@ -2699,72 +2175,6 @@ mod tests {
     }
 
     #[test]
-    fn submenu_keys_follow_the_side_it_was_placed_on() {
-        // On the right: Right goes in, Left goes back.
-        assert_eq!(submenu_key("left", false), "left");
-        assert_eq!(submenu_key("right", false), "right");
-        // On the left: the other way round.
-        assert_eq!(submenu_key("right", true), "left");
-        assert_eq!(submenu_key("left", true), "right");
-        assert_eq!(submenu_key("enter", true), "enter");
-    }
-
-    #[test]
-    fn right_to_left_menus_open_to_the_left_unless_only_the_right_has_room() {
-        let viewport = size(px(800.), px(600.));
-        let menu = size(px(220.), px(300.));
-        // Left of the pointer.
-        assert_eq!(
-            menu_origin_in(point(px(500.), px(100.)), menu, viewport, true),
-            point(px(280.), px(100.))
-        );
-        // No room on the left: right of the pointer.
-        assert_eq!(
-            menu_origin_in(point(px(100.), px(100.)), menu, viewport, true),
-            point(px(100.), px(100.))
-        );
-        let menu_size = size(px(220.), px(300.));
-        let sub = size(px(220.), px(190.));
-        // Over the owner's left edge by 4 px.
-        assert_eq!(
-            submenu_origin_in(
-                point(px(500.), px(100.)),
-                menu_size,
-                74.,
-                sub,
-                viewport,
-                true
-            ),
-            point(px(289.), px(169.))
-        );
-        // No room on the left: on the right, as left to right.
-        assert_eq!(
-            submenu_origin_in(
-                point(px(100.), px(100.)),
-                menu_size,
-                74.,
-                sub,
-                viewport,
-                true
-            ),
-            point(px(311.), px(169.))
-        );
-    }
-
-    #[test]
-    fn wide_submenus_leave_the_parent_visible_in_a_narrow_window() {
-        let viewport = size(px(427.), px(320.));
-        let menu_size = size(px(230.), px(304.));
-        let sub = size(px(246.), px(227.));
-        for rtl in [false, true] {
-            let open =
-                |x| submenu_origin_in(point(px(x), px(8.)), menu_size, 80., sub, viewport, rtl);
-            assert!(open(8.).x > px(150.));
-            assert_eq!(open(189.).x, px(8.));
-        }
-    }
-
-    #[test]
     fn submenu_sits_beside_its_owner() {
         let viewport = size(px(800.), px(600.));
         let menu = point(px(100.), px(100.));
@@ -2785,234 +2195,6 @@ mod tests {
             submenu_origin(point(px(100.), px(400.)), menu_size, 74., sub, viewport).y,
             px(402.)
         );
-    }
-
-    #[test]
-    fn explorer_restart_names_the_shell_rather_than_the_group_lead() {
-        use crate::explorer::Identity;
-        use argus_core::{ProcessBirthMs, ProcessRow};
-
-        let explorer = |pid, create_time| ProcessRow {
-            pid,
-            create_time: ProcessBirthMs(create_time),
-            ..Default::default()
-        };
-        // A folder window's own process, then the shell Windows restarted after it.
-        let folder = explorer(9100, 1_792_249_514_645);
-        let shell = explorer(10_240, 1_792_249_600_000);
-        let members = [&folder, &shell];
-        let identity = Identity {
-            pid: 10_240,
-            create_time: ProcessBirthMs(1_792_249_600_000),
-        };
-        let target = desktop_shell_member(&members, Some(&identity)).map(|p| p.pid);
-        assert_eq!(target, Some(10_240));
-        // A reused PID is another process; an unknown shell offers no restart.
-        let reused = Identity {
-            pid: 9100,
-            create_time: ProcessBirthMs(1_792_249_700_000),
-        };
-        assert!(desktop_shell_member(&members, Some(&reused)).is_none());
-        assert!(desktop_shell_member(&members, None).is_none());
-    }
-
-    #[test]
-    fn scrollable_menu_constrains_width_and_height_and_keeps_all_rows() {
-        let mut layout = MenuLayout {
-            size: size(px(240.), px(10. + ROW * 8.)),
-            tops: (0..8).map(|index| 5. + ROW * index as f32).collect(),
-            needs_scrollbar: false,
-            limited_width: false,
-        };
-        constrain_menu_layout(&mut layout, size(px(206.), px(208.)), true);
-        assert_eq!(layout.size, size(px(190.), px(192.)));
-        assert!(layout.needs_scrollbar);
-        assert!(layout.limited_width);
-        assert_eq!(layout.tops.len(), 8);
-        assert!(layout.tops[7] > f32::from(layout.size.height));
-    }
-
-    #[test]
-    fn left_opening_menu_uses_its_entry_scale_unless_its_width_is_clamped() {
-        let mut layout = MenuLayout {
-            size: size(px(250.), px(130.)),
-            tops: Vec::new(),
-            needs_scrollbar: false,
-            limited_width: false,
-        };
-        let viewport = size(px(500.), px(400.));
-        let pointer = point(px(450.), px(80.));
-        assert_eq!(
-            menu_origin(pointer, layout.opening_size(super::ENTER_SCALE), viewport).x,
-            px(210.)
-        );
-        assert_eq!(
-            menu_origin(pointer, layout.opening_size(1.), viewport).x,
-            px(200.)
-        );
-
-        let viewport = size(px(206.), px(312.));
-        constrain_menu_layout(&mut layout, viewport, false);
-        assert_eq!(layout.opening_size(super::ENTER_SCALE).width, px(190.));
-        assert_eq!(
-            menu_origin(
-                point(px(200.), px(80.)),
-                layout.opening_size(super::ENTER_SCALE),
-                viewport
-            )
-            .x,
-            px(10.)
-        );
-    }
-
-    #[test]
-    fn short_menu_truncates_long_rows_without_vertical_scrolling() {
-        let mut layout = MenuLayout {
-            size: size(px(240.), px(130.)),
-            tops: (0..4).map(|index| 5. + ROW * index as f32).collect(),
-            needs_scrollbar: false,
-            limited_width: false,
-        };
-        constrain_menu_layout(&mut layout, size(px(206.), px(312.)), false);
-        assert_eq!(layout.size, size(px(190.), px(130.)));
-        assert!(!layout.needs_scrollbar);
-        assert!(layout.limited_width);
-    }
-
-    #[test]
-    fn scrollable_menu_keeps_its_height_when_the_viewport_fits() {
-        let mut layout = MenuLayout {
-            size: size(px(240.), px(10. + ROW * 4.)),
-            tops: (0..4).map(|index| 5. + ROW * index as f32).collect(),
-            needs_scrollbar: false,
-            limited_width: false,
-        };
-        constrain_menu_layout(&mut layout, size(px(1080.), px(312.)), true);
-        assert_eq!(layout.size, size(px(240.), px(130.)));
-        assert!(!layout.needs_scrollbar);
-        assert!(!layout.limited_width);
-    }
-
-    #[test]
-    fn ordinary_menu_scrolls_only_when_it_exceeds_the_available_height() {
-        let layout = MenuLayout {
-            size: size(px(240.), px(320.)),
-            tops: Vec::new(),
-            needs_scrollbar: false,
-            limited_width: false,
-        };
-        assert!(menu_needs_scroll(&layout, size(px(309.), px(312.))));
-        assert!(!menu_needs_scroll(&layout, size(px(309.), px(336.))));
-    }
-
-    #[test]
-    fn retained_submenu_stays_under_the_pointer_when_the_picker_flips() {
-        let viewport = size(px(600.), px(430.));
-        let anchor = point(px(32.), px(154.));
-        let child_size = size(px(220.), px(160.));
-        let beside_owner = |height, owner_top| {
-            let parent_size = size(px(220.), px(height));
-            let parent = menu_origin(anchor, parent_size, viewport);
-            submenu_origin(parent, parent_size, owner_top, child_size, viewport)
-        };
-        let above = beside_owner(289., 164.);
-        let below = beside_owner(259., 134.);
-        assert_eq!(above.y, px(167.));
-        assert_eq!(below.y, px(262.));
-
-        let mut submenu = Submenu::new(6);
-        assert_eq!(submenu.place(above, px(0.), child_size, viewport), above);
-        submenu.retain_for_owner(5);
-        assert_eq!(submenu.place(below, px(0.), child_size, viewport), above);
-        submenu.retain_for_owner(6);
-        assert_eq!(submenu.place(above, px(0.), child_size, viewport), above);
-        assert_eq!(
-            Submenu::new(5).place(below, px(0.), child_size, viewport),
-            below
-        );
-    }
-
-    #[test]
-    fn retained_submenu_uses_its_last_position_after_parent_scrolling() {
-        let mut submenu = Submenu::new(6);
-        let viewport = size(px(600.), px(430.));
-        let child_size = size(px(220.), px(160.));
-        let opened = point(px(220.), px(180.));
-        let scrolled = point(px(220.), px(120.));
-        assert_eq!(submenu.place(opened, px(0.), child_size, viewport), opened);
-        assert_eq!(
-            submenu.place(scrolled, px(-60.), child_size, viewport),
-            scrolled
-        );
-        submenu.retain_for_owner(5);
-        let shifted = point(px(200.), px(150.));
-        assert_eq!(
-            submenu.place(shifted, px(-30.), child_size, viewport),
-            scrolled
-        );
-        assert_eq!(
-            submenu.place(shifted, px(-40.), child_size, viewport),
-            point(px(220.), px(110.))
-        );
-        assert_eq!(
-            submenu.place(shifted, px(-200.), child_size, viewport).y,
-            px(8.)
-        );
-    }
-
-    #[test]
-    fn picker_refresh_tracks_the_open_device_submenu_after_rows_shift() {
-        let old_items = vec![
-            MenuItem::new("CPU", FrontendAction::Device("cpu".into())),
-            item("Shown devices").submenu(vec![
-                device_visibility_item("CPU", "cpu-key", false),
-                device_visibility_item("Memory", "memory-key", true),
-            ]),
-            item("Disk order").submenu(vec![item("Number")]),
-        ];
-        let new_items = vec![
-            MenuItem::new("CPU", FrontendAction::Device("cpu".into())),
-            MenuItem::new("Memory", FrontendAction::Device("memory".into())),
-            item("Shown devices").submenu(vec![
-                device_visibility_item("CPU", "cpu-key", false),
-                device_visibility_item("Memory", "memory-key", false),
-            ]),
-            item("Disk order").submenu(vec![item("Number")]),
-        ];
-        assert_eq!(
-            replacement_submenu(&old_items, &new_items, 1),
-            Some((2, true))
-        );
-        assert!(!same_item_sequence(&old_items, &new_items));
-    }
-
-    #[test]
-    fn picker_refresh_closes_the_open_submenu_when_device_membership_changes() {
-        let old_items = vec![item("Shown devices").submenu(vec![
-            device_visibility_item("CPU", "cpu-key", false),
-            device_visibility_item("Memory", "memory-key", true),
-        ])];
-        let new_items = vec![item("Shown devices").submenu(vec![
-            device_visibility_item("CPU", "cpu-key", false),
-            device_visibility_item("GPU", "gpu-key", true),
-        ])];
-        assert_eq!(
-            replacement_submenu(&old_items, &new_items, 0),
-            Some((0, false))
-        );
-    }
-
-    #[test]
-    fn picker_refresh_detects_device_replacement_with_the_same_row_count() {
-        let old_items = vec![MenuItem::new(
-            "Network",
-            FrontendAction::Device("nic:1".into()),
-        )];
-        let new_items = vec![MenuItem::new(
-            "Network",
-            FrontendAction::Device("nic:2".into()),
-        )];
-        assert!(!same_item_sequence(&old_items, &new_items));
     }
 
     #[test]
@@ -3109,36 +2291,9 @@ mod tests {
     }
 
     #[test]
-    fn every_window_item_names_the_window_the_menu_showed() {
-        use crate::app_command::UiCommand;
-        let shown = ProcessWindow {
-            handle: 0x0004_0a2e,
-            state: WindowState::Normal,
-        };
-        let mut named = 0;
-        for item in window_submenu(300, 50, "Editor", shown).children {
-            if item.separator {
-                continue;
-            }
-            let FrontendAction::Invoke(UiCommand::ControlProcessWindow {
-                pid,
-                create_time,
-                window,
-                ..
-            }) = item.action
-            else {
-                panic!("a window item invokes a window action");
-            };
-            assert_eq!((pid, create_time, window), (300, 50, shown.handle));
-            named += 1;
-        }
-        assert_eq!(named, 5);
-    }
-
-    #[test]
     fn window_submenu_disables_the_item_matching_current_placement() {
         let disabled = |state| {
-            window_submenu(300, 50, "Editor", ProcessWindow { handle: 1, state })
+            window_submenu(300, 50, "Editor", state, false)
                 .children
                 .into_iter()
                 .map(|item| (item.separator, item.disabled))
@@ -3149,6 +2304,8 @@ mod tests {
             vec![
                 (false, false),
                 (false, true),
+                (false, false),
+                (false, false),
                 (false, false),
                 (false, false),
                 (true, false),
@@ -3162,6 +2319,8 @@ mod tests {
                 (false, false),
                 (false, true),
                 (false, false),
+                (false, false),
+                (false, false),
                 (true, false),
                 (false, false),
             ]
@@ -3173,6 +2332,8 @@ mod tests {
                 (false, false),
                 (false, false),
                 (false, true),
+                (false, false),
+                (false, false),
                 (true, false),
                 (false, false),
             ]

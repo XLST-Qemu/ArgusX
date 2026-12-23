@@ -3,7 +3,6 @@ mod onboarding;
 mod update_reader;
 
 use super::*;
-use crate::updater::{ReleaseEntry, UpdatePhase, UpdateStatus};
 use widgets::{Handler, ToastKind};
 
 /// Figures that keep their width (`tnum`).
@@ -39,9 +38,6 @@ const RISE_STEP: f32 = 0.06;
 const RISE_STEPS: usize = 8;
 const RISE_LENGTH: f32 = 0.56;
 const RISE_DISTANCE: f32 = 16.;
-/// How long the notice that the saved settings could not be read stays
-/// (ms), as long as the portable copy's: it asks for a restart.
-const UNREAD_NOTICE_MS: u64 = 30_000;
 
 pub(super) fn configuration() -> &'static Value {
     static CONFIG: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
@@ -113,26 +109,22 @@ fn between(releases: Vec<Release>, from: Option<&str>, to: &str) -> Vec<Release>
 }
 
 /// The releases the update status carries, in the reader's language.
-fn offered_releases(status: &UpdateStatus) -> Vec<Release> {
+fn offered_releases(status: &Value) -> Vec<Release> {
     let locale = argus_core::i18n::locale().tag();
-    status
-        .releases
+    values(&status["releases"])
         .iter()
-        .flatten()
         .map(|release| Release {
-            version: release.version.clone(),
-            date: release.date.clone(),
+            version: text(release, "version").to_owned(),
+            date: text(release, "date").to_owned(),
             notes: notes_in(locale, release).to_owned(),
         })
         .collect()
 }
 
-fn notes_in<'a>(locale: &str, release: &'a ReleaseEntry) -> &'a str {
+fn notes_in<'a>(locale: &str, release: &'a Value) -> &'a str {
     let translated = |locale: &str| {
-        release
-            .translations
-            .get(locale)
-            .map(String::as_str)
+        release["translations"][locale]
+            .as_str()
             .filter(|notes| !notes.trim().is_empty())
     };
     translated(locale)
@@ -141,7 +133,7 @@ fn notes_in<'a>(locale: &str, release: &'a ReleaseEntry) -> &'a str {
                 .then(|| translated("en-US"))
                 .flatten()
         })
-        .unwrap_or(&release.notes)
+        .unwrap_or_else(|| text(release, "notes"))
 }
 
 impl Desktop {
@@ -150,11 +142,19 @@ impl Desktop {
     /// holds back (the welcome, the star card, the portable copy's notice)
     /// comes at a later start of its own.
     pub(in crate::frontend) fn holds_back(&self) -> bool {
-        self.held.info.task_manager
+        boolean(&self.data["info"], "taskManager")
     }
 
     pub(in crate::frontend) fn kernel_sensors_supported(&self) -> bool {
-        self.held.info.kernel_sensors_supported
+        self.data
+            .get("info")
+            .and_then(|info| info.get("kernelSensorsSupported"))
+            .and_then(Value::as_bool)
+            .unwrap_or(if self.options.fixture.is_some() {
+                true
+            } else {
+                crate::platform::KERNEL_SENSORS_SUPPORTED
+            })
     }
 
     pub(in crate::frontend) fn check_welcome(
@@ -162,15 +162,8 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Settings that could not be read at start leave the defaults for
-        // this run, which tell of no first start nor a new version: no
-        // welcome and no release notes, only the notice, in a test instance
-        // too.
-        if self.held.settings.unread {
-            self.notice_unread_settings();
-            return;
-        }
-        if (self.overlay.welcome_checked || self.options.test) && self.overlay.recovery_checked
+        if self.overlay.welcome_checked
+            || self.options.test
             || self.snapshot.is_none()
             || self.overlay.modal.is_some()
         {
@@ -183,80 +176,22 @@ impl Desktop {
         {
             return;
         }
-        let welcome = !self.options.test && !self.overlay.welcome_checked;
-        if welcome {
-            self.overlay.welcome_checked = true;
-        }
+        self.overlay.welcome_checked = true;
         if self.holds_back() {
-            self.overlay.recovery_checked = true;
             return;
         }
-        if welcome {
-            self.show_welcome(window, cx);
-        }
-        if self.overlay.recovery_checked || self.overlay.modal.is_some() {
-            return;
-        }
-        self.overlay.recovery_checked = true;
-        if crate::graphics_startup::recovering() {
-            self.toast_with(
-                ToastKind::Error,
-                label("settings.motion.acceleration.recovery"),
-                20000,
-                vec![(
-                    label("shell.star.settings"),
-                    Rc::new(
-                        |this: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>| {
-                            this.locate_setting("motion", "hardwareAcceleration", window, cx)
-                        },
-                    ),
-                )],
-            );
-        }
-        if self.held.settings.sensor_setup_pending
-            && !self.held.settings.kernel_sensors
-            && self.kernel_sensors_supported()
+        if number(&self.data["settings"], "onboarding")
+            < number(configuration(), "onboardingVersion")
         {
-            self.toast_with(
-                ToastKind::Error,
-                label("settings.sensors.resume"),
-                20000,
-                vec![
-                    (
-                        label("settings.privilege.broken.view"),
-                        Rc::new(
-                            |this: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>| {
-                                this.locate_setting("privilege", "kernelSensors", window, cx)
-                            },
-                        ),
-                    ),
-                    (
-                        label("shell.background.notice.quiet"),
-                        Rc::new(
-                            |this: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>| {
-                                if !this.held.settings.kernel_sensors
-                                    && this.held.settings.sensor_setup_pending
-                                {
-                                    this.set_sensors(false, window, cx);
-                                }
-                            },
-                        ),
-                    ),
-                ],
-            );
-        }
-    }
-
-    fn show_welcome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if f64::from(self.held.settings.onboarding) < number(configuration(), "onboardingVersion") {
             self.open_dialog("onboarding", json!({"step":0}), window, cx);
-            self.skip_star_this_run();
             return;
         }
-        if self.held.info.updated && self.held.settings.seen_version != env!("CARGO_PKG_VERSION") {
+        if boolean(&self.data["info"], "updated")
+            && text(&self.data["settings"], "seenVersion") != env!("CARGO_PKG_VERSION")
+        {
             let from = self.prefs.get::<Option<String>>("update.from", None);
             self.prefs.set("update.from", Value::Null);
-            if self.held.settings.whats_new {
+            if boolean(&self.data["settings"], "whatsNew") {
                 self.open_dialog("whatsnew", json!({"from":from}), window, cx);
             } else {
                 let args = json!({"from":from});
@@ -278,7 +213,7 @@ impl Desktop {
             }
             self.request(
                 crate::app_command::AppCommand::NoteVersionSeen,
-                Some(Answer::Settings),
+                Some("settings"),
                 crate::app_command::RequestMeta::default(),
                 window,
                 cx,
@@ -286,33 +221,12 @@ impl Desktop {
             self.overlay.offer_service = true;
             self.request(
                 crate::app_command::AppCommand::PrivilegedServiceStatus,
-                Some(Answer::Privilege),
+                Some("privilege"),
                 crate::app_command::RequestMeta::default(),
                 window,
                 cx,
             );
         }
-    }
-
-    /// Says once, when the window is first in view, that the saved settings
-    /// could not be read: this run uses the defaults and saves no change.
-    fn notice_unread_settings(&mut self) {
-        if self.overlay.unread_noticed
-            || self.snapshot.is_none()
-            || !self.host.get_window("main").is_some_and(|w| {
-                w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false)
-            })
-        {
-            return;
-        }
-        self.overlay.unread_noticed = true;
-        self.toast_titled(
-            ToastKind::Error,
-            Some(label("settings.unread.title")),
-            label("settings.unread.notice"),
-            UNREAD_NOTICE_MS,
-            vec![],
-        );
     }
 
     /// Says once per version that an update waits, with a way to its dialog:
@@ -341,16 +255,15 @@ impl Desktop {
         if visible
             && self.overlay.modal.is_none()
             && self.overlay.offer_service
-            && self.held.privilege.came()
+            && let Some(service) = self.data.get("privilege").cloned()
         {
             self.overlay.offer_service = false;
             let app = env!("CARGO_PKG_VERSION");
-            if let Some(service) = self.held.privilege.get()
-                && service.state == argus_service::ServiceState::Running
-                && service.authorized
-                && service.version.as_deref() != Some(app)
+            if text(&service, "state") == "running"
+                && boolean(&service, "authorized")
+                && text(&service, "version") != app
             {
-                let body = match &service.version {
+                let body = match service["version"].as_str() {
                     Some(old) => tr!("updates.service.body", serviceVersion = old, version = app),
                     None => tr!("updates.service.bodyOlder", version = app),
                 };
@@ -368,15 +281,15 @@ impl Desktop {
                 return;
             }
         }
-        let Some(status) = self.held.updates.get() else {
+        let Some(status) = self.data.get("updates") else {
             return;
         };
-        let state = status.state;
-        let version = status.version.clone().unwrap_or_default();
+        let state = text(status, "state").to_owned();
+        let version = text(status, "version").to_owned();
         let announced = self.prefs.get::<Option<String>>("update.announced", None);
         let dismissed = self.prefs.get::<String>("updateDismissed", String::new());
         let offer = Offer {
-            state: state.as_str(),
+            state: &state,
             version: &version,
             announced: announced.as_deref(),
             dismissed: &dismissed,
@@ -385,9 +298,7 @@ impl Desktop {
             visible,
             active: visible && window.is_window_active(),
         };
-        // The Windows notification comes from the tray icon: with the icon
-        // hidden, the window says it once shown.
-        let notify = self.held.settings.update_notify && self.held.settings.tray_visible;
+        let notify = boolean(&self.data["settings"], "updateNotify");
         let Some(notice) = update_notice::notice(offer, shown, notify) else {
             return;
         };
@@ -402,9 +313,9 @@ impl Desktop {
             return;
         }
         match notice {
-            Notice::System => self.notify_update(state, &version),
+            Notice::System => self.notify_update(&state, &version),
             Notice::Window => {
-                self.show_update_notice(state, &version);
+                self.show_update_notice(&state, &version);
                 cx.notify();
             }
         }
@@ -412,8 +323,8 @@ impl Desktop {
 
     /// The Windows notification that an update waits, from the tray icon; a
     /// click on it opens the update dialog (`shell::notify_update`).
-    fn notify_update(&self, state: UpdatePhase, version: &str) {
-        let (title, body) = if state == UpdatePhase::Available {
+    fn notify_update(&self, state: &str, version: &str) {
+        let (title, body) = if state == "available" {
             ("updates.availableToast", "updates.notification.available")
         } else {
             ("updates.readyToast", "updates.notification.ready")
@@ -424,16 +335,13 @@ impl Desktop {
         );
     }
 
-    /// The notice in the window that the update `version` waits, with the
-    /// way to its dialog: to be downloaded when `state` is available (a
-    /// portable copy), otherwise ready to install.
-    pub(in crate::frontend) fn show_update_notice(&mut self, state: UpdatePhase, version: &str) {
+    pub(in crate::frontend) fn show_update_notice(&mut self, state: &str, version: &str) {
         let open: Handler =
             Rc::new(|this, window, cx| this.open_dialog("update", json!({}), window, cx));
         self.toast_with(
             ToastKind::Info,
             argus_core::i18n::format(
-                if state == UpdatePhase::Available {
+                if state == "available" {
                     "updates.availableToast"
                 } else {
                     "updates.readyToast"
@@ -470,38 +378,29 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::notes_in;
-    use crate::updater::ReleaseEntry;
-
-    /// A release whose notes are `source`, with `translations` by locale.
-    fn release(translations: &[(&str, &str)]) -> ReleaseEntry {
-        ReleaseEntry {
-            version: String::new(),
-            date: String::new(),
-            notes: "source".into(),
-            translations: translations
-                .iter()
-                .map(|(locale, notes)| ((*locale).to_owned(), (*notes).to_owned()))
-                .collect(),
-        }
-    }
-
+    use serde_json::json;
     #[test]
     fn missing_and_blank_release_translations_follow_the_same_fallback() {
-        let translated = release(&[
-            ("en-US", "english"),
-            ("fr-FR", " \n"),
-            ("ja-JP", "japanese"),
-        ]);
-        assert_eq!(notes_in("ja-JP", &translated), "japanese");
+        let release = json!({"notes":"source", "translations":{"en-US":"english","fr-FR":" \n","ja-JP":"japanese"}});
+        assert_eq!(notes_in("ja-JP", &release), "japanese");
         for locale in ["fr-FR", "de-DE", "ru-RU", "es-ES", "ko-KR"] {
-            assert_eq!(notes_in(locale, &translated), "english");
+            assert_eq!(notes_in(locale, &release), "english");
         }
-        assert_eq!(notes_in("zh-CN", &translated), "source");
-        assert_eq!(notes_in("zh-TW", &translated), "source");
+        assert_eq!(notes_in("zh-CN", &release), "source");
+        assert_eq!(notes_in("zh-TW", &release), "source");
         assert_eq!(
-            notes_in("zh-TW", &release(&[("zh-TW", "traditional")])),
+            notes_in(
+                "zh-TW",
+                &json!({"notes":"source","translations":{"zh-TW":"traditional"}})
+            ),
             "traditional"
         );
-        assert_eq!(notes_in("fr-FR", &release(&[("en-US", "")])), "source");
+        assert_eq!(
+            notes_in(
+                "fr-FR",
+                &json!({"notes":"source","translations":{"en-US":""}})
+            ),
+            "source"
+        );
     }
 }

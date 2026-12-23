@@ -1,0 +1,206 @@
+{
+  "tab": {
+    "live": "En direct",
+    "drivers": "Pilotes",
+    "history": "Historique",
+    "tweaks": "Réglages"
+  },
+  "eventsCount": {
+    "one": "{count} événement",
+    "many": "{count} événements",
+    "other": "{count} événements"
+  },
+  "controls": {
+    "start": "Démarrer",
+    "pause": "Suspendre",
+    "paused": "En pause",
+    "background": "Collecter en arrière-plan",
+    "backgroundHint": "Continuer la collecte lorsque la fenêtre est réduite ou masquée dans la zone de notification ; désactivé, la trace se met en pause hors écran"
+  },
+  "warmup": "Initialisation de la trace noyau…",
+  "stopped": {
+    "hint": "La collecte en direct est en pause. Cliquez sur Démarrer pour reprendre."
+  },
+  "search": {
+    "drivers": "Filtrer les pilotes ou modules…"
+  },
+  "privilege": {
+    "title": "Privilèges requis",
+    "desc": "La latence DPC et d’interruption est collectée via une trace noyau ETW, ce qui nécessite le service privilégié ou les droits d’administrateur.",
+    "outdatedTitle": "Mise à jour du service privilégié requise",
+    "outdatedDesc": "La version du service privilégié actif ne correspond pas à cette application. Mettez-le à jour ou redémarrez-le dans les paramètres de privilèges.",
+    "openSettings": "Ouvrir les paramètres de privilèges"
+  },
+  "failed": {
+    "title": "Impossible de démarrer la trace DPC",
+    "desc": "La session de trace noyau n’a pas démarré, peut-être parce qu’un autre outil de suivi l’utilise. Réessayez.",
+    "retry": "Réessayer"
+  },
+  "warning": "Avertissement",
+  "critical": "Critique",
+  "unit": "μs",
+  "series": {
+    "interrupts": "Interruptions",
+    "dpc": "DPC",
+    "timer": "DPC de minuterie",
+    "threaded": "DPC threadé",
+    "wake": "Latence de réveil"
+  },
+  "group": {
+    "dpc": "DPC",
+    "timer": "DPC minuterie",
+    "interrupt": "ISR",
+    "wake": "Réveil"
+  },
+  "live": {
+    "title": "Latence en direct",
+    "max": "max"
+  },
+  "stats": {
+    "title": "Statistiques d’événements",
+    "hint": "Regroupées par pilote et routine pour cette session"
+  },
+  "col": {
+    "driver": "Pilote",
+    "type": "Événement",
+    "offset": "Décalage",
+    "current": "Actuel (μs)",
+    "average": "Moyenne (μs)",
+    "max": "Max (μs)",
+    "routine": "Routine",
+    "base": "Base",
+    "version": "Version",
+    "warnings": "Avert.",
+    "criticals": "Critiques",
+    "total": "Événements",
+    "time": "Heure",
+    "duration": "Durée (μs)",
+    "cpu": "CPU",
+    "module": "Module",
+    "size": "Taille",
+    "imageLoad": "Chargé durant la session"
+  },
+  "empty": "Aucune donnée pour le moment",
+  "log": {
+    "title": "Journal des seuils",
+    "count": {
+      "one": "{count} entrée",
+      "many": "{count} entrées",
+      "other": "{count} entrées"
+    },
+    "clear": "Effacer",
+    "empty": "Aucune latence au-dessus des seuils pour le moment"
+  },
+  "modules": {
+    "title": "Modules de pilotes",
+    "count": {
+      "one": "{count} module",
+      "many": "{count} modules",
+      "other": "{count} modules"
+    },
+    "empty": "Aucune information de module pour le moment"
+  },
+  "yes": "Oui",
+  "no": "Non",
+  "history": {
+    "title": "Historique de latence",
+    "range": "Plage",
+    "peak": "Pic",
+    "chart": "Latence au fil du temps",
+    "thresholds": "Seuils",
+    "now": "maintenant",
+    "1min": "1 min",
+    "5min": "5 min",
+    "15min": "15 min",
+    "ago": {
+      "1": "-1 min",
+      "5": "-5 min",
+      "15": "-15 min"
+    }
+  },
+  "threadedDisabled": "Désactivé par l’OS",
+  "threadedHint": "Des mesures n’apparaissent que lorsqu’un pilote appelle explicitement KeInitializeThreadedDpc et que les DPC threadés sont activés dans le noyau ; la quasi-totalité des pilotes utilisant des DPC standard et temporisés, la valeur 0 est tout à fait normale.",
+  "wake": {
+    "title": "Latence de réveil du planificateur",
+    "current": "Actuel",
+    "average": "Moyenne",
+    "min": "Min.",
+    "max": "Max.",
+    "samples": "Échantillons",
+    "recent": "Pic des 60 dernières secondes",
+    "unavailable": "En attente du premier échantillon…",
+    "hint": "Mesure avec une minuterie haute résolution de 1 ms le délai de planification entre l’expiration et le réveil du thread. Il inclut les blocages ISR/DPC et la préemption par les tâches prioritaires, révélant ainsi les saccades même lorsque chaque routine DPC est courte.",
+    "status": {
+      "normal": "Normal",
+      "warning": "Élevé",
+      "critical": "Bloqué",
+      "unavailable": "Indisponible"
+    }
+  },
+  "tweaks": {
+    "title": "Optimisation de la latence DPC",
+    "desc": "Réglages système courants pour la latence DPC et les interruptions ; appliquer et annuler nécessitent des droits administrateur",
+    "loading": "Lecture de l’état actuel du système…",
+    "status": {
+      "active": "{count}/{total} appliqués"
+    },
+    "preset": {
+      "gentle": "Doux",
+      "balanced": "Équilibré",
+      "deep": "Approfondi",
+      "custom": "Personnalisé"
+    },
+    "risk": {
+      "low": "Risque faible",
+      "medium": "Risque moyen",
+      "high": "Risque élevé"
+    },
+    "state": {
+      "applied": "Appliqué",
+      "default": "Par défaut",
+      "unavailable": "Indisponible"
+    },
+    "rebootBadge": "Redémarrage",
+    "hint": "Cliquez sur un réglage pour le sélectionner ; toute modification passe le préréglage sur Personnalisé. Annuler ne retire que les réglages appliqués par cette application ; les réglages de minuteur, réseau et démarrage prennent effet après un redémarrage de Windows.",
+    "actions": {
+      "apply": "Appliquer la sélection",
+      "applying": "Application…",
+      "revert": "Annuler",
+      "selected": "{count} sélectionnés",
+      "adminHint": "Droits administrateur requis"
+    },
+    "mmcss": {
+      "name": "Ordonnancement multimédia MMCSS",
+      "desc": "Définit SystemResponsiveness de MMCSS à 0 et désactive la limitation réseau pour prioriser les tâches multimédia et à faible latence"
+    },
+    "timerCore": {
+      "name": "Correctif du minuteur système",
+      "desc": "Désactive les ticks dynamiques (disabledynamictick) et supprime les réglages forcés d’horloge/tic de plateforme (useplatformclock / useplatformtick) (redémarrage requis)"
+    },
+    "timerTsc": {
+      "name": "Politique de synchronisation TSC",
+      "desc": "Définit tscsyncpolicy sur Enhanced pour synchroniser les compteurs d’horodatage entre cœurs (redémarrage requis)"
+    },
+    "timerPci": {
+      "name": "Ignorer les paramètres PCI du firmware",
+      "desc": "Définit usefirmwarepcisettings sur false afin que les paramètres PCI du firmware ne limitent plus les périphériques (redémarrage requis)"
+    },
+    "network": {
+      "name": "Désactiver la modération d’interruptions de la carte réseau",
+      "desc": "Désactive la modération d’interruptions de la carte réseau pour traiter plus vite les interruptions réseau (redémarrage requis)"
+    },
+    "mitigations": {
+      "name": "Désactiver les atténuations de sécurité CPU",
+      "desc": "Désactive NX/DEP et les atténuations des vulnérabilités CPU comme Spectre et Meltdown (nx AlwaysOff, spectremitigation disabled, mitigations off) ; peut réduire la sécurité du système, à activer avec prudence (redémarrage requis)"
+    },
+    "toast": {
+      "applied": "{count} optimisations de latence appliquées",
+      "appliedReboot": "{count} optimisations de latence appliquées ; effet après redémarrage",
+      "appliedNone": "Tous les réglages sélectionnés sont déjà appliqués",
+      "applyFailed": "Échec de l’application de {failed} réglages",
+      "reverted": "{count} optimisations annulées",
+      "revertedNone": "Rien à annuler",
+      "revertFailed": "Échec de l’annulation de {failed} réglages"
+    }
+  }
+}

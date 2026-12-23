@@ -25,7 +25,7 @@ impl Render for EmptyView {
 fn restoring_to_a_new_size_updates_the_render_target() {
     gpui_kit::application().run(|cx| {
         gpui_kit::init(cx);
-        let opened = gpui_kit::open_window(
+        gpui_kit::open_window(
             WindowOptions {
                 show: false,
                 focus: false,
@@ -96,11 +96,7 @@ fn restoring_to_a_new_size_updates_the_render_target() {
                 });
                 cx.new(|_| EmptyView)
             },
-        );
-        // GPUI opens windows from a task.
-        cx.spawn(async move |_| {
-            opened.await.unwrap();
-        })
-        .detach();
+        )
+        .unwrap();
     });
 }

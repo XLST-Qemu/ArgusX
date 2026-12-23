@@ -19,8 +19,7 @@ impl Desktop {
 
     /// The key of the row that stands for a process's app in the apps view.
     pub(in crate::frontend) fn app_row_key(&self, process: &argus_core::ProcessRow) -> String {
-        let processes = self.snapshot.as_ref().map_or(&[][..], |s| &s.processes);
-        let key = model::app_key(processes, process);
+        let key = model::application_key(process);
         match self.user_groups() {
             Some(users) => model::scoped_key(&key, users.id_of(process)),
             None => key,
@@ -65,7 +64,7 @@ impl Desktop {
         };
         // Windows lets a user end their own session; another user's takes
         // administrator rights, which only an elevated Argus has.
-        let allowed = heading.current || self.held.info.elevated;
+        let allowed = heading.current || boolean(&self.data["info"], "elevated");
         let mut sign_out = MenuItem::new(
             label("processes.user.signOut.action"),
             FrontendAction::Dialog(

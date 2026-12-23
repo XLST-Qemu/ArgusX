@@ -1,7 +1,7 @@
 //! Process column catalog and validated preferences. The header menu and
 //! the selection dialog are in the interface (`frontend/columns/dialog.rs`).
 
-use crate::{prefs, signatures};
+use crate::prefs;
 use argus_core::i18n::text as label;
 use argus_core::{ProcessRow, Snapshot};
 use serde::{Deserialize, Serialize};
@@ -37,16 +37,12 @@ pub enum Format {
 pub enum ProcessColumn {
     Name = 0,
     ImageName,
-    /// What Task Manager calls the row: an app, a background process or a
-    /// Windows process (`model::SectionKind`).
-    Type,
     Pid,
     Ppid,
     Path,
     Description,
     Company,
     Version,
-    Signature,
     Architecture,
     Elevated,
     CommandLine,
@@ -141,14 +137,12 @@ impl ProcessColumn {
         match key {
             "name" => Some(Self::Name),
             "imageName" => Some(Self::ImageName),
-            "type" => Some(Self::Type),
             "pid" => Some(Self::Pid),
             "ppid" => Some(Self::Ppid),
             "path" => Some(Self::Path),
             "description" => Some(Self::Description),
             "company" => Some(Self::Company),
             "version" => Some(Self::Version),
-            "signature" => Some(Self::Signature),
             "architecture" => Some(Self::Architecture),
             "elevated" => Some(Self::Elevated),
             "commandLine" => Some(Self::CommandLine),
@@ -292,8 +286,6 @@ impl ProcessColumn {
 
     pub const fn rank_levels(self) -> Option<&'static [&'static str]> {
         match self {
-            // In the order the list sorted by name files them.
-            Self::Type => Some(&["apps", "background", "windows"]),
             Self::IoPriority => Some(&["veryLow", "low", "normal", "high", "critical"]),
             Self::MemoryPriority => Some(&["veryLow", "low", "medium", "belowNormal", "normal"]),
             _ => None,
@@ -307,8 +299,6 @@ impl ProcessColumn {
     pub fn shown<'a>(self, value: &'a str) -> Cow<'a, str> {
         match self {
             Self::Architecture => label(&format!("details.arch.{value}")).into(),
-            Self::Type => label(&format!("processes.type.{value}")).into(),
-            Self::Signature => signatures::column_text(value).map_or(value.into(), Cow::from),
             Self::IoPriority | Self::MemoryPriority => {
                 label(&format!("processes.{}.{value}", self.key())).into()
             }
@@ -322,12 +312,10 @@ impl ProcessColumn {
             self,
             Self::Name
                 | Self::ImageName
-                | Self::Type
                 | Self::Path
                 | Self::Description
                 | Self::Company
                 | Self::Version
-                | Self::Signature
                 | Self::Architecture
                 | Self::CommandLine
                 | Self::MemoryPriority
@@ -439,12 +427,10 @@ impl ProcessColumn {
             Self::IoOtherOpsTotal => p.extra.as_deref().map(|e| e.io_other_ops_total as f64),
             Self::Name
             | Self::ImageName
-            | Self::Type
             | Self::Path
             | Self::Description
             | Self::Company
             | Self::Version
-            | Self::Signature
             | Self::Architecture
             | Self::CommandLine
             | Self::MemoryPriority
@@ -470,7 +456,6 @@ impl ProcessColumn {
             Self::Description => p.description.as_deref(),
             Self::Company => p.company.as_deref(),
             Self::Version => p.version.as_deref(),
-            Self::Signature => p.signature.as_deref().and_then(signatures::column_value),
             Self::Architecture => p.facts.architecture,
             Self::CommandLine => p.facts.command_line.as_deref(),
             Self::GpuEngine => p.gpu_engine.as_deref(),
@@ -525,7 +510,6 @@ pub const DEFINITIONS: &[Definition] = &[
         180.,
         false,
     ),
-    column(ProcessColumn::Type, "type", "general", Text, 120., false),
     column(ProcessColumn::Pid, "pid", "general", Identifier, 72., false),
     column(
         ProcessColumn::Ppid,
@@ -558,14 +542,6 @@ pub const DEFINITIONS: &[Definition] = &[
         "general",
         Text,
         130.,
-        false,
-    ),
-    column(
-        ProcessColumn::Signature,
-        "signature",
-        "general",
-        Text,
-        180.,
         false,
     ),
     column(
@@ -1049,9 +1025,6 @@ pub const DEFAULTS: [&str; 11] = [
 pub struct Sources {
     /// Per-process network traffic, measured locally or by the service.
     pub network: bool,
-    /// Local network tracing failed because Windows has no event tracing
-    /// session or provider slot left (#417); the service cannot say why.
-    pub network_slots_full: bool,
     /// A GPU the performance page lists; without one, the software renderer
     /// of a machine without a GPU is not reported as GPU usage.
     pub gpu: bool,
@@ -1060,31 +1033,13 @@ pub struct Sources {
 impl Sources {
     pub const ALL: Self = Self {
         network: true,
-        network_slots_full: false,
         gpu: true,
     };
 
     pub fn of(snapshot: &Snapshot) -> Self {
-        use argus_core::collector::LocalNetworkState;
         Self {
             network: snapshot.process_network,
-            network_slots_full: matches!(
-                snapshot.local_network,
-                LocalNetworkState::SystemLoggersFull
-                    | LocalNetworkState::SessionsFull
-                    | LocalNetworkState::ProviderLimit
-            ),
             gpu: !snapshot.hardware.gpus.is_empty(),
-        }
-    }
-
-    /// The catalog key that says why a category's selected columns are
-    /// hidden.
-    pub fn unavailable_label(self, category: &str) -> String {
-        if category == "network" && self.network_slots_full {
-            "processes.columns.networkSlotsFull".to_owned()
-        } else {
-            format!("processes.columns.{category}Unavailable")
         }
     }
 
@@ -1156,7 +1111,7 @@ pub fn rank_levels(key: &str) -> Option<&'static [&'static str]> {
 pub fn matching(category: &str, query: &str) -> Vec<&'static Definition> {
     let terms = query
         .split_whitespace()
-        .map(crate::search_fold::fold)
+        .map(str::to_lowercase)
         .collect::<Vec<_>>();
     DEFINITIONS
         .iter()
@@ -1164,7 +1119,7 @@ pub fn matching(category: &str, query: &str) -> Vec<&'static Definition> {
             if terms.is_empty() {
                 return category == "all" || column.category == category;
             }
-            let text = crate::search_fold::fold(&format!(
+            let text = format!(
                 "{} {} {} {}",
                 column.key,
                 label(&format!("processes.column.{}.label", column.key)),
@@ -1174,7 +1129,8 @@ pub fn matching(category: &str, query: &str) -> Vec<&'static Definition> {
                 } else {
                     String::new()
                 }
-            ));
+            )
+            .to_lowercase();
             let compact = text
                 .chars()
                 .filter(|c| !c.is_whitespace())
@@ -1218,11 +1174,11 @@ impl Default for Preferences {
 
 impl Preferences {
     pub fn load(prefs: &prefs::Prefs) -> Self {
-        Self::parse(prefs.values().get(PREFERENCE).unwrap_or(&Value::Null))
+        Self::parse(&prefs.get(PREFERENCE, Value::Null))
     }
 
     pub fn parse(value: &Value) -> Self {
-        let mut preferences = Self::deserialize(value).unwrap_or_default();
+        let mut preferences = serde_json::from_value::<Self>(value.clone()).unwrap_or_default();
         let mut seen = HashSet::new();
         preferences
             .selected
@@ -1256,13 +1212,6 @@ impl Preferences {
             .any(ProcessColumn::is_extra)
     }
 
-    /// Whether the signatures of all the programs are shown in a column.
-    pub fn shows_signatures(&self) -> bool {
-        self.selected
-            .iter()
-            .any(|key| ProcessColumn::from_key(key) == Some(ProcessColumn::Signature))
-    }
-
     pub fn visible(&self, sources: Sources) -> Vec<&'static Definition> {
         self.ordered_selected()
             .into_iter()
@@ -1283,7 +1232,7 @@ impl Preferences {
         } else {
             self.selected.retain(|saved| saved != key);
         }
-        self.sync_selected_order();
+        self.normalize_order();
     }
 
     fn normalize_order(&mut self) {
@@ -1302,10 +1251,6 @@ impl Preferences {
                 self.order.push(column.key.into());
             }
         }
-        self.sync_selected_order();
-    }
-
-    fn sync_selected_order(&mut self) {
         let selected: HashSet<_> = self.selected.iter().cloned().collect();
         self.selected = self
             .order
@@ -1344,7 +1289,7 @@ impl Preferences {
             .and_then(|target| self.order.iter().position(|value| value == target))
             .unwrap_or(self.order.len());
         self.order.insert(index, key.into());
-        self.sync_selected_order();
+        self.normalize_order();
         self.order != previous
     }
 }
@@ -1360,7 +1305,6 @@ mod tests {
 
     const WITHOUT_NETWORK: Sources = Sources {
         network: false,
-        network_slots_full: false,
         gpu: true,
     };
 
@@ -1453,7 +1397,6 @@ mod tests {
             Sources::of(&snapshot),
             Sources {
                 network: true,
-                network_slots_full: false,
                 gpu: false
             }
         );
@@ -1490,40 +1433,6 @@ mod tests {
     }
 
     #[test]
-    fn full_tracing_slots_explain_the_hidden_network_columns() {
-        use argus_core::collector::LocalNetworkState;
-        let unavailable = Sources::of(&Snapshot::default());
-        assert_eq!(
-            unavailable.unavailable_label("network"),
-            "processes.columns.networkUnavailable"
-        );
-        for state in [
-            LocalNetworkState::SystemLoggersFull,
-            LocalNetworkState::SessionsFull,
-            LocalNetworkState::ProviderLimit,
-        ] {
-            let sources = Sources::of(&Snapshot {
-                local_network: state,
-                ..Default::default()
-            });
-            assert_eq!(
-                sources.unavailable_label("network"),
-                "processes.columns.networkSlotsFull"
-            );
-            assert_eq!(
-                sources.unavailable_label("gpu"),
-                "processes.columns.gpuUnavailable"
-            );
-        }
-        // Access denied hands the work to the service; nothing to explain.
-        let denied = Sources::of(&Snapshot {
-            local_network: LocalNetworkState::AccessDenied,
-            ..Default::default()
-        });
-        assert!(!denied.network_slots_full);
-    }
-
-    #[test]
     fn extra_counters_are_requested_only_for_their_columns() {
         // The collector's optional counters, by the names the rows carry.
         let carried = serde_json::to_value(argus_core::ProcessExtra::default()).unwrap();
@@ -1554,9 +1463,6 @@ mod tests {
         assert!(prefs.needs_extra_counters());
         prefs.set_selected("diskReadOps", false);
         assert!(!prefs.needs_extra_counters());
-        assert!(!prefs.shows_signatures());
-        prefs.set_selected("signature", true);
-        assert!(prefs.shows_signatures());
     }
 
     #[test]

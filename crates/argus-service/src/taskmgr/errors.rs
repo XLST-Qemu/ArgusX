@@ -102,6 +102,7 @@ pub enum TaskmgrDetail {
     },
     Interrupted,
     RecordMissing,
+    FilesMissing,
     UnsafeRecovery,
     DevBuild,
     OtherAccount,
@@ -264,16 +265,6 @@ impl TaskmgrError {
         Self::Io {
             code: error.raw_os_error().map(|code| code as u32),
             message: error.to_string(),
-        }
-    }
-
-    pub(super) fn os_code(&self) -> Option<u32> {
-        match self {
-            Self::Service {
-                issue: ServiceIssue::Os { code },
-            } => Some(*code),
-            Self::Io { code, .. } => *code,
-            _ => None,
         }
     }
 

@@ -2,7 +2,7 @@
 
 本页是 Argus 全部文档的索引。初次使用从[快速入门](start/quick-start.md)开始；日常操作见[使用指南](guide/README.md)，参与开发见[开发指南](development/README.md)。
 
-项目介绍与下载指引见根目录 [README](../README.md)（顶部可切换其他语言）；英文文档见 [English Documentation](../docs-en/README.md)。
+项目介绍与下载指引：[简体中文](../README.md) · [繁體中文](../README.zh-TW.md) · [English](../README.en.md) · [Español](../README.es.md) · [Deutsch](../README.de.md) · [日本語](../README.ja.md) · [한국어](../README.ko.md) · [Français](../README.fr.md) · [Русский](../README.ru.md)。详细文档使用中文。
 
 ## 入门
 
@@ -15,12 +15,12 @@
 
 - [界面与操作](guide/README.md)：窗口布局、页面一览、跨页面的操作、键盘与权限
 - [进程](guide/processes.md)：视图、分组、列、详细信息与进程操作
-- [性能](guide/performance.md)：各设备的曲线、读数，以及内存、磁盘与 GPU 详情
+- [性能](guide/performance.md)：各设备的曲线、读数与磁盘详情
 - [服务与启动项](guide/services.md)：服务与启动项的管理、列宽与删除
 - [连接](guide/connections.md)：TCP 与 UDP 端点、断开连接与按应用分组
 - [历史](guide/history.md)：记录内容、图表操作、保存位置与观察进程
 - [常驻、托盘与快捷键](guide/resident-mode.md)：托盘、悬停卡片、桌面监控与任务栏监控
-- [设置](guide/settings.md)：设置页的布局、搜索、通用行为与配置的导入导出
+- [设置](guide/settings.md)：设置页的布局与通用行为
   - [语言与外观](guide/settings/appearance.md)：界面语言、区域格式、主题、导航栏、界面缩放与进程页的显示
   - [启动与后台](guide/settings/startup.md)：登录时启动、默认页面、托盘与组件入口
   - [快捷键](guide/settings/shortcuts.md)：全局快捷键的更改与停用、组合键规则与冲突提示
@@ -29,10 +29,8 @@
   - [替换系统任务管理器](guide/settings/task-manager.md)：开启与恢复、安全软件的拦截、更新与卸载
   - [动画](guide/settings/animation.md)：窗口过渡、界面与曲线动画，以及硬件加速和渲染 GPU
   - [数据与历史](guide/settings/data.md)：刷新间隔、单位，以及历史记录的内容、上限与保存位置
-  - [AI 访问](guide/settings/ai-access.md)：AI 客户端经 MCP 只读查询、客户端配置、可查询与不提供的数据
   - [规则](guide/settings/rules.md)：程序启动时自动设置优先级或效率模式
   - [更新](guide/settings/updates.md)：检查与安装更新、新版本的提示、Star 提醒与旧版升级
-- [常见报错](guide/troubleshooting.md)：目录权限、特权服务与管理员运行的报错，以及 NVIDIA 驱动配置引起的录制与启动问题的处理方法
 - [统计口径](guide/metrics.md)：内存、GPU、磁盘计数与电源使用情况的统计方法
 - [硬件数据的来源与限制](guide/hardware-data.md)：传感器的来源、系统与硬件的兼容范围
 
@@ -46,7 +44,7 @@
   - [探针命令与相关测试](development/gpui/probe.md)：窗口探针的命令，以及界面平台路径的测试与工具
   - [vendored GPUI 的补丁与升级](development/gpui/vendor.md)：补丁的组织与脚本、新克隆与换机、升级上游
 - [性能测量](development/performance.md)：测量条件、窗口探针与构建对照
-  - [交互耗时对照](development/performance/vm.md)：在实验虚拟机或物理机上对照 Argus 与系统任务管理器的交互耗时
+  - [虚拟机交互对照](development/performance/vm.md)：在实验虚拟机中对照 Argus 与系统任务管理器的交互耗时
   - [资源与压力测试](development/performance/stress.md)：加速时钟下的资源测试、故障注入与资源压力
   - [帧跟踪与资源计数](development/performance/frame-trace.md)：结果格式、帧跟踪与诊断事件的字段
   - [界面对照场景](development/performance/scenarios.md)：`ui-smoke.mjs` 的参数与各绘制路径的对照
@@ -54,7 +52,7 @@
 - [多语言](development/i18n.md)：文案目录、用法、检查、增加语言与术语表
 - [提交与发布](development/release.md)：持续集成、提交信息、版本号、发布步骤与更新通道
 - [官网与发行镜像](development/website.md)：站点构建、发行镜像、部署与分发清单
-- [Windows 代码签名](development/signing.md)：`evsign` 签名配置、派生程序范围、验证工作流与更新签名衔接
+- [Windows 代码签名](development/signing.md)：SignPath 配置、测试工作流与正式签名
 - [依赖与安全维护](development/security.md)：工具链与依赖、安全边界与停维护依赖的迁移
 - [文档规范](development/docs-style.md)：文档的分类、结构、写法、格式与检查
 
@@ -84,5 +82,4 @@
 ## 其他
 
 - [路线图](roadmap.md)：计划中的功能与维护
-- [不在计划内的需求](not-planned.md)：已评估且不纳入规划的需求、原因与替代做法
 - [已知问题](known-issues.md)：当前版本的限制

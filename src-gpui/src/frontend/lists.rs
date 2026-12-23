@@ -98,18 +98,22 @@ pub(super) enum ListSource<'a> {
 /// What a list page shows its source with.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ListSpec {
-    pub page: Page,
+    pub page: String,
+    /// The first column's key: it sorts by title (connections: by owner).
+    pub first: &'static str,
     pub query: String,
     /// The column filters that narrow the list, as (column, choice).
     pub filters: Vec<(&'static str, String)>,
-    /// The order of the list. With none, or with a column of another list's
-    /// table, the rows stay as their source lists them.
-    pub sort: Option<tables::Sort>,
+    pub sort: String,
+    pub descending: bool,
     /// The page's row marks (notes and pins), by mark key.
     pub marks: Value,
     /// Titles and the collation order follow the interface language.
     pub locale: Locale,
     pub visibility: Option<visibility::Rules>,
+    /// Startup scope toggle (`"thirdParty"` or `"all"`), and collapsed Startup sections.
+    pub startup_scope: String,
+    pub collapsed: HashSet<String>,
     /// Connections gather under their programs (`group_connections`), with
     /// the programs whose connections show, by `app_key`.
     pub grouped: bool,
@@ -162,7 +166,7 @@ fn finish_ordered(mut ordered: Vec<(Order, Row)>, spec: &ListSpec) -> Vec<Row> {
     }
     ordered.sort_by(|(a, _), (b, _)| {
         let order = a.cmp(b);
-        if spec.sort.is_some_and(|sort| sort.descending) {
+        if spec.descending {
             order.reverse()
         } else {
             order
@@ -173,72 +177,74 @@ fn finish_ordered(mut ordered: Vec<(Order, Row)>, spec: &ListSpec) -> Vec<Row> {
     rows
 }
 
-fn service_order(s: &ServiceInfo, column: tables::ServiceSort) -> Order {
-    use tables::ServiceSort as By;
-    match column {
-        // The first column: the row's title.
-        By::DisplayName => Order::Key(collation::key(&s.display_name)),
-        By::Name => Order::Key(collation::key(&s.name)),
-        By::State => Order::Key(collation::key(s.state)),
-        By::StartType => {
+fn service_order(s: &ServiceInfo, key: &str, title: &str, first: &str) -> Order {
+    if key == first {
+        return Order::Key(collation::key(title));
+    }
+    match key {
+        "name" => Order::Key(collation::key(&s.name)),
+        "displayName" => Order::Key(collation::key(&s.display_name)),
+        "description" => Order::Key(collation::key(s.description.as_deref().unwrap_or(""))),
+        "state" => Order::Key(collation::key(s.state)),
+        "startType" => {
             // A start type pending a restart sorts as what the row shows.
             let shown = s.pending_start_type.or(s.start_type).unwrap_or("");
             Order::Key(collation::key(shown))
         }
-        By::Pid => Order::Number(u64::from(s.pid)),
+        "pid" => Order::Number(u64::from(s.pid)),
+        "path" => Order::Key(collation::key(s.path.as_deref().unwrap_or(""))),
+        "account" => Order::Key(collation::key(s.account.as_deref().unwrap_or(""))),
+        "canStop" => Order::Bool(s.can_stop),
+        "shared" => Order::Bool(s.shared),
+        _ => Order::Missing,
     }
 }
 
-fn startup_order(
-    s: &StartupItem,
-    column: tables::StartupSort,
-    locale: argus_core::i18n::Locale,
-) -> Order {
-    use tables::StartupSort as By;
-    match column {
-        // The first column: the row's title.
-        By::Name => Order::Key(collation::key(&s.name)),
-        By::Publisher => Order::Key(collation::key(s.publisher.as_deref().unwrap_or(""))),
-        By::Enabled => Order::Bool(s.enabled),
-        By::Location => {
-            let shown =
-                argus_core::i18n::text_in(locale, &format!("startup.location.{}", s.location));
-            Order::Key(collation::key_for(&locale, &shown))
-        }
-        By::Trigger => {
-            let shown = s
-                .triggers
-                .iter()
-                .map(|trigger| {
-                    argus_core::i18n::text_in(locale, &format!("startup.trigger.{trigger}"))
-                })
-                .collect::<Vec<_>>()
-                .join(" · ");
-            Order::Key(collation::key_for(&locale, &shown))
-        }
+fn startup_order(s: &StartupItem, key: &str, title: &str, first: &str) -> Order {
+    if key == first {
+        return Order::Key(collation::key(title));
+    }
+    match key {
+        "id" => Order::Key(collation::key(&s.id)),
+        "name" => Order::Key(collation::key(&s.name)),
+        "entry" => Order::Key(collation::key(&s.entry)),
+        "command" => Order::Key(collation::key(&s.command)),
+        "path" => Order::Key(collation::key(s.path.as_deref().unwrap_or(""))),
+        "location" => Order::Key(collation::key(s.location)),
+        "machine" => Order::Bool(s.machine),
+        "enabled" => Order::Bool(s.enabled),
+        "blocked" => Order::Key(collation::key(s.blocked.unwrap_or(""))),
+        "exists" => Order::Bool(s.exists),
+        "publisher" => Order::Key(collation::key(s.publisher.as_deref().unwrap_or(""))),
+        "description" => Order::Key(collation::key(s.description.as_deref().unwrap_or(""))),
+        "icon" => s
+            .icon
+            .map_or(Order::Missing, |v| Order::Number(u64::from(v))),
+        _ => Order::Missing,
     }
 }
 
-fn connection_order(c: &Connection, column: tables::ConnectionSort, owners: &Owners) -> Order {
-    use tables::ConnectionSort as By;
-    match column {
-        By::Name => {
-            // The first column: owners sort by executable name.
-            let owner_name = (c.pid != 0)
-                .then(|| owners.get(&c.pid))
-                .flatten()
-                .map_or("", |p| p.name.as_str());
-            Order::Key(collation::key(owner_name))
-        }
-        By::Protocol => Order::Protocol(collation::key(c.protocol), c.ipv6),
-        By::LocalAddress => Order::Key(collation::key(&c.local_address)),
-        By::LocalPort => Order::Number(u64::from(c.local_port)),
-        By::RemoteAddress => Order::Key(collation::key(c.remote_address.as_deref().unwrap_or(""))),
-        By::RemotePort => c
+fn connection_order(c: &Connection, key: &str, first: &str, owners: &Owners) -> Order {
+    if key == first {
+        // Owners sort by executable name.
+        let owner_name = (c.pid != 0)
+            .then(|| owners.get(&c.pid))
+            .flatten()
+            .map_or("", |p| p.name.as_str());
+        return Order::Key(collation::key(owner_name));
+    }
+    match key {
+        "protocol" => Order::Protocol(collation::key(c.protocol), c.ipv6),
+        "ipv6" => Order::Bool(c.ipv6),
+        "localAddress" => Order::Key(collation::key(&c.local_address)),
+        "localPort" => Order::Number(u64::from(c.local_port)),
+        "remoteAddress" => Order::Key(collation::key(c.remote_address.as_deref().unwrap_or(""))),
+        "remotePort" => c
             .remote_port
             .map_or(Order::Missing, |p| Order::Number(u64::from(p))),
-        By::State => Order::Key(collation::key(c.state.unwrap_or(""))),
-        By::Pid => Order::Number(u64::from(c.pid)),
+        "state" => Order::Key(collation::key(c.state.unwrap_or(""))),
+        "pid" => Order::Number(u64::from(c.pid)),
+        _ => Order::Missing,
     }
 }
 
@@ -247,7 +253,7 @@ fn connection_order(c: &Connection, column: tables::ConnectionSort, owners: &Own
 pub(super) fn list_rows(spec: &ListSpec, source: ListSource<'_>, owners: &Owners) -> Vec<Row> {
     let query = argus_view_logic::search_fold::Query::parse(&spec.query);
     let contains = |value: &str| query.finds(value);
-    let column = spec.sort.map(|sort| sort.key);
+    let key = spec.sort.as_str();
 
     match source {
         ListSource::Services(services) => {
@@ -276,10 +282,7 @@ pub(super) fn list_rows(spec: &ListSpec, source: ListSource<'_>, owners: &Owners
                         }
                     }
                     let title = s.display_name.clone();
-                    let order = match column {
-                        Some(tables::SortColumn::Service(column)) => service_order(s, column),
-                        _ => Order::Missing,
-                    };
+                    let order = service_order(s, key, &title, spec.first);
                     let mut row = Row::service(Arc::clone(s), row_key, title);
                     row.mark_key = mark_key;
                     row.note = note;
@@ -290,8 +293,10 @@ pub(super) fn list_rows(spec: &ListSpec, source: ListSource<'_>, owners: &Owners
             finish_ordered(ordered, spec)
         }
         ListSource::Startup(items) => {
+            let third_party_only = spec.startup_scope == "thirdParty";
             let ordered: Vec<(Order, Row)> = items
                 .iter()
+                .filter(|s| !third_party_only || !is_system_startup_item(s))
                 .filter(|s| {
                     spec.filters.iter().all(|(col, choice)| match *col {
                         "location" => startup_location_group(s.location) == choice,
@@ -311,18 +316,14 @@ pub(super) fn list_rows(spec: &ListSpec, source: ListSource<'_>, owners: &Owners
                             || contains(&s.entry)
                             || s.publisher.as_deref().is_some_and(contains)
                             || contains(&s.command)
+                            || s.path.as_deref().is_some_and(contains)
                             || found_note;
                         if !found {
                             return None;
                         }
                     }
                     let title = s.name.clone();
-                    let order = match column {
-                        Some(tables::SortColumn::Startup(column)) => {
-                            startup_order(s, column, spec.locale)
-                        }
-                        _ => Order::Missing,
-                    };
+                    let order = startup_order(s, key, &title, spec.first);
                     let mut row = Row::startup(Arc::clone(s), row_key, title);
                     row.mark_key = mark_key;
                     row.note = note;
@@ -330,7 +331,7 @@ pub(super) fn list_rows(spec: &ListSpec, source: ListSource<'_>, owners: &Owners
                     Some((order, row))
                 })
                 .collect();
-            finish_ordered(ordered, spec)
+            group_startup(finish_ordered(ordered, spec), spec, !query.is_empty())
         }
         ListSource::Connections(connections) => {
             // Listening sockets by owner and port: a connection on such a port is local.
@@ -420,12 +421,7 @@ pub(super) fn list_rows(spec: &ListSpec, source: ListSource<'_>, owners: &Owners
                             return None;
                         }
                     }
-                    let order = match column {
-                        Some(tables::SortColumn::Connection(column)) => {
-                            connection_order(c, column, owners)
-                        }
-                        _ => Order::Missing,
-                    };
+                    let order = connection_order(c, key, spec.first, owners);
                     let mut row = Row::connection(Arc::clone(c), row_key, title);
                     row.mark_key = mark_key;
                     row.note = note;
@@ -444,17 +440,87 @@ pub(super) fn list_rows(spec: &ListSpec, source: ListSource<'_>, owners: &Owners
 
 /// The key of a connection row's group heading.
 pub(super) const APP_PREFIX: &str = "c:";
+/// Section identifiers on the Startup page (`collapsedSections`).
+pub(in crate::frontend) const STARTUP_SECTIONS: [&str; 3] =
+    ["startup.login", "startup.service", "startup.task"];
+
+/// Maps a startup `location` key to its collapsible Startup section (`login`, `service`, `task`).
+fn startup_section_group(location: &str) -> &'static str {
+    match location {
+        "service" => "service",
+        "userTask" | "commonTask" | "systemTask" | "otherTask" | "task" => "task",
+        _ => "login",
+    }
+}
+
+/// Groups sorted startup rows into the 3 collapsible sections (`login`, `service`, `task`),
+/// preserving active sort order with pinned rows first inside each non-empty section,
+/// and auto-expanding all sections while a search `query` is non-empty.
+fn group_startup(rows: Vec<Row>, spec: &ListSpec, searching: bool) -> Vec<Row> {
+    let mut out = Vec::new();
+    for (group, section_id) in [
+        ("login", "startup.login"),
+        ("service", "startup.service"),
+        ("task", "startup.task"),
+    ] {
+        let members: Vec<Row> = rows
+            .iter()
+            .filter(|row| {
+                row.startup_info()
+                    .is_some_and(|s| startup_section_group(s.location) == group)
+            })
+            .cloned()
+            .collect();
+        if members.is_empty() {
+            continue;
+        }
+        let key = format!("s:{section_id}");
+        let mut heading = Row::startup_section(
+            members.len(),
+            section_id,
+            key.clone(),
+            label(&format!("startup.section.{group}")),
+        );
+        heading.expanded = searching
+            || (!spec.collapsed.contains(section_id) && !spec.collapsed.contains(&key));
+        let expanded = heading.expanded;
+        out.push(heading);
+        if expanded {
+            out.extend(members);
+        }
+    }
+    out
+}
 
 /// Maps a user-scoped startup `location` key to its user-agnostic source kind
 /// for the `location` column filter.
 fn startup_location_group(location: &str) -> &'static str {
     match location {
-        "hkcuRun" | "hklmRun" | "hklmRun32" => "registry",
+        "hkcuRun" | "hkcuRun32" | "hklmRun" | "hklmRun32" => "registry",
         "userFolder" | "commonFolder" => "folder",
         "package" => "package",
-        "userTask" | "commonTask" | "systemTask" | "otherTask" => "task",
+        "service" => "service",
+        "userTask" | "commonTask" | "systemTask" | "otherTask" | "task" => "task",
         _ => "",
     }
+}
+
+/// Whether a startup item is a built-in OS service or `\Microsoft\Windows\*` task
+/// hidden in `"thirdParty"` filter mode.
+pub(in crate::frontend) fn is_system_startup_item(item: &StartupItem) -> bool {
+    if item.system {
+        return true;
+    }
+    if matches!(
+        item.location,
+        "task" | "userTask" | "commonTask" | "systemTask" | "otherTask"
+    ) {
+        let lower = item.entry.to_ascii_lowercase();
+        if lower == r"\microsoft\windows" || lower.starts_with(r"\microsoft\windows\") {
+            return true;
+        }
+    }
+    false
 }
 
 /// Unknown owners keep their fold state across interface languages.
@@ -471,7 +537,7 @@ fn app_key<'a>(row: &Row, owners: &'a Owners) -> &'a str {
 /// one connection gets a heading that folds them; it shows them only when
 /// opened (`ListSpec::opened`), or while a search narrows the list.
 fn group_connections(rows: Vec<Row>, spec: &ListSpec, owners: &Owners) -> Vec<Row> {
-    let searching = !argus_view_logic::search_fold::Query::parse(&spec.query).is_empty();
+    let searching = !argus_view_logic::search_fold::is_blank(&spec.query);
     let mut order = Vec::new();
     let mut groups: HashMap<&str, Vec<Row>> = HashMap::new();
     for row in rows {
@@ -541,6 +607,26 @@ pub(super) struct ConnectionRows {
 }
 
 impl Desktop {
+    /// Moves service, startup, and connection lists given as fixture/test-control
+    /// `data` to their typed fields on `Desktop`.
+    pub(in crate::frontend) fn take_list_data(&mut self) {
+        if let Some(val) = self.data.remove("services")
+            && let Ok(list) = serde_json::from_value::<Vec<ServiceInfo>>(val)
+        {
+            self.set_services(list.into_iter().map(Arc::new).collect());
+        }
+        if let Some(val) = self.data.remove("startup")
+            && let Ok(list) = serde_json::from_value::<Vec<StartupItem>>(val)
+        {
+            self.set_startup(list.into_iter().map(Arc::new).collect());
+        }
+        if let Some(val) = self.data.remove("connections")
+            && let Ok(list) = serde_json::from_value::<Vec<Connection>>(val)
+        {
+            self.set_connections(list.into_iter().map(Arc::new).collect());
+        }
+    }
+
     pub(in crate::frontend) fn set_services(&mut self, list: Vec<Arc<ServiceInfo>>) -> bool {
         if self.net_lists.services.as_ref().is_some_and(|existing| {
             existing.len() == list.len() && existing.iter().zip(&list).all(|(a, b)| a == b)
@@ -568,33 +654,20 @@ impl Desktop {
         }) {
             return false;
         }
-        let mut listen = 0usize;
-        let mut established = 0usize;
-        let mut udp = 0usize;
-        for conn in &list {
-            match conn.state {
-                Some("listen") => listen += 1,
-                Some("established") => established += 1,
-                _ => {}
-            }
-            if conn.protocol == "udp" {
-                udp += 1;
-            }
-        }
-        self.net_lists.connection_counts = (listen, established, udp);
         self.net_lists.connections = Some(Arc::new(list));
         self.net_lists.connections_read = self.net_lists.connections_read.wrapping_add(1);
         true
     }
 
     /// What a list page's rows are shown with.
-    pub(in crate::frontend) fn list_spec(&self, page: Page) -> ListSpec {
+    pub(in crate::frontend) fn list_spec(&self, page: &str, first: &'static str) -> ListSpec {
         ListSpec {
-            page,
+            page: page.to_owned(),
+            first,
             query: if page == self.nav.page {
                 self.process.query.clone()
             } else {
-                self.process.queries.get(&page).cloned().unwrap_or_default()
+                self.process.queries.get(page).cloned().unwrap_or_default()
             },
             filters: super::tables::column_filters(page)
                 .iter()
@@ -603,15 +676,39 @@ impl Desktop {
                     (choice != "all").then(|| (filter.column, choice.clone()))
                 })
                 .collect(),
-            sort: self.process.sorts.of(page),
+            sort: if page == self.nav.page {
+                self.process.sort.clone()
+            } else {
+                self.process
+                    .sorts
+                    .get(page)
+                    .map(|sort| sort.0.clone())
+                    .unwrap_or_else(|| super::tables::saved_sort(page, &self.prefs).0)
+            },
+            descending: if page == self.nav.page {
+                self.process.descending
+            } else {
+                self.process
+                    .sorts
+                    .get(page)
+                    .map(|sort| sort.1)
+                    .unwrap_or_else(|| super::tables::saved_sort(page, &self.prefs).1)
+            },
             marks: self.marks_of(page),
             locale: argus_core::i18n::locale(),
             visibility: self.visibility_rules(page),
-            grouped: page == Page::Network
-                && self.net_lists.connection_view == ConnectionView::Apps,
-            opened: if page == Page::Network
-                && self.net_lists.connection_view == ConnectionView::Apps
-            {
+            startup_scope: if page == "startup" {
+                self.startup_filter()
+            } else {
+                String::new()
+            },
+            collapsed: if page == "startup" {
+                self.process.sections.clone()
+            } else {
+                HashSet::new()
+            },
+            grouped: page == "network" && self.net_lists.connection_view == "apps",
+            opened: if page == "network" && self.net_lists.connection_view == "apps" {
                 self.net_lists.connection_folds.clone()
             } else {
                 HashSet::new()
@@ -649,7 +746,7 @@ impl Desktop {
         ConnectionInputs {
             read: self.net_lists.connections_read,
             owners: self.net_lists.owners_read,
-            spec: self.list_spec(Page::Network),
+            spec: self.list_spec("network", super::tables::first_column("network")),
         }
     }
     /// The connections and owners for a build on the UI thread.
@@ -675,7 +772,7 @@ impl Desktop {
     /// shows now (perhaps from an earlier read or sample, which a build off the
     /// UI thread then replaces). Returns whether it did.
     pub(in crate::frontend) fn show_kept_connections(&mut self, cx: &mut Context<Self>) -> bool {
-        let spec = self.list_spec(Page::Network);
+        let spec = self.list_spec("network", super::tables::first_column("network"));
         let Some(rows) = self
             .net_lists
             .connection_rows
@@ -703,7 +800,7 @@ impl Desktop {
             .as_ref()
             .is_some_and(|kept| kept.inputs == inputs);
         if current || self.net_lists.connection_building.as_ref() == Some(&inputs) {
-            if current && self.nav.page == Page::Network {
+            if current && self.nav.page == "network" {
                 self.install_kept_connections(cx);
             }
             return;
@@ -730,7 +827,7 @@ impl Desktop {
                     inputs,
                     rows: Arc::new(rows),
                 });
-                if this.nav.page == Page::Network {
+                if this.nav.page == "network" {
                     this.install_kept_connections(cx);
                 }
             });
@@ -772,10 +869,8 @@ impl Desktop {
     /// which changes nothing there but the status bar) would stall the entrance
     /// for as long as the whole table takes to draw.
     pub(in crate::frontend) fn list_page_entering(&self, cx: &App) -> bool {
-        matches!(
-            self.nav.page,
-            Page::Services | Page::Startup | Page::Network
-        ) && (self.nav.page_enter_pending || self.page_entering(cx))
+        matches!(self.nav.page.as_str(), "services" | "startup" | "network")
+            && (self.nav.page_enter_pending || self.page_entering(cx))
     }
     /// Draws the desktop again (and installs the connection rows built
     /// meanwhile) once the page's entrance is over.
@@ -797,13 +892,13 @@ impl Desktop {
                 // The entrance restarts with its first frames (`hold_entrance`):
                 // the history page, which waits for it too, may still be sliding.
                 if this.list_page_entering(cx)
-                    || (this.nav.page == Page::History && this.page_entering(cx))
+                    || (this.nav.page == "history" && this.page_entering(cx))
                 {
                     // Another page change: wait for its entrance instead.
                     this.after_entrance(cx);
                     return;
                 }
-                if this.nav.page == Page::Network {
+                if this.nav.page == "network" {
                     this.install_kept_connections(cx);
                 }
                 cx.notify();
@@ -816,8 +911,7 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     // Not the glob: the frontend's imports bring GPUI's own `test` attribute.
-    use super::tables::{ServiceSort, Sort, SortColumn, StartupSort};
-    use super::{ListSource, ListSpec, Page, Row, collation, list_rows, owners};
+    use super::{ListSource, ListSpec, Row, list_rows, owners};
     use argus_core::ProcessRow;
     use argus_core::connections::Connection;
     use argus_core::services::ServiceInfo;
@@ -826,17 +920,19 @@ mod tests {
     use serde_json::{Value, json};
     use std::sync::Arc;
 
-    /// The connection list ordered by its column of that key.
     fn spec(sort: &str, descending: bool, query: &str, marks: Value) -> ListSpec {
-        let key = SortColumn::of(Page::Network, sort).unwrap();
         ListSpec {
-            page: Page::Network,
+            page: "network".into(),
+            first: "name",
             query: query.into(),
             filters: Vec::new(),
-            sort: Some(Sort { key, descending }),
+            sort: sort.into(),
+            descending,
             marks,
             locale: argus_core::i18n::locale(),
             visibility: None,
+            startup_scope: String::new(),
+            collapsed: Default::default(),
             grouped: false,
             opened: Default::default(),
         }
@@ -894,12 +990,9 @@ mod tests {
         })
         .collect();
         let spec = ListSpec {
-            page: Page::Services,
-            sort: Some(Sort {
-                key: SortColumn::Service(ServiceSort::StartType),
-                descending: false,
-            }),
-            ..spec("localPort", false, "", json!({}))
+            page: "services".into(),
+            first: "displayName",
+            ..spec("startType", false, "", json!({}))
         };
         let names = list_rows(&spec, ListSource::Services(&source), &Default::default())
             .iter()
@@ -1192,148 +1285,138 @@ mod tests {
     fn startup_location_filter_groups_sources_without_splitting_by_user() {
         let source: Vec<Arc<StartupItem>> = [
             json!({"id":"hkcuRun|OneDrive","name":"OneDrive","location":"hkcuRun"}),
+            json!({"id":"hkcuRun32|Helper32","name":"Helper32","location":"hkcuRun32"}),
             json!({"id":"hklmRun|Driver","name":"Driver","location":"hklmRun"}),
             json!({"id":"hklmRun32|Updater","name":"Updater","location":"hklmRun32"}),
-            json!({"id":"userFolder|Note.lnk","name":"Note","location":"userFolder"}),
+            json!({"id":"userFolder|Note.lnk","name":"Note","location":"userFolder","path":r"C:\Apps\NoteApp.exe"}),
             json!({"id":"commonFolder|Kiosk.lnk","name":"Kiosk","location":"commonFolder"}),
             json!({"id":"package|Contoso!Start","name":"Contoso","location":"package"}),
-            json!({"id":"userTask|\\Sync","name":"Sync","location":"userTask"}),
-            json!({"id":"commonTask|\\AllLogon","name":"AllLogon","location":"commonTask"}),
-            json!({"id":"systemTask|\\Agent","name":"Agent","location":"systemTask"}),
-            json!({"id":"otherTask|\\Guest","name":"Guest","location":"otherTask"}),
+            json!({"id":"service|VendorSvc","name":"Vendor Service","location":"service","system":false}),
+            json!({"id":"service|OsSvc","name":"OS Service","location":"service","system":true}),
+            json!({"id":"userTask|\\Sync","name":"Sync","location":"userTask","entry":"\\Sync"}),
+            json!({"id":"commonTask|\\AllLogon","name":"AllLogon","location":"commonTask","entry":"\\AllLogon"}),
+            json!({"id":"systemTask|\\Agent","name":"Agent","location":"systemTask","entry":"\\Agent"}),
+            json!({"id":"otherTask|\\Guest","name":"Guest","location":"otherTask","entry":"\\Guest"}),
+            json!({"id":"task|\\Microsoft\\Windows\\Defrag\\ScheduledDefrag","name":"Defrag","location":"task","entry":"\\Microsoft\\Windows\\Defrag\\ScheduledDefrag"}),
         ]
         .into_iter()
         .map(|v| Arc::new(serde_json::from_value(v).unwrap()))
         .collect();
-        let shown = |choice: &str| {
-            let mut list_spec = spec("name", false, "", json!({}));
-            list_spec.page = Page::Startup;
-            list_spec.sort = Some(Sort {
-                key: SortColumn::Startup(StartupSort::Name),
-                descending: false,
-            });
-            list_spec.filters = vec![("location", choice.into())];
+        let shown = |choice: &str, scope: &str, query: &str| {
+            let mut list_spec = spec("name", false, query, json!({}));
+            list_spec.page = "startup".into();
+            list_spec.startup_scope = scope.into();
+            if choice != "all" {
+                list_spec.filters = vec![("location", choice.into())];
+            }
             list_rows(
                 &list_spec,
                 ListSource::Startup(&source),
                 &std::collections::HashMap::new(),
             )
             .into_iter()
+            .filter(|row| row.section.is_none())
             .map(|row| row.title)
             .collect::<Vec<_>>()
         };
-        assert_eq!(shown("registry"), ["Driver", "OneDrive", "Updater"]);
-        assert_eq!(shown("folder"), ["Kiosk", "Note"]);
-        assert_eq!(shown("package"), ["Contoso"]);
-        assert_eq!(shown("task"), ["Agent", "AllLogon", "Guest", "Sync"]);
-    }
-
-    #[test]
-    fn startup_location_sort_uses_the_displayed_source_in_the_list_locale() {
-        use argus_core::i18n::Locale;
-        crate::catalog::register();
-        let mut list_spec = spec("name", false, "", json!({}));
-        list_spec.page = Page::Startup;
-        list_spec.sort = Some(Sort {
-            key: SortColumn::Startup(StartupSort::Location),
-            descending: false,
-        });
-        let locations = [
-            "hkcuRun",
-            "hklmRun",
-            "hklmRun32",
-            "userFolder",
-            "commonFolder",
-            "package",
-            "userTask",
-            "commonTask",
-            "systemTask",
-            "otherTask",
-        ];
-        let source: Vec<Arc<StartupItem>> = locations
-            .iter()
-            .map(|location| {
-                let value = json!({"id": format!("{location}|Contoso"), "name": "Contoso",
-                                   "location": location});
-                Arc::new(serde_json::from_value(value).unwrap())
-            })
-            .collect();
-        let mut orders = Vec::new();
-        for locale in Locale::ALL {
-            list_spec.locale = locale;
-            let rows = list_rows(
-                &list_spec,
-                ListSource::Startup(&source),
-                &Default::default(),
-            );
-            let keys: Vec<_> = rows.iter().map(|row| row.key.to_string()).collect();
-            // As the column shows the source in the list's language, whatever
-            // the process's.
-            let mut expected = locations.map(|location| {
-                let shown =
-                    argus_core::i18n::text_in(locale, &format!("startup.location.{location}"));
-                (
-                    collation::key_for(&locale, &shown),
-                    format!("{location}|Contoso"),
-                )
-            });
-            expected.sort_by(|(a, _), (b, _)| a.cmp(b));
-            assert_eq!(keys, expected.map(|(_, key)| key), "{locale:?}");
-            orders.push(keys);
-        }
-        // Not the internal names' order everywhere.
-        assert!(
-            orders.iter().any(|keys| {
-                !keys.is_sorted_by(|a, b| a.split('|').next() <= b.split('|').next())
-            })
+        assert_eq!(
+            shown("registry", "all", ""),
+            ["Driver", "Helper32", "OneDrive", "Updater"]
         );
+        assert_eq!(shown("folder", "all", ""), ["Kiosk", "Note"]);
+        assert_eq!(shown("package", "all", ""), ["Contoso"]);
+        assert_eq!(
+            shown("service", "all", ""),
+            ["OS Service", "Vendor Service"]
+        );
+        assert_eq!(shown("service", "thirdParty", ""), ["Vendor Service"]);
+        assert_eq!(
+            shown("task", "thirdParty", ""),
+            ["Agent", "AllLogon", "Guest", "Sync"]
+        );
+        assert_eq!(
+            shown("task", "all", ""),
+            ["Agent", "AllLogon", "Defrag", "Guest", "Sync"]
+        );
+        assert_eq!(shown("all", "thirdParty", "noteapp.exe"), ["Note"]);
     }
 
     #[test]
-    fn startup_trigger_sort_follows_the_shown_trigger_text() {
-        use argus_core::i18n::Locale;
-        crate::catalog::register();
-        let mut list_spec = spec("name", false, "", json!({}));
-        list_spec.page = Page::Startup;
-        list_spec.sort = Some(Sort {
-            key: SortColumn::Startup(StartupSort::Trigger),
-            descending: false,
-        });
+    fn startup_groups_into_three_collapsible_sections_and_auto_expands_on_search() {
         let source: Vec<Arc<StartupItem>> = [
-            json!({"id": "userTask|\\Time", "name": "Time", "location": "userTask", "triggers": ["time"]}),
-            json!({"id": "userTask|\\Logon", "name": "Logon", "location": "userTask", "triggers": ["logon"]}),
-            json!({"id": "hkcuRun|None", "name": "None", "location": "hkcuRun"}),
+            json!({"id":"userTask|\\Sync","name":"Sync","location":"userTask","entry":"\\Sync"}),
+            json!({"id":"service|VendorSvc","name":"Vendor Service","location":"service","system":false}),
+            json!({"id":"hkcuRun|Zeta","name":"Zeta","location":"hkcuRun"}),
+            json!({"id":"package|Alpha!Start","name":"Alpha","location":"package"}),
+            json!({"id":"userFolder|Beta.lnk","name":"Beta","location":"userFolder"}),
         ]
         .into_iter()
-        .map(|value| Arc::new(serde_json::from_value(value).unwrap()))
+        .map(|v| Arc::new(serde_json::from_value(v).unwrap()))
         .collect();
-        for locale in Locale::ALL {
-            list_spec.locale = locale;
-            let rows = list_rows(
-                &list_spec,
-                ListSource::Startup(&source),
-                &Default::default(),
-            );
-            let keys: Vec<_> = rows.iter().map(|row| row.key.to_string()).collect();
-            let logon = argus_core::i18n::text_in(locale, "startup.trigger.logon");
-            let time = argus_core::i18n::text_in(locale, "startup.trigger.time");
-            let mut expected = vec![
-                (collation::key_for(&locale, ""), "hkcuRun|None".to_owned()),
-                (
-                    collation::key_for(&locale, &logon),
-                    "userTask|\\Logon".to_owned(),
-                ),
-                (
-                    collation::key_for(&locale, &time),
-                    "userTask|\\Time".to_owned(),
-                ),
-            ];
-            expected.sort_by(|(a, _), (b, _)| a.cmp(b));
-            assert_eq!(
-                keys,
-                expected.into_iter().map(|(_, key)| key).collect::<Vec<_>>(),
-                "{locale:?}"
-            );
-        }
+
+        let mut list_spec = spec("name", false, "", json!({"hkcuRun|Zeta": {"pinned": true}}));
+        list_spec.page = "startup".into();
+        list_spec.startup_scope = "thirdParty".into();
+
+        // Fixed section order: login -> service -> task, with pinned items first in each section.
+        let rows = list_rows(
+            &list_spec,
+            ListSource::Startup(&source),
+            &std::collections::HashMap::new(),
+        );
+        let keys: Vec<&str> = rows.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "s:startup.login",
+                "hkcuRun|Zeta",
+                "package|Alpha!Start",
+                "userFolder|Beta.lnk",
+                "s:startup.service",
+                "service|VendorSvc",
+                "s:startup.task",
+                "userTask|\\Sync",
+            ]
+        );
+        assert_eq!(rows[0].section, Some("startup.login"));
+        assert_eq!(rows[0].entry_count(), Some(3));
+        assert!(rows[0].expandable && rows[0].expanded);
+        assert_eq!(rows[4].section, Some("startup.service"));
+        assert_eq!(rows[4].entry_count(), Some(1));
+        assert_eq!(rows[6].section, Some("startup.task"));
+        assert_eq!(rows[6].entry_count(), Some(1));
+
+        // Collapsing `startup.login` hides its items while keeping its count badge.
+        list_spec.collapsed.insert("startup.login".into());
+        let collapsed_rows = list_rows(
+            &list_spec,
+            ListSource::Startup(&source),
+            &std::collections::HashMap::new(),
+        );
+        let collapsed_keys: Vec<&str> = collapsed_rows.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(
+            collapsed_keys,
+            [
+                "s:startup.login",
+                "s:startup.service",
+                "service|VendorSvc",
+                "s:startup.task",
+                "userTask|\\Sync",
+            ]
+        );
+        assert!(!collapsed_rows[0].expanded);
+        assert_eq!(collapsed_rows[0].entry_count(), Some(3));
+
+        // Non-empty search query auto-expands collapsed sections and skips empty sections.
+        list_spec.query = "alpha".into();
+        let searched = list_rows(
+            &list_spec,
+            ListSource::Startup(&source),
+            &std::collections::HashMap::new(),
+        );
+        let searched_keys: Vec<&str> = searched.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(searched_keys, ["s:startup.login", "package|Alpha!Start"]);
+        assert!(searched[0].expanded);
+        assert_eq!(searched[0].entry_count(), Some(1));
     }
 }

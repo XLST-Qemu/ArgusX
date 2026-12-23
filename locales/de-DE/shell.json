@@ -11,25 +11,43 @@
     "services": "Dienste",
     "startup": "Autostart",
     "network": "Verbindungen",
+    "vram": "VRAM",
     "history": "Verlauf",
-    "components": "Komponenten",
+    "dpc": "DPC-Latenz",
+    "governor": "Regler",
+    "memoryTiming": "Speicher-Timings",
     "settings": "Einstellungen",
-    "about": "Info"
+    "about": "Info",
+    "memory": "Arbeitsspeicher"
   },
   "pageTitle": "{page} (Strg+{key})",
   "elevation": {
     "admin": "Administrator",
+    "adminHint": "ArgusX wird als Administrator ausgeführt und kann fast alle Prozesse anzeigen und beenden",
     "service": "Privilegierter Dienst",
-    "standard": "Standardbenutzer"
+    "serviceHint": "ArgusX läuft mit Standardrechten; der privilegierte Dienst übernimmt Vorgänge, die Administratorrechte erfordern",
+    "standard": "Standardbenutzer",
+    "standardHint": "Zum Lesen oder Beenden einiger Systemprozesse sind Administratorrechte erforderlich"
   },
   "interval": {
     "label": "Aktualisierungsintervall",
     "option": "Alle {seconds} s"
   },
   "background": {
+    "confirm": {
+      "minimized": {
+        "title": "Im minimierten Zustand häufiger aktualisieren?",
+        "body": "Bei minimiertem Fenster erfasst ArgusX alle Prozesse und Sensoren alle {seconds} s. Intervalle unter 5 Sekunden erhöhen CPU-Auslastung und Energieverbrauch spürbar, besonders im Akkubetrieb. Verlauf und Regeln funktionieren mit dem Standardintervall von 5 Sekunden."
+      },
+      "tray": {
+        "title": "Öfter im Infobereich aktualisieren?",
+        "body": "Bei ausgeblendetem Fenster erfasst ArgusX alle Prozesse und Sensoren alle {seconds} s. Intervalle unter 5 Sekunden erhöhen CPU-Auslastung und Energieverbrauch spürbar, besonders im Akkubetrieb. Verlauf und Regeln funktionieren mit dem Standardintervall von 5 Sekunden."
+      },
+      "accept": "Trotzdem {seconds} s verwenden"
+    },
     "notice": {
-      "minimized": "Bei minimiertem Fenster hat Argus alle {to} s statt alle {from} s aktualisiert, um Ressourcen zu sparen.",
-      "tray": "Während Argus im Infobereich ausgeblendet war, wurde alle {to} s statt alle {from} s aktualisiert, um Ressourcen zu sparen.",
+      "minimized": "Bei minimiertem Fenster hat ArgusX alle {to} s statt alle {from} s aktualisiert, um Ressourcen zu sparen.",
+      "tray": "Während ArgusX im Infobereich ausgeblendet war, wurde alle {to} s statt alle {from} s aktualisiert, um Ressourcen zu sparen.",
       "adjust": "Anpassen",
       "quiet": "Nicht erneut erinnern"
     }
@@ -66,7 +84,6 @@
   },
   "search": {
     "processes": "Nach Name, PID, Pfad oder Dienst suchen",
-    "short": "Suchen",
     "clear": "Suche löschen"
   },
   "viewMode": {
@@ -78,9 +95,6 @@
     },
     "list": {
       "label": "Liste"
-    },
-    "treemap": {
-      "label": "Verteilung"
     }
   },
   "status": {
@@ -95,21 +109,7 @@
     "holdHint": "Auf den Seiten „Prozesse“ und „Leistung“ Strg gedrückt halten, um kurz anzuhalten",
     "interval": "Aktualisiert alle {seconds} s",
     "version": "v{version}",
-    "versionHint": "Argus {version} · {build}\nKlicken, um die Neuerungen dieser Version anzuzeigen; rechtsklicken, um die Versionsnummer zu kopieren"
-  },
-  "star": {
-    "title": "Argus auf GitHub einen Stern geben",
-    "body": "Argus ist kostenlos und quelloffen. Ein Stern auf GitHub hilft anderen, Argus zu finden, und motiviert die Weiterentwicklung.",
-    "open": "Stern auf GitHub vergeben",
-    "quiet": "Nicht erneut erinnern",
-    "off": "Die Stern-Erinnerung wurde deaktiviert. Sie lässt sich in den Einstellungen wieder aktivieren.",
-    "settings": "Einstellungen öffnen"
-  },
-  "portable": {
-    "title": "Dies ist die portable Version",
-    "body": "Die portable Version bietet keine In-App-Updates, keine Startmenüverknüpfung und keinen Windows-Deinstallationseintrag. Wenn Sie den privilegierten Dienst, Administratorstart oder den Task-Manager-Ersatz aktivieren, bereinigen Sie diese vor dem Löschen in den Einstellungen; für den Alltag wird die installierte Version empfohlen (Einstellungen und Verlauf bleiben erhalten).",
-    "website": "Von der Website herunterladen",
-    "github": "Von GitHub herunterladen"
+    "versionHint": "ArgusX {version} · {build}\nKlicken, um die Neuerungen dieser Version anzuzeigen; rechtsklicken, um die Versionsnummer zu kopieren"
   },
   "pickWindow": {
     "label": "Prozess über Fenster finden",

@@ -9,7 +9,10 @@
     "userTask": "Geplante Aufgabe (aktueller Benutzer)",
     "commonTask": "Geplante Aufgabe (alle Benutzer)",
     "systemTask": "Geplante Aufgabe (SYSTEM)",
-    "otherTask": "Geplante Aufgabe (anderer Benutzer)"
+    "otherTask": "Geplante Aufgabe (anderer Benutzer)",
+    "hkcuRun32": "Registry (aktueller Benutzer, 32-Bit)",
+    "service": "Dienst",
+    "task": "Geplante Aufgabe"
   },
   "menu": {
     "copyCommand": "Befehl kopieren"
@@ -22,11 +25,9 @@
     "task": "Die geplante Aufgabe „{entry}“ wird aus der Aufgabenplanung entfernt. Dies kann nicht rückgängig gemacht werden; das Programm selbst bleibt erhalten.",
     "done": "Autostart-App {name} wurde gelöscht.",
     "error": {
-      "accessDenied": "Zugriff verweigert: Autostart-App {name} konnte nicht gelöscht werden. Elemente für alle Benutzer erfordern, dass Argus als Administrator ausgeführt wird; andere Elemente sind möglicherweise durch Datei- oder Registry-Berechtigungen geschützt.",
-      "taskAccessDenied": "Zugriff verweigert: Geplante Aufgabe {name} konnte nicht gelöscht werden. Führen Sie Argus als Administrator aus und versuchen Sie es erneut.",
-      "taskAccessDeniedElevated": "Zugriff verweigert: Geplante Aufgabe {name} konnte auch mit Argus als Administrator nicht gelöscht werden.",
+      "accessDenied": "Zugriff verweigert: Autostart-App {name} konnte nicht gelöscht werden. Elemente für alle Benutzer erfordern, dass ArgusX als Administrator ausgeführt wird; andere Elemente sind möglicherweise durch Datei- oder Registry-Berechtigungen geschützt.",
       "notFound": "Autostarteintrag {name} wurde nicht gefunden.",
-      "refused": "Autostart-App {name} kann nicht gelöscht werden. Starttasks von App-Paketen können nur deaktiviert werden.",
+      "refused": "Der Starteintrag {name} kann nicht gelöscht werden. App-Paket-Aufgaben und Dienste können nur deaktiviert werden.",
       "generic": "Autostart-App {name} konnte nicht gelöscht werden: {error}"
     },
     "disableOnly": "Nur deaktivierbar"
@@ -34,11 +35,11 @@
   "copied": {
     "command": "Befehl"
   },
-  "search": "Nach Name, Herausgeber oder Befehl suchen",
+  "search": "Name, Herausgeber, Befehl oder Pfad suchen",
   "column": {
     "publisher": "Herausgeber",
     "location": "Speicherort",
-    "trigger": "Auslöser"
+    "triggers": "Auslöser"
   },
   "missing": {
     "label": "Datei fehlt",
@@ -48,27 +49,36 @@
     "enable": "{name} aktivieren",
     "disable": "{name} deaktivieren",
     "error": {
-      "accessDenied": "Zugriff verweigert: Autostarteintrag {name} konnte nicht geändert werden. Einträge und geplante Aufgaben für alle Benutzer, andere Konten oder SYSTEM erfordern das Ausführen von Argus als Administrator.",
-      "taskAccessDenied": "Zugriff verweigert: Geplante Aufgabe {name} konnte nicht geändert werden. Führen Sie Argus als Administrator aus und versuchen Sie es erneut.",
-      "taskAccessDeniedElevated": "Zugriff verweigert: Geplante Aufgabe {name} konnte auch mit Argus als Administrator nicht geändert werden.",
+      "accessDenied": "Zugriff verweigert: Autostarteintrag {name} konnte nicht geändert werden. Einträge und geplante Aufgaben für alle Benutzer, andere Konten oder SYSTEM erfordern das Ausführen von ArgusX als Administrator.",
       "notFound": "Autostarteintrag {name} wurde nicht gefunden.",
       "refused": "Autostarteintrag {name} kann nicht geändert werden."
     }
   },
   "blocked": {
+    "managed": "Diese App erlaubt keine manuellen Änderungen an dieser Startaufgabe.",
     "unavailable": "Der Status dieses Autostarteintrags konnte vorübergehend nicht gelesen werden. Es wurden keine Änderungen vorgenommen."
   },
   "stateUnavailable": "Nicht verfügbar",
   "loading": "Autostart-Apps werden gelesen…",
   "noMatch": "Keine passenden Autostart-Apps",
   "summary": "{enabled} von {total} aktiviert",
-  "note": "Deaktivierte Einträge lassen sich wieder aktivieren. Änderungen an Autostarteinträgen für alle Benutzer erfordern Administratorrechte.",
+  "note": "Dienste und geplante Aufgaben zeigen standardmäßig nur Drittanbieter-Einträge; wählen Sie „Alle“, um integrierte Windows-Einträge einzublenden. Deaktivierte Einträge lassen sich wieder aktivieren (Dienste erhalten ihren vorherigen Starttyp zurück). Einträge für alle Benutzer erfordern Administratorrechte oder den privilegierten Dienst.",
   "locationFilter": {
     "all": "Alle",
     "registry": "Registry",
     "folder": "Startordner",
     "package": "App-Paket",
+    "service": "Dienst",
     "task": "Geplante Aufgabe"
+  },
+  "filter": {
+    "thirdParty": "Drittanbieter",
+    "all": "Alle"
+  },
+  "section": {
+    "login": "Anmeldeelemente",
+    "service": "Dienste",
+    "task": "Geplante Aufgaben"
   },
   "trigger": {
     "boot": "Start",

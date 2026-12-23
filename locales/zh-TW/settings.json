@@ -6,27 +6,25 @@
     "privilege": "權限",
     "motion": "動畫",
     "data": "資料與歷程",
-    "ai": "AI 存取",
     "rules": "規則",
-    "update": "更新",
-    "transfer": "匯入與匯出"
+    "update": "更新"
   },
   "toggle": {
     "on": "開",
     "off": "關"
   },
   "refreshStatus": "重新整理狀態",
-  "errorHelp": "查看解決方法",
   "language": {
     "title": "介面語言",
-    "notSaved": "已切換語言，但無法儲存此設定，下次啟動 Argus 時可能恢復原本的語言。{error}"
+    "error": "無法切換語言：{error}"
   },
   "theme": {
     "title": "佈景主題",
     "system": "跟隨系統",
     "light": "淺色",
     "dark": "深色",
-    "notSaved": "已切換佈景主題，但無法儲存此設定，下次啟動 Argus 時可能恢復原本的佈景主題。{error}"
+    "black": "純黑",
+    "error": "無法切換佈景主題：{error}"
   },
   "navigation": {
     "title": "導覽列位置",
@@ -38,16 +36,15 @@
     "autostart": {
       "title": "登入 Windows 時啟動",
       "desc": "在系統匣中無訊息啟動。",
-      "portableNote": "免安裝版會將目前程式路徑寫入開機啟動項目；移動或刪除程式檔案前，請先關閉此開關。",
       "error": "無法變更開機啟動：{error}"
     },
     "startPage": {
-      "title": "預設頁面"
+      "title": "預設頁面",
+      "desc": "啟動 ArgusX 後首次顯示視窗時開啟的頁面。"
     },
     "closeToTray": {
-      "title": "關閉視窗後繼續在背景執行",
-      "desc": "關閉視窗後 Argus 留在背景，工作列監控、桌面監控、歷程記錄與規則照常執行。",
-      "off": "關閉視窗即結束 Argus，工作列監控、桌面監控、歷程記錄與規則隨之停止。",
+      "title": "關閉視窗時保留在系統匣",
+      "desc": "隱藏期間歷程記錄與規則照常執行。",
       "error": "無法儲存設定：{error}"
     },
     "trayPage": {
@@ -55,6 +52,18 @@
       "desc": "透過系統匣或快速鍵重新開啟視窗時生效。",
       "current": "保留目前頁面",
       "default": "開啟預設頁面"
+    },
+    "trayIcon": {
+      "title": "系統匣圖示",
+      "desc": "走勢按欄顯示最近幾次取樣的 CPU 使用率，佔比以點陣顯示目前使用率，數字顯示百分比；三者達到 80% 時變為琥珀色。",
+      "logo": "應用程式圖示",
+      "load": "走勢",
+      "share": "佔比",
+      "number": "數字"
+    },
+    "trayVisible": {
+      "title": "顯示托盤圖示",
+      "desc": "關閉後系統托盤不再顯示 ArgusX 圖示；若同時開啟關閉到托盤，需重新啟動程式才能開啟視窗。"
     }
   },
   "shortcuts": {
@@ -68,12 +77,12 @@
     "navigation": "切換頁面",
     "cyclePages": "切換到下一個 / 上一個頁面",
     "pauseTitle": "暫時停止重新整理",
-    "searchTitle": "搜尋",
-    "search": "在目前頁面中搜尋，目前頁面無搜尋方塊時移至處理程序搜尋。未輸入文字時，也可按 /；在處理程序頁面直接鍵入字母或數字也會開始搜尋。",
+    "searchTitle": "搜尋處理程序",
+    "search": "移至處理程序搜尋。未輸入文字時，也可按 /；在處理程序頁面直接鍵入字母或數字也會開始搜尋。",
     "runTask": "在任何頁面啟動程式，或開啟檔案、資料夾；輸入文字時不會生效。",
     "pause": "在處理程序頁或效能頁按住時暫停重新整理，放開後恢復原先的狀態。",
     "end": "結束選取的處理程序或應用程式群組，操作前確認。",
-    "taskManager": "啟用「取代系統工作管理員」後開啟 Argus。",
+    "taskManager": "啟用「取代系統工作管理員」後開啟 ArgusX。",
     "close": "關閉說明",
     "table": "清單取得焦點時",
     "select": "選取上一項 / 下一項",
@@ -89,7 +98,7 @@
     "copyDetails": "複製選取項目的詳細資料",
     "endTable": "處理程序清單：結束選取項目，操作前確認",
     "endDirect": "處理程序清單：直接結束選取項目，略過確認",
-    "clear": "取消選取；處理程序清單有搜尋條件時先清除搜尋。沒有可取消的內容時，將視窗最小化至工作列。",
+    "clear": "取消選取；處理程序清單有搜尋條件時先清除搜尋。",
     "scrollSideways": "指標位於清單上時水平捲動，以檢視其餘的欄",
     "history": "歷程折線取得焦點時",
     "time": "選取前一個 / 後一個時間點",
@@ -130,7 +139,8 @@
     }
   },
   "hotkey": {
-    "title": "顯示或隱藏 Argus",
+    "title": "顯示或隱藏 ArgusX",
+    "desc": "在大多數程式中可用。",
     "help": "按住組合鍵再放開即可儲存；按 Esc 取消，按 Backspace 停用快速鍵。",
     "recording": "按下新的組合鍵…",
     "change": "變更",
@@ -151,16 +161,17 @@
     },
     "warning": {
       "common": "{shortcut} 在許多程式中有各自的用途，設為全域快速鍵後，這些程式中的該組合將失效。",
-      "inApp": "{shortcut} 為 Argus 中切換頁面或搜尋的快速鍵，設為全域快速鍵後將不再可用。",
+      "inApp": "{shortcut} 為 ArgusX 中切換頁面或搜尋的快速鍵，設為全域快速鍵後將不再可用。",
       "imeSwitch": "Ctrl+空格 通常用於切換輸入法，設為全域快速鍵後將無法再用它切換。",
       "numpad": "數字鍵盤的數字鍵和小數點鍵僅在 NumLock 開啟時可觸發該快速鍵。",
       "printScreen": "{shortcut} 可能與系統截圖或截圖軟體衝突。"
     },
     "error": {
       "invalid": "{shortcut} 不能用作快速鍵：{reason}",
-      "taken": "{shortcut} 已被 Windows 或其他程式（包括另一個執行中的 Argus）佔用，請選擇其他組合鍵。",
+      "taken": "{shortcut} 已被 Windows 或其他程式（包括另一個執行中的 ArgusX）佔用，請選擇其他組合鍵。",
       "failed": "無法註冊 {shortcut}（錯誤碼 {code}）。",
-      "saveFailed": "無法儲存設定，快速鍵保持不變。"
+      "saveFailed": "無法儲存設定，快速鍵保持不變。",
+      "selfConflict": "{shortcut} 已用於 ArgusX 的另一項全域快速鍵，請選擇其他組合鍵。"
     },
     "issue": {
       "invalid": "無法識別該組合鍵。",
@@ -169,13 +180,13 @@
       "lockKey": "CapsLock、NumLock 和 ScrollLock 不能用於組合鍵。",
       "needsModifier": "組合須包含 Ctrl、Alt 或 Win（F13–F24 及 Shift+F1–F11 除外）；其他僅含 Shift 的組合會影響所有程式中的正常輸入。",
       "reserved": "{shortcut} 用於 Windows 或大多數程式的常用操作。",
-      "taskManager": "Ctrl+Shift+Esc 用於開啟工作管理員。如需用它開啟 Argus，可在「設定 → 權限」中開啟「取代系統工作管理員」。",
+      "taskManager": "Ctrl+Shift+Esc 用於開啟工作管理員。如需用它開啟 ArgusX，可在「設定 → 權限」中開啟「取代系統工作管理員」。",
       "editing": "{shortcut} 用於複製、貼上等編輯操作。"
     }
   },
   "privilege": {
-    "desc": "使以標準權限執行的 Argus 能夠管理系統處理程序與服務，並擷取需要系統管理員權限的資料。",
-    "statusDesc": "Argus 執行時自動連線服務。",
+    "desc": "使以標準權限執行的 ArgusX 能夠管理系統處理程序與服務，並擷取需要系統管理員權限的資料。",
+    "statusDesc": "ArgusX 執行時自動連線服務。",
     "state": {
       "busy": "正在等待系統管理員授權或處理服務…",
       "checking": "正在檢查服務狀態…",
@@ -191,23 +202,18 @@
       "broken": "已損毀",
       "deletePending": "正在移除"
     },
-    "outdated": "服務版本 {service} 與 Argus {app} 不一致，請按一下「更新服務」。",
-    "incompatible": "按一下「更新服務」安裝與 Argus 一致的版本後即可連線。",
+    "outdated": "服務版本 {service} 與 ArgusX {app} 不一致，請按一下「更新服務」。",
+    "incompatible": "按一下「更新服務」安裝與 ArgusX 一致的版本後即可連線。",
     "install": {
       "title": "啟用特殊權限服務？",
-      "body": "背景服務隨 Windows 啟動，目前 Windows 帳戶無需再次授權即可：\n· 結束、暫停或繼續任意使用者的處理程序（系統關鍵處理程序除外），並調整其優先順序、CPU 核心與效率模式；\n· 啟動、停止、刪除任意 Windows 服務並修改啟動類型，包括安全性軟體與 Windows Update 的服務；\n· 中斷任意 IPv4 TCP 連線，查詢所有處理程序的檔案使用狀況、網路流量與磁碟讀寫；\n· 唯讀查詢磁碟 SMART 與核心感測器資料。\n\n此帳戶下的其他程式同樣可呼叫該服務，相當於取得部分系統管理員權限，請僅於個人帳戶上安裝。安裝需要系統管理員授權，可隨時在設定中解除安裝。",
-      "portableWarning": "目前為免安裝版，沒有系統解除安裝入口。安裝會在 Program Files 下的 Argus Privileged 註冊開機自動啟動服務；刪除程式檔案前，務必先在設定中解除安裝服務或使用「清理系統元件」。日常使用建議改用安裝版。",
+      "body": "安裝後，目前 Windows 帳戶無需再次授權即可透過背景服務：\n· 結束、暫停或繼續任意使用者的處理程序（系統關鍵處理程序除外），設定優先順序、I/O 優先順序、記憶體優先順序與效率模式；\n· 啟動、停止、刪除任意 Windows 服務並修改啟動類型，包括安全性軟體和 Windows Update 相關的服務；\n· 中斷任意 IPv4 TCP 連線，查詢所有處理程序的檔案使用狀況、網路流量與磁碟讀寫；\n· 透過固定唯讀命令查詢磁碟識別、SMART 屬性與健康記錄；\n· 在 PawnIO 已安裝時，透過固定模組讀取 CPU 感測器資料與主機板風扇轉速。\n\n此帳戶下以標準權限執行的其他程式同樣可以呼叫這些操作，相當於該帳戶獲得了部分系統管理員權限。請僅在自己使用的帳戶上安裝。服務隨 Windows 啟動；安裝需要系統管理員授權，之後可在設定中解除安裝。",
       "action": "安裝並啟用"
     },
     "uninstall": {
       "title": "解除安裝特殊權限服務？",
-      "body": "{lead}之後系統處理程序和服務的操作受目前權限限制。解除安裝需要系統管理員授權。",
+      "body": "將先還原 Windows 工作管理員，再停止並移除背景服務。之後系統處理程序和服務的操作受目前權限限制。解除安裝需要系統管理員授權。",
       "confirm": "解除安裝服務",
-      "action": "解除安裝",
-      "leadRestore": "將先還原 Windows 工作管理員，再停止並移除背景服務。",
-      "leadNative": "將停止並移除背景服務。",
-      "leadOther": "將停止並移除背景服務，其他程式對工作管理員入口的設定保持不變。",
-      "leadUnknown": "如工作管理員入口已取代為 Argus，將先還原 Windows 工作管理員，再停止並移除背景服務。"
+      "action": "解除安裝"
     },
     "start": "啟動服務",
     "update": "更新服務",
@@ -223,18 +229,17 @@
     "deletePending": "服務已解除安裝。關閉「服務」管理主控台等正在檢視該服務的程式後，Windows 即完成移除，可重新整理狀態確認；重新啟動 Windows 也可完成。",
     "repair": {
       "title": "修復特殊權限服務？",
-      "body": "授權記錄已遺失，無法確認原授權帳戶。修復將重新安裝服務檔案並授權給目前 Windows 帳戶（此帳戶下的其他程式均可呼叫，請僅於個人帳戶上操作），已啟用的工作管理員取代將先還原為 Windows 工作管理員。修復需要系統管理員授權。",
+      "body": "授權記錄已遺失，無法確認服務原先授權的帳戶。修復將重新安裝服務檔案，並將服務授權給目前的 Windows 帳戶；已啟用的工作管理員取代將先還原為 Windows 工作管理員。",
       "confirm": "修復並啟用",
       "action": "修復服務"
     }
   },
   "taskManager": {
     "title": "取代系統工作管理員",
-    "desc": "使 Ctrl+Shift+Esc 等入口開啟 Argus。",
+    "desc": "使 Ctrl+Shift+Esc 等入口開啟 ArgusX。",
     "confirm": {
       "title": "取代系統工作管理員？",
-      "body": "Ctrl+Shift+Esc 等工作管理員入口將開啟 Argus。此變更作用於整部電腦，其他帳戶仍開啟 Windows 工作管理員。開啟需要系統管理員授權；程式啟動失敗時嘗試開啟原生工作管理員。請保留獨立還原程式，以便介面或服務無法執行時還原。",
-      "portableWarning": "目前為免安裝版，沒有系統解除安裝入口。請勿在取代開啟期間直接刪除程式檔案或 Argus Privileged 目錄，否則工作管理員捷徑將無法開啟；移除前務必先還原 Windows 工作管理員或使用「清理系統元件」。"
+      "body": "Ctrl+Shift+Esc 等工作管理員入口將開啟 ArgusX。此變更作用於整部電腦，其他帳戶仍開啟 Windows 工作管理員。開啟需要系統管理員授權；程式啟動失敗時嘗試開啟原生工作管理員。請保留獨立還原程式，以便介面或服務無法執行時還原。"
     },
     "enable": "啟用取代",
     "restore": "還原 Windows 工作管理員",
@@ -250,7 +255,7 @@
     "state": {
       "disabled": "使用 Windows 工作管理員",
       "revoked": "取代已被撤銷",
-      "enabled": "已取代為 Argus",
+      "enabled": "已取代為 ArgusX",
       "recoveryNeeded": "需要還原",
       "conflict": "已有其他設定"
     },
@@ -277,8 +282,7 @@
     "acceleration": {
       "title": "硬體加速",
       "desc": "關閉後改由 CPU 繪製介面，不再佔用 GPU，CPU 佔用隨之升高。",
-      "error": "無法切換硬體加速：{error}",
-      "recovery": "上次啟動在繪製介面時中斷，本次暫時使用 CPU 繪製。若問題反覆出現，可關閉硬體加速。"
+      "error": "無法切換硬體加速：{error}"
     },
     "gpu": {
       "title": "轉譯 GPU",
@@ -287,25 +291,20 @@
       "numbered": "{name} #{index}",
       "unavailable": "{name}（無法使用）",
       "error": "無法切換轉譯 GPU：{error}"
-    },
-    "taskManager": {
-      "title": "工作管理員入口淡入",
-      "desc": "從 Ctrl+Shift+Esc、工作列右鍵選單等入口開啟 Argus 時同樣淡入。關閉時視窗直接顯示，系統卡頓時也能盡快看到。"
     }
   },
   "data": {
-    "intervalDesc": "間隔越短，折線越精細，Argus 本身的資源負擔也越高。",
+    "intervalDesc": "間隔越短，折線越精細，ArgusX 本身的資源負擔也越高。",
     "minimized": {
       "title": "最小化時的重新整理間隔",
-      "desc": "視窗最小化到工作列時生效。間隔越長，背景負荷越低，但新處理程序規則與歷史取樣也會相應延後。"
+      "desc": "間隔越長，背景負擔越低，但規則對新啟動程式的生效最多延後一個間隔；長於 5 秒時，歷程記錄也隨之變稀疏。"
     },
     "tray": {
       "title": "背景常駐時的重新整理間隔",
-      "desc": "視窗關閉到背景或隱藏至系統匣時生效，最小化時不生效。間隔越長，背景負荷越低，但新處理程序規則與歷史取樣也會相應延後。"
+      "desc": "間隔越長，背景負擔越低，但規則對新啟動程式的生效最多延後一個間隔；長於 5 秒時，歷程記錄也隨之變稀疏。"
     },
     "background": {
-      "error": "無法儲存重新整理間隔：{error}",
-      "fastHint": "短於 5 秒會增加背景 CPU 使用率與耗電。"
+      "error": "無法儲存重新整理間隔：{error}"
     },
     "releaseHidden": {
       "title": "隱藏時釋放記憶體",
@@ -407,15 +406,13 @@
         "default": "（預設）",
         "open": "開啟",
         "change": "變更…",
-        "pick": "選取歷程記錄的儲存位置",
         "reset": "還原預設",
         "new": "新位置",
         "records": "將現有記錄（{size}）一併移動；不移動則在新位置重新開始記錄",
         "pause": "移動期間暫停記錄，完成後自動繼續。",
         "moveAndChange": "移動並變更",
         "changeOnly": "變更位置",
-        "moved": "已變更歷程記錄的儲存位置。",
-        "leftBehind": "已變更歷程記錄的儲存位置。原位置中有 {count} 個檔案無法刪除，可手動刪除：{dir}"
+        "moved": "已變更歷程記錄的儲存位置。"
       },
       "part": "{name} {size}",
       "parts": {
@@ -424,10 +421,17 @@
         "watch": "觀察記錄"
       }
     },
-    "monitorPace": {
-      "desktop": "桌面監控已開啟，此間隔暫不生效，實際每 {seconds} 秒取樣。",
-      "taskbar": "工作列監控已開啟，此間隔暫不生效，實際每 {seconds} 秒取樣。",
-      "both": "桌面監控與工作列監控已開啟，此間隔暫不生效，實際每 {seconds} 秒取樣。"
+    "config": {
+      "title": "匯入和匯出設定",
+      "desc": "將設定與介面偏好儲存為一個檔案，或從檔案還原。本機專用項（如歷史目錄、核心感應器和硬體加速）不會被匯入覆寫。",
+      "export": "匯出設定",
+      "import": "匯入設定",
+      "exported": "設定已匯出",
+      "imported": "設定已匯入，重新啟動 ArgusX 後生效",
+      "importConfirmTitle": "匯入設定？",
+      "importConfirmBody": "目前的設定和介面偏好將被匯入檔案中的設定取代（本機專用項保持不變）。",
+      "importConfirm": "匯入",
+      "jsonFilter": "JSON 檔案"
     }
   },
   "rules": {
@@ -456,7 +460,7 @@
       "disabled": "已停用。",
       "notSeen": "尚未偵測到該程式。",
       "applied": "已套用於 {count} 個處理程序",
-      "denied": "{count} 個權限不足，可啟用特殊權限服務",
+      "denied": "{count} 個權限不足，可啟用特殊權限服務；受保護的處理程序仍可能受限",
       "failed": "{count} 個未能套用，請檢查特殊權限服務狀態後重新儲存規則",
       "separator": "，",
       "sentence": "{parts}。"
@@ -473,18 +477,19 @@
       "available": "發現新版本 {version}",
       "downloading": "正在下載 {version}",
       "downloadingPercent": "正在下載 {version} · {percent}%",
-      "ready": "Argus {version} 已準備就緒",
+      "ready": "ArgusX {version} 已準備就緒",
       "installing": "正在啟動 {version} 的安裝程式…",
       "error": "更新失敗"
     },
     "current": "目前版本 {version} · {build}",
     "detail": {
-      "ready": "安裝需要系統管理員授權；安裝期間 Argus 將結束，完成後自動重新啟動。",
+      "ready": "安裝需要系統管理員授權；安裝期間 ArgusX 將結束，完成後自動重新啟動。",
+      "portable": "免安裝版不支援自動更新，請從發行頁下載新版本。",
       "downloaded": "已下載 {received}，來自 {source}。",
       "downloadedOf": "已下載 {received} / {total}，來自 {source}。",
       "checked": "上次檢查：{time}。",
       "checkedFrom": "上次檢查：{time}，來自 {source}。",
-      "source": "更新來自 GitHub Releases 或 Argus 官方鏡像，安裝前驗證安裝套件簽章。"
+      "source": "更新來自 GitHub Releases 或 ArgusX 官方鏡像，安裝前驗證安裝套件簽章。"
     },
     "restart": "重新啟動並更新",
     "download": "前往下載",
@@ -523,15 +528,9 @@
       "label": "自訂 Proxy 位址",
       "save": "儲存"
     },
-    "star": {
-      "title": "Star 提醒",
-      "desc": "每天在視窗右下角提醒一次，邀請在 GitHub 上為 Argus 點亮 Star。"
-    },
     "notify": {
       "title": "有新版本時傳送通知",
-      "desc": "視窗隱藏在系統匣或未處於前景時，透過 Windows 通知提示新版本，按一下通知可檢視更新內容。關閉後僅在視窗中提示。",
-      "manual": "自動檢查更新已關閉，只在按一下「檢查更新」後提示新版本。",
-      "trayHidden": "系統匣圖示已隱藏，新版本改為開啟視窗後提示。"
+      "desc": "視窗隱藏在系統匣或未處於前景時，透過 Windows 通知提示新版本，按一下通知可檢視更新內容。關閉後僅在視窗中提示。"
     }
   },
   "about": {
@@ -540,15 +539,9 @@
     "service": "正在以標準權限執行；特殊權限服務已連線，可代為執行需要系統管理員權限的操作。",
     "standard": "正在以標準權限執行，部分系統處理程序的資訊與操作受限。",
     "whatsNew": "更新內容",
-    "quit": "結束 Argus",
+    "quit": "結束 ArgusX",
     "support": "專案與支援",
     "links": {
-      "website": {
-        "title": "Argus 官網",
-        "download": "下載",
-        "guide": "使用指南",
-        "changelog": "更新記錄"
-      },
       "repository": {
         "title": "GitHub 存放庫",
         "issues": "問題回報",
@@ -561,28 +554,14 @@
       "desc": "重新檢視常用設定與使用秘訣。",
       "open": "開啟導覽"
     },
-    "community": {
-      "title": "交流與意見反應",
-      "groupTitle": "QQ 群",
-      "desc": "加入 QQ 群 {group}，反映問題、提出建議或交流使用心得。",
-      "join": "加入 QQ 群",
-      "copy": "複製群號",
-      "number": "群號"
-    },
-    "channel": {
-      "title": "Telegram 頻道",
-      "desc": "加入 Telegram 頻道 {channel}，取得版本更新與專案動態。",
-      "join": "加入頻道",
-      "copy": "複製連結",
-      "link": "頻道連結"
-    },
     "license": {
       "title": "授權條款",
-      "desc": "Argus 為自由軟體，依據 GNU Affero General Public License 第 3 版或任何更新版本（AGPL-3.0-or-later）發布，可依該授權條款再散布與修改。Argus 不提供任何擔保。",
+      "desc": "ArgusX 為自由軟體，依據 GNU Affero General Public License 第 3 版或任何更新版本（AGPL-3.0-or-later）發布，可依該授權條款再散布與修改。ArgusX 不提供任何擔保。",
       "view": "檢視授權條款"
     },
     "notices": {
       "title": "第三方元件",
+      "desc": "ArgusX 包含的開放原始碼元件及其授權條款與版權聲明。",
       "view": "檢視授權聲明",
       "dialog": "第三方元件授權聲明"
     },
@@ -596,7 +575,7 @@
       "desc": "複製目前版本、執行狀態、硬體與顯示設定，方便貼入問題回報。",
       "copy": "複製診斷資訊",
       "unknown": "未知",
-      "version": "Argus 完整版本",
+      "version": "ArgusX 完整版本",
       "windows": "Windows 版本",
       "build": "組建類型",
       "installation": "安裝方式",
@@ -618,30 +597,17 @@
       "sensorReadings": "快照中的感測器狀態",
       "row": "{name}：{value}"
     },
-    "discord": {
-      "title": "官方 Discord 伺服器",
-      "join": "加入伺服器",
-      "link": " Discord 邀請連結"
-    }
+    "upstreamNotice": "ArgusX 基於開放原始碼專案 Argus（© 2026 Argus contributors）修改並再散佈，遵循 AGPL-3.0-or-later 授權條款。"
   },
   "sensors": {
     "title": "核心感測器",
-    "desc": "讀取 CPU 溫度、各核心頻率與電壓、功耗限制及主機板風扇轉速（需 PawnIO 驅動程式；關閉不會解除安裝驅動程式）。",
+    "desc": "需先啟用特殊權限服務。安裝、更新或啟動 PawnIO 驅動程式需要系統管理員授權。關閉後停止 ArgusX 的核心擷取，保留驅動程式。",
     "off": "已關閉；繼續使用 Windows 提供的感測器。",
-    "resume": "PawnIO 安裝尚未完成，其他軟體也可能缺少感測器讀數。重新啟動 Windows 後請再次開啟核心感測器。",
     "driver": "PawnIO 官網",
-    "repair": "修復驅動程式",
-    "preparing": "正在準備驅動程式，請完成可能出現的系統管理員授權；首次安裝需要下載檔案。",
-    "needService": "先安裝特殊權限服務，再開啟此項開關。",
-    "driverUnavailable": "PawnIO 驅動程式無法使用或無法存取。按一下「修復驅動程式」重新檢查、安裝或啟動驅動程式。",
-    "moduleRejected": "PawnIO 拒絕感測器模組。按一下「修復驅動程式」檢查或更新官方驅動程式。",
-    "portableConfirm": {
-      "title": "在免安裝版中開啟核心感測器？",
-      "body": "開啟核心感測器會按需安裝系統級共用驅動程式 PawnIO。該驅動程式可供其他硬體監控軟體共用，關閉開關或刪除免安裝版均不會解除安裝它；如不再需要，須在 Windows 的「設定 → 應用程式」中單獨解除安裝。",
-      "confirm": "繼續開啟"
-    }
+    "preparing": "正在準備驅動程式，請完成可能出現的系統管理員授權；首次安裝需要下載檔案。"
   },
   "administrator": {
+    "development": "開發熱更新模式不支援持久系統管理員授權，請使用正式發行組建。",
     "title": "以系統管理員身分執行",
     "allow": "允許以系統管理員身分執行",
     "desc": "授權一次後，登入啟動、快速鍵及工作管理員入口將以系統管理員身分執行。",
@@ -651,26 +617,15 @@
     "repair": "修復授權",
     "currentAdmin": "目前處理程序：系統管理員權限",
     "currentStandard": "目前處理程序：一般權限",
-    "restart": "切換後將重新啟動 Argus，並保留設定與歷程記錄。",
+    "restart": "切換後將重新啟動 ArgusX，並保留設定與歷程記錄。",
     "afterOnboarding": "授權後可繼續完成導覽，結束導覽時重新啟動並套用權限。",
-    "portableConfirm": {
-      "title": "在免安裝版中開啟管理員執行？",
-      "body": "開啟後會在工作排程器註冊持久化工作，並在 Program Files 下的 Argus Privileged 保留受保護複本。免安裝版沒有系統解除安裝入口，移動或刪除程式檔案前務必先關閉此開關或使用「清理系統元件」。日常使用建議改用安裝版。",
-      "confirm": "仍然開啟"
-    }
+    "standardAccount": "目前帳戶沒有系統管理員身分，無法開啟自動以系統管理員身分執行的功能。可使用特殊權限服務執行受支援的管理操作。"
   },
   "appearance": {
     "scaleTitle": "介面縮放",
     "scaleDesc": "整體調整文字、圖示與控制項，範圍 80%–150%。",
     "fontTitle": "字型大小",
     "fontDesc": "基礎字級 11–20 px，標題與輔助文字等比例調整。",
-    "familyTitle": "介面字型",
-    "familyDesc": "用於所有介面文字；字型缺少的字元改以系統字型顯示。",
-    "monoTitle": "等寬字型",
-    "monoDesc": "用於路徑、命令列、網路位址與連接埠。",
-    "fontDefault": "預設（{name}）",
-    "fontMissing": "找不到字型「{name}」，目前使用預設字型。",
-    "fontUnsuitable": "字型「{name}」無法顯示介面文字，目前使用預設字型。",
     "reset": "重設為預設值",
     "saveFailed": "無法儲存介面喜好設定至應用程式設定，請檢查設定目錄是否可寫入。"
   },
@@ -701,136 +656,8 @@
     "desc": "在處理程序頁標出可能洩漏控制代碼或處理程序的程式。",
     "restore": "還原 {count} 個已忽略的程式"
   },
-  "ai": {
-    "title": "允許 AI 用戶端存取",
-    "desc": "本機的 AI 用戶端可透過 MCP 唯讀查詢處理程序、效能、歷程記錄、服務與啟動項目，無法結束處理程序或變更設定。",
-    "scope": "不提供命令列、帳戶名稱、網路連線與位址；路徑中的使用者資料夾以環境變數代替。",
-    "guide": "使用說明",
-    "error": "無法儲存設定：{error}",
-    "state": {
-      "on": "已開啟",
-      "off": "已關閉",
-      "failed": "開啟失敗",
-      "checking": "正在檢查"
-    },
-    "status": {
-      "title": "存取狀態",
-      "off": "未開啟，AI 用戶端無法連線。",
-      "waiting": "正在等待 AI 用戶端連線。",
-      "last": "上次存取：{client}，{time}",
-      "unknownClient": "AI 用戶端",
-      "failed": "無法建立本機管道（錯誤 {code}），可關閉後重新開啟。"
-    },
-    "client": {
-      "title": "用戶端設定",
-      "desc": "在 AI 用戶端的 MCP 設定中新增以下命令（stdio）。用戶端讀取資料時 Argus 需保持執行。",
-      "copyConfig": "複製設定",
-      "copyCommand": "複製命令",
-      "config": " MCP 設定",
-      "command": "啟動命令"
-    },
-    "prompt": {
-      "title": "交給 AI 設定",
-      "desc": "複製以下指令，傳送給可執行命令或編輯檔案的 AI 用戶端，由其將 Argus 寫入自身的 MCP 設定。",
-      "copy": "複製指令",
-      "what": " AI 指令",
-      "text": "請將 Argus 新增為本機的 MCP 伺服器（名稱 argus，傳輸方式 stdio，命令 `{program}`，參數 `{args}`），寫入目前 AI 用戶端的 MCP 設定，並說明如何重新載入使其生效。"
-    }
-  },
-  "fonts": {
-    "monoDesc": "選擇路徑、命令列與網路位址使用的字型，清單僅包含等寬字型。",
-    "search": "搜尋字型",
-    "loading": "正在讀取已安裝的字型…",
-    "noMatch": "沒有相符的字型",
-    "sampleTitle": "處理程序與效能",
-    "sample": "即時檢視處理程序、效能與歷史記錄，找出占用資源的程式。",
-    "lacksScript": "此字型不含介面語言的所有字元，缺少的字元改以系統字型顯示。",
-    "proportionalDigits": "此字型的數字寬度不一，讀數變化時可能左右晃動。",
-    "notMonospaced": "此字型並非等寬字型，路徑與位址中的字元不會逐欄對齊。",
-    "apply": "套用"
-  },
-  "unread": {
-    "title": "無法讀取設定檔",
-    "notice": "本次執行使用預設設定，所做的變更不會儲存；歷程記錄、快速鍵與更新檢查暫停。關閉佔用該檔案的程式後重新啟動 Argus，即可恢復原有設定。"
-  },
-  "search": {
-    "placeholder": "搜尋設定",
-    "noMatch": "沒有相符的設定"
-  },
-  "transfer": {
-    "title": "設定檔",
-    "desc": "將設定與介面偏好匯出為檔案，可在其他電腦或重新安裝後匯入。匯入後 Argus 將重新啟動。",
-    "excluded": "不包含歷史記錄及本機專屬項目（登入啟動、權限、AI 存取、顯示卡、目錄與視窗位置）。",
-    "export": "匯出…",
-    "import": "匯入…",
-    "filter": "Argus 設定",
-    "fileStem": "Argus 設定",
-    "exported": "已匯出設定檔。",
-    "confirm": {
-      "title": "匯入設定",
-      "body": "將取代目前的設定與介面偏好，匯入後 Argus 將重新啟動。\n\n匯出自 Argus {version}，{time}",
-      "action": "匯入並重新啟動"
-    },
-    "error": {
-      "export": "無法匯出設定檔：{error}",
-      "read": "無法讀取設定檔：{error}",
-      "tooLarge": "設定檔超過 4 MiB，無法匯入。",
-      "notConfig": "所選檔案不是 Argus 設定檔。",
-      "newerVersion": "此設定檔由較新版本的 Argus 匯出，請先更新 Argus。",
-      "corrupt": "設定檔內容已損毀，無法匯入。",
-      "apply": "無法匯入設定：{error}",
-      "restart": "設定已匯入，但無法重新啟動 Argus：{error}"
-    }
-  },
   "confirmEnd": {
-    "title": "結束處理程序前確認"
-  },
-  "portable": {
-    "useInstaller": "改用安裝版"
-  },
-  "portableCleanup": {
-    "title": "移除免安裝版",
-    "desc": "刪除單檔案程式前，一次還原工作管理員取代、解除安裝特權服務並清理排程工作與開機自啟。",
-    "activeSummary": "目前已啟用：{items}。刪除程式檔案前請先清理，避免殘留背景服務或導致工作管理員入口失效。",
-    "cleanSummary": "目前未啟用系統級元件，結束後可直接刪除程式檔案。",
-    "open": "清理系統元件",
-    "dialogTitle": "清理免安裝版系統元件",
-    "dialogLead": "將按安全順序還原並移除已啟用的系統項目（涉及管理員項目時會請求一次授權）：",
-    "sharedScope": "工作管理員取代與特殊權限服務作用於整部電腦，由其他帳戶或安裝版 Argus 啟用的也會一併移除；以系統管理員身分執行與登入 Windows 時啟動只清理目前帳戶的設定。",
-    "statusWillRestore": "將還原為 Windows 工作管理員",
-    "statusWillUninstall": "將停止並移除服務與受保護檔案",
-    "statusWillRemove": "將移除",
-    "statusDeletePending": "正在等待系統完成移除",
-    "statusNotEnabled": "未啟用",
-    "statusChecking": "正在檢查…",
-    "statusUnknown": "無法確認",
-    "pawnioNote": "共用驅動程式 PawnIO 不會隨此操作解除安裝；如無其他軟體使用，可在 Windows 的「設定 → 應用程式」中單獨解除安裝。",
-    "openApps": "開啟應用程式設定",
-    "deleteData": "同時刪除設定、歷史記錄與診斷日誌",
-    "deleteDataHint": "將刪除目前帳戶的設定與歷史資料夾，刪除後無法復原。",
-    "run": "開始清理",
-    "running": "正在清理系統元件，請完成可能出現的管理員授權…",
-    "doneTitle": "系統元件已清理完成",
-    "doneBody": "現在可以結束 Argus 並刪除免安裝版程式檔案。",
-    "doneDeletePending": "特權服務已標記移除，關閉佔用它的程式或重新啟動 Windows 後即徹底清除。現在可以結束並刪除免安裝版程式檔案。",
-    "doneCopyLocked": "背景服務、排程工作與工作管理員取代均已移除；目前處理程序佔用的受保護複本已安排在下次重新啟動 Windows 時自動刪除。現在可以結束並刪除免安裝版程式檔案。",
-    "doneDataLeft": "以下資料夾仍有檔案被佔用，結束 Argus 後可手動刪除：{paths}",
-    "nothingToClean": "目前沒有需要清理的系統元件，結束後可直接刪除程式檔案。",
-    "uncertain": "部分系統元件的狀態未能確認。刪除程式檔案前請先執行清理，清理時會重新檢查並移除仍啟用的項目。",
-    "revealAndQuit": "開啟程式位置並結束",
-    "quitOnly": "僅結束 Argus",
-    "failed": "未能完成清理：{error}"
-  },
-  "nameMarks": {
-    "title": "名稱旁的標記",
-    "desc": "在處理程序頁與歷程記錄頁的名稱後標出程式的狀態與特徵。",
-    "hung": "視窗沒有回應",
-    "hungDesc": "處理程序的視窗停止回應時標出；已暫停的處理程序不標。",
-    "x86": "32 位元程式",
-    "elevated": "以系統管理員身分執行",
-    "elevatedDesc": "只標出使用者工作階段中的非系統處理程序。",
-    "signature": "數位簽章",
-    "signatureDesc": "標出未簽署或簽章無效的程式。關閉後，只在顯示「數位簽章」欄或檢視詳細資訊時驗證。",
-    "summary": "已開啟 {on}/{total} 項"
+    "title": "結束處理程序前確認",
+    "desc": "結束處理程序或處理程序樹前先詢問；按住 Shift 點擊結束可略過本次確認。"
   }
 }

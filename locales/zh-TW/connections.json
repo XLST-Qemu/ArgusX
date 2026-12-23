@@ -54,11 +54,5 @@
   "noMatchPort": "沒有相符的連線：沒有程式在使用連接埠 {port}",
   "clearFilter": "清除篩選",
   "note": "按兩下連線即可前往對應的處理程序。",
-  "unowned": "無所屬處理程序",
-  "close": {
-    "failed": "無法中斷連線 {local} → {remote}。{error}",
-    "error": {
-      "accessDeniedPrivileged": "即使以系統管理員權限執行，Windows 仍拒絕了此操作。"
-    }
-  }
+  "unowned": "無所屬處理程序"
 }

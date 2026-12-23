@@ -23,7 +23,6 @@ import HistorySettings from "./HistorySettings";
 import { store, useShared } from "./store";
 import { disks, gpus, machine } from "./model";
 import { listCopy } from "./tableActions";
-import { aiCommand, aiConfig, aiPrompt } from "./ai";
 import type { Motion } from "./Curve";
 import { language, translate } from "./i18n";
 import { dateLocale, isLanguage, languages, localized, preferredLanguage, rememberLanguage, type Language } from "@/lib/languages";
@@ -64,7 +63,6 @@ export type MenuEntry =
       detail?: string;
       /** A check toggled in place, the menu staying open. */
       stay?: boolean;
-      updateOnToggle?: () => MenuEntry[];
       run?: () => void;
     };
 type OpenMenu = (event: MouseEvent, items: MenuEntry[]) => void;
@@ -167,22 +165,13 @@ function Header<K extends string>({
     </div>
   );
 }
-const listCollators = new Map<string, Intl.Collator>();
-let sharedListCanvas: CanvasRenderingContext2D | null | undefined;
-let lastListFont = "";
-const sharedListWidths = new Map<string, number>();
-
 function sorted<T>(rows: T[], value: (row: T) => string | number, desc: boolean) {
-  const loc = dateLocale(language());
-  let collator = listCollators.get(loc);
-  if (!collator) {
-    collator = new Intl.Collator(loc, { numeric: true });
-    listCollators.set(loc, collator);
-  }
+  // Text sorts as it reads in the page's language.
+  const collator = new Intl.Collator(dateLocale(language()), { numeric: true });
   return [...rows].sort((a, b) => {
     const x = value(a);
     const y = value(b);
-    const c = typeof x === "number" && typeof y === "number" ? x - y : collator!.compare(translate(String(x)), translate(String(y)));
+    const c = typeof x === "number" && typeof y === "number" ? x - y : collator.compare(translate(String(x)), translate(String(y)));
     return desc ? -c : c;
   });
 }
@@ -253,56 +242,42 @@ function listTracks(columns: ListColumn[], measure: Measure, room: number) {
     .map((c, i) => (i === last ? `minmax(${min}px,1fr)` : `var(--col-${c.key},${Math.floor(widths[i])}px)`))
     .join(" ");
 }
-// The tracks each list last took, which it opens with again: set after its
-// first layout instead, they restyled every row of the list once more.
-const lastTracks = new Map<string, string>();
-function useListColumns(grid: RefObject<HTMLDivElement | null>, list: string, columns: ListColumn[]) {
+function useListColumns(grid: RefObject<HTMLDivElement | null>, columns: ListColumn[]) {
   const lang = language();
-  const key = list + "|" + lang;
-  const [opening] = useState(() => lastTracks.get(key));
   useIsoLayoutEffect(() => {
     const el = grid.current;
     const body = el?.querySelector<HTMLElement>(".a-tbody");
     const label = el?.querySelector<HTMLElement>(".a-th-label");
-    sharedListCanvas ??= typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
-    const canvas = sharedListCanvas;
+    const canvas = document.createElement("canvas").getContext("2d");
     if (!el || !body || !label || !canvas) return;
+    const cache = new Map<string, number>();
     const update = () => {
       const style = getComputedStyle(el);
       const scale = parseFloat(style.fontSize) / 13 || 1;
-      const monoFamily = style.getPropertyValue("--a-mono");
-      const sansFamily = style.fontFamily;
+      // In the interface's label weight, as the app measures (a hair wider than drawn).
       const measure: Measure = (text, size = 13, mono = false, context = "") => {
-        const font = `500 ${size * scale}px ${mono ? monoFamily : sansFamily}`;
-        const cacheKey = font + "\u0000" + context + "\u0000" + text;
-        let width = sharedListWidths.get(cacheKey);
+        const font = `500 ${size * scale}px ${mono ? style.getPropertyValue("--a-mono") : style.fontFamily}`;
+        const key = font + "\u0000" + context + "\u0000" + text;
+        let width = cache.get(key);
         if (width === undefined) {
-          if (lastListFont !== font) {
-            canvas.font = font;
-            lastListFont = font;
-          }
+          canvas.font = font;
           width = Math.ceil(canvas.measureText(translate(text, context)).width);
-          if (sharedListWidths.size >= 8000) sharedListWidths.clear();
-          sharedListWidths.set(cacheKey, width);
+          cache.set(key, width);
         }
         return width;
       };
       const pad = getComputedStyle(body);
       const room = body.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
-      const tracks = listTracks(columns, measure, room);
-      lastTracks.set(key, tracks);
-      if (el.style.getPropertyValue("--cols") !== tracks) el.style.setProperty("--cols", tracks);
+      el.style.setProperty("--cols", listTracks(columns, measure, room));
     };
     update();
     // Another window size, or text size (the header's label), sizes them anew.
     const observer = new ResizeObserver(update);
     observer.observe(body);
     observer.observe(label);
-    // And fonts still loading, once they have.
-    if (document.fonts && document.fonts.status !== "loaded") void document.fonts.ready.then(update);
+    void document.fonts?.ready.then(update);
     return () => observer.disconnect();
-  }, [columns, key]);
-  return opening === undefined ? undefined : ({ "--cols": opening } as CSSProperties);
+  }, [columns, lang]);
 }
 type ServiceCol = "display" | "name" | "pid" | "state" | "start" | "description";
 export function Services({
@@ -375,12 +350,12 @@ export function Services({
       { key: "description", label: "描述", kind: "fill", min: 240, widths: (m) => list.map((s) => m(s.description) + CELL) },
     ];
   }, [list]);
-  const tracks = useListColumns(grid, "services", columns);
+  useListColumns(grid, columns);
   const running = list.filter((s) => states.get(s.name) === "running").length;
   return (
     <div className="a-page">
       <div className="a-list-card">
-        <div className="a-table a-services" ref={grid} style={tracks} role="grid" aria-label="服务">
+        <div className="a-table a-services" ref={grid} role="grid" aria-label="服务">
           <Header
             sort={sort}
             onSort={setSort}
@@ -476,12 +451,9 @@ export function Services({
   );
 }
 
-type StartupCol = "name" | "publisher" | "enabled" | "location" | "trigger" | "command";
-const triggerText = (item: StartupItem) => item.triggers?.map(t => translate(t, "trigger")).join(" · ") ?? "";
+type StartupCol = "name" | "publisher" | "enabled" | "location" | "command";
 // The app's keys of the places, which the column sorts by.
 const locationKeys: Record<string, string> = {
-  "计划任务（当前用户）": "userTask",
-  "计划任务（所有用户）": "commonTask",
   "启动文件夹（所有用户）": "commonFolder",
   "注册表（当前用户）": "hkcuRun",
   "注册表（所有用户）": "hklmRun",
@@ -518,7 +490,7 @@ export function Startup({
         i.command.toLowerCase().includes(q),
     ),
     // Locations sort by their keys, as the app's do.
-    (i) => sort.key === "trigger" ? triggerText(i) : sort.key === "enabled" ? (i.enabled ? 1 : 0) : sort.key === "location" ? (locationKeys[i.location] ?? i.location) : i[sort.key],
+    (i) => (sort.key === "enabled" ? (i.enabled ? 1 : 0) : sort.key === "location" ? (locationKeys[i.location] ?? i.location) : i[sort.key]),
     sort.desc,
   );
   const columns = useMemo<ListColumn[]>(
@@ -536,21 +508,16 @@ export function Startup({
       // The switch and its gap before the label.
       { key: "enabled", label: "状态", kind: "labels", min: 0, widths: (m) => ["已启用", "已禁用", "无法读取"].map((t) => m(t) + 36 + CELL) },
       { key: "location", label: "位置", kind: "fit", min: 100, max: 280, widths: (m) => items.map((i) => m(i.location) + CELL) },
-      {
-        key: "trigger", label: "触发器", kind: "fit", min: 60, max: 160,
-        widths: m => items.map(i => (i.triggers ?? []).reduce(
-          (width, trigger, index) => width + (index ? m(" · ") : 0) + m(trigger, 13, false, "trigger"), CELL)),
-      },
       { key: "command", label: "命令", kind: "fill", min: 240, widths: (m) => items.map((i) => m(i.command, 12, true) + CELL) },
     ],
     [items],
   );
-  const tracks = useListColumns(grid, "startup", columns);
+  useListColumns(grid, columns);
   const enabled = items.filter((i) => i.enabled).length;
   return (
     <div className="a-page">
       <div className="a-list-card">
-        <div className="a-table a-startup" ref={grid} style={tracks} role="grid" aria-label="启动项">
+        <div className="a-table a-startup" ref={grid} role="grid" aria-label="启动项">
           <Header
             sort={sort}
             onSort={setSort}
@@ -559,7 +526,6 @@ export function Startup({
               { key: "publisher", label: "发布者", className: "a-c-publisher" },
               { key: "enabled", label: "状态" },
               { key: "location", label: "位置", className: "a-c-location" },
-              { key: "trigger", label: "触发器" },
               { key: "command", label: "命令", className: "a-col-wide", fixed: true },
             ]}
           />
@@ -631,9 +597,6 @@ export function Startup({
                 </span>
                 <span role="gridcell" className="a-td is-faint a-c-location">
                   <span className="a-cell-text">{item.location}</span>
-                </span>
-                <span role="gridcell" className="a-td is-faint" translate="no" title={triggerText(item)}>
-                  <span className="a-cell-text" translate="no">{triggerText(item)}</span>
                 </span>
                 <span role="gridcell" className="a-td is-faint a-mono a-col-wide" title={item.command}>
                   <span className="a-cell-text">{item.command}</span>
@@ -1075,44 +1038,9 @@ const sections: [string, string, UiIcon][] = [
   ["privilege", "权限", "shield"],
   ["motion", "动画", "sparkle"],
   ["data", "数据与历史", "history"],
-  ["ai", "AI 访问", "bot"],
   ["rules", "规则", "bolt"],
   ["update", "更新", "update"],
 ];
-function MarkSettings() {
-  const { marks } = useShared();
-  const [open, setOpen] = useState(false);
-  const rows = [
-    ["hung", "窗口未响应", "进程的窗口停止响应时标出；已暂停的进程不标。"],
-    ["signature", "数字签名", "标出未签名或签名无效的程序。关闭后，只在显示“数字签名”列或查看详细信息时校验。"],
-    ["elevated", "以管理员身份运行", "只标出用户会话中的非系统进程。"],
-    ["x86", "32 位程序", ""],
-  ] as const;
-  return (
-    <div className="a-setting a-setting-card a-mark-settings">
-      <button type="button" className="a-setting-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name="layers" />
-        <span className="a-setting-text">
-          <b>名称旁的标识</b>
-          <span>在进程页与历史页的名称后标出程序的状态与特征。</span>
-        </span>
-        <span className="a-setting-controls">
-          <small>{`已开启 ${Object.values(marks).filter(Boolean).length}/${rows.length} 项`}</small>
-          <span className="a-btn is-small">{open ? "折叠" : "展开"}</span>
-        </span>
-      </button>
-      {open && rows.map(([key, label, desc]) => {
-        const title = translate(label, "markSetting");
-        return (
-          <div className="a-setting-head" key={key}>
-            <div className="a-setting-text"><div>{title}</div>{desc && <span>{desc}</span>}</div>
-            <Switch state label={title} checked={marks[key]} onChange={on => store.set({ marks: { ...marks, [key]: on } })} />
-          </div>
-        );
-      })}
-    </div>
-  );
-}
 function Setting({
   icon,
   title,
@@ -1136,39 +1064,6 @@ function Setting({
         {note && <span>{note}</span>}
       </div>
       {children && <div className="a-setting-controls">{children}</div>}
-    </div>
-  );
-}
-// A card with text under its title, framed as it will be copied
-// (settings/cards.rs `setting_card`, settings/ai.rs `ai_copied_text`).
-function SettingCard({
-  icon,
-  title,
-  desc,
-  copied,
-  mono,
-  children,
-}: {
-  icon: UiIcon;
-  title: string;
-  desc: string;
-  copied: string;
-  mono?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div className="a-setting a-setting-card">
-      <div className="a-setting-head">
-        <Icon name={icon} />
-        <div className="a-setting-text">
-          <div>{title}</div>
-          <span>{desc}</span>
-        </div>
-        <div className="a-setting-controls">{children}</div>
-      </div>
-      <div className={"a-copied" + (mono ? " a-mono" : "")} translate={mono ? "no" : undefined}>
-        {copied}
-      </div>
     </div>
   );
 }
@@ -1305,6 +1200,7 @@ function HotkeyCard({ enabled, onEnabled }: { enabled: boolean; onEnabled: (on: 
         <Icon name="keyboard" size={20} />
         <div className="a-setting-text">
           <div>显示或隐藏 Argus</div>
+          <span>在大多数程序中可用。</span>
         </div>
         <div className="a-setting-controls">
           {caps(keys, !enabled)}
@@ -1374,7 +1270,6 @@ export function Settings({
   onSay,
   onAsk,
   onWhatsNew,
-  onCopy,
 }: {
   theme: ThemeChoice;
   onTheme: (t: ThemeChoice) => void;
@@ -1404,8 +1299,6 @@ export function Settings({
   /** A confirmation (dialogs.rs `ask`): title, text, the accept button's label. */
   onAsk: (ask: Ask) => void;
   onWhatsNew: () => void;
-  /** Puts text on the clipboard and says what was copied. */
-  onCopy: (text: string, what: string) => void;
 }) {
   const { recording, leakHints, ignoreLeak } = useShared();
   const [ruleDraft, setRuleDraft] = useState("");
@@ -1414,7 +1307,6 @@ export function Settings({
     tray: true,
     hotkey: true,
     windowMotion: true,
-    taskManagerFade: false,
     hardwareAcceleration: true,
     graphicsAdapter: "auto",
     autoUpdate: true,
@@ -1432,21 +1324,7 @@ export function Settings({
     route: "auto",
     proxy: proxies[0],
     taskManager: false,
-    aiAccess: false,
   });
-  // A few seconds after AI access is turned on, a client asks once and the
-  // status card names it (settings/ai.rs `ai_status_card`).
-  const [aiAsked, setAiAsked] = useState<string | null>(null);
-  useEffect(() => {
-    if (!values.aiAccess) return;
-    const timer = setTimeout(() => {
-      const two = (n: number) => String(n).padStart(2, "0");
-      const now = new Date();
-      // settings/mod.rs `short_time`.
-      setAiAsked(`${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}:${two(now.getMinutes())}`);
-    }, 4000);
-    return () => clearTimeout(timer);
-  }, [values.aiAccess]);
   const [refreshHz,setRefreshHz]=useState(60);
   useEffect(()=>{let frame=0,previous=0;const periods:number[]=[];
     const measure=(time:number)=>{if(previous)periods.push(time-previous);previous=time;if(periods.length<16)frame=requestAnimationFrame(measure);else{periods.sort((a,b)=>a-b);setRefreshHz(Math.max(1,Math.round(1000/periods[8])))}};frame=requestAnimationFrame(measure);return()=>cancelAnimationFrame(frame);
@@ -1457,7 +1335,16 @@ export function Settings({
     setValues((v) => ({ ...v, [key]: value }));
   const intervals = [500, 1000, 2000, 5000].map((ms) => ({ value: ms, label: `每 ${ms / 1000} 秒` }));
   const slow = backgroundIntervals.map((ms) => ({ value: ms, label: `每 ${ms / 1000} 秒` }));
-  const minimized = (ms: number) => set("minimized", ms);
+  // Under 5 s only after a warning (settings/data.rs `background_select`).
+  const minimized = (ms: number) =>
+    ms >= 5000
+      ? set("minimized", ms)
+      : onAsk({
+          title: "缩短最小化时的刷新间隔？",
+          body: `窗口最小化后，Argus 将每 ${ms / 1000} 秒采样一次全部进程与硬件数据。短于 5 秒的间隔会明显增加 CPU 占用与耗电，使用电池时更为明显。历史记录与规则在默认的 5 秒下即可正常运行。`,
+          accept: `仍然改为 ${ms / 1000} 秒`,
+          run: () => set("minimized", ms),
+        });
   const startGlyph = pageGlyphs[values.startPage] ?? "processes";
   return (
     <SectionPage title="设置分组" entries={sections} target={section}>
@@ -1550,14 +1437,13 @@ export function Settings({
           </Setting>
           <Setting icon="order" title="指针悬停时暂停排序" desc="读数照常刷新，指针移出列表后重新排序。"><Switch state label="指针悬停时暂停排序" checked={pauseSorting} onChange={onPauseSorting}/></Setting>
           <Setting icon="warning" title="资源泄漏提示" desc="在进程页标出可能泄漏句柄或进程的程序。">{ignoreLeak&&<Button small tone="ghost" onClick={()=>store.set({ignoreLeak:false})}>恢复 1 个已忽略的程序</Button>}<Switch state label="资源泄漏提示" checked={leakHints} onChange={v=>store.set({leakHints:v})}/></Setting>
-          <MarkSettings />
         </section>
         <section>
           <h2>启动与后台</h2>
           <Setting icon="power" title="登录 Windows 时启动" desc="在托盘中静默启动。">
             <Switch state label="登录 Windows 时启动" checked={values.autostart} onChange={(v) => set("autostart", v)} />
           </Setting>
-          <Setting icon={startGlyph} title="默认页面">
+          <Setting icon={startGlyph} title="默认页面" desc="启动 Argus 后首次显示窗口时打开的页面。">
             <Select
               label="默认页面"
               value={values.startPage}
@@ -1617,7 +1503,7 @@ export function Settings({
           <Setting
             icon="bolt"
             title="内核传感器"
-            desc="读取 CPU 温度、每核频率与电压、功耗限制及主板风扇转速（需 PawnIO 驱动；关闭不卸载驱动）。"
+            desc="需先启用特权服务。安装、更新或启动 PawnIO 驱动需要管理员授权。关闭后停止 Argus 的内核采集，保留驱动。"
             note={<span data-i18n="sensor">已连接</span>}
           >
             <Button icon="external">PawnIO 官网</Button>
@@ -1673,11 +1559,6 @@ export function Settings({
           <Setting icon="genericApp" title="窗口过渡动画" desc="窗口显示、隐藏、最小化与还原时的淡入淡出。默认跟随 Windows 的“动画效果”设置。">
             <Switch state label="窗口过渡动画" checked={values.windowMotion} onChange={(v) => set("windowMotion", v)} />
           </Setting>
-          {values.windowMotion && (
-            <Setting icon="keyboard" title="任务管理器入口淡入" desc="从 Ctrl+Shift+Esc、任务栏右键菜单等入口打开 Argus 时同样淡入。关闭时窗口直接显示，系统卡顿时也能尽快看到。">
-              <Switch state label="任务管理器入口淡入" checked={values.taskManagerFade} onChange={v => set("taskManagerFade", v)} />
-            </Setting>
-          )}
           <Setting icon="sparkle" title="界面动画" desc="页面和弹窗的过渡、滑动的选中标记，以及图标的动效。默认跟随 Windows 的“动画效果”设置。">
             <Switch state label="界面动画" checked={uiMotion} onChange={onUiMotion} />
           </Setting>
@@ -1735,7 +1616,7 @@ export function Settings({
           <Setting
             icon="minimize"
             title="最小化时的刷新间隔"
-            desc="窗口最小化到任务栏时生效。间隔越长，后台开销越低，但新进程规则与历史采样会相应延后。"
+            desc="间隔越长，后台开销越低，但规则对新启动程序的生效最多延后一个间隔；长于 5 秒时，历史记录也随之变稀。"
           >
             <Select label="最小化时的刷新间隔" value={values.minimized} onChange={minimized} options={slow} />
           </Setting>
@@ -1833,57 +1714,6 @@ export function Settings({
           </Setting>
         </section>
         <section>
-          <h2>AI 访问</h2>
-          {/* settings/ai.rs: the switch, the pipe's state, the instruction and
-              the client's setup, as an installed copy shows them. */}
-          <Setting
-            icon="bot"
-            title="允许 AI 客户端访问"
-            desc="本机的 AI 客户端可通过 MCP 只读查询进程、性能、历史记录、服务与启动项，不能结束进程或更改设置。"
-            note={<span className="a-faint">不提供命令行、账户名、网络连接与地址；路径中的用户文件夹以环境变量代替。</span>}
-          >
-            <Button icon="external">使用说明</Button>
-            <Switch state label="允许 AI 客户端访问" checked={values.aiAccess} onChange={(v) => set("aiAccess", v)} />
-          </Setting>
-          <Setting
-            icon="pulse"
-            title="访问状态"
-            desc={
-              values.aiAccess && aiAsked ? (
-                `上次访问：AI 客户端，${aiAsked}`
-              ) : values.aiAccess ? (
-                "正在等待 AI 客户端连接。"
-              ) : (
-                "未开启，AI 客户端无法连接。"
-              )
-            }
-          >
-            <span className={"a-pill is-" + (values.aiAccess ? "ok" : "off")} data-i18n="ai-state">
-              {values.aiAccess ? "已开启" : "已关闭"}
-            </span>
-          </Setting>
-          <SettingCard
-            icon="chat"
-            title="交给 AI 配置"
-            desc="复制以下指令，发送给可执行命令或编辑文件的 AI 客户端，由其将 Argus 写入自身的 MCP 配置。"
-            copied={aiPrompt}
-          >
-            <Button icon="copy" tour="ai-copy-prompt" onClick={() => onCopy(translate(aiPrompt), "AI 指令")}>
-              复制指令
-            </Button>
-          </SettingCard>
-          <SettingCard
-            icon="runTask"
-            title="客户端配置"
-            desc="在 AI 客户端的 MCP 设置中添加以下命令（stdio）。客户端读取数据时 Argus 需保持运行。"
-            copied={aiCommand}
-            mono
-          >
-            <Button icon="copy" onClick={() => onCopy(aiConfig, "MCP 配置")}>复制配置</Button>
-            <Button icon="copy" onClick={() => onCopy(aiCommand, "启动命令")}>复制命令</Button>
-          </SettingCard>
-        </section>
-        <section>
           <h2>规则</h2>
           <Setting
             icon="bolt"
@@ -1910,11 +1740,8 @@ export function Settings({
           <Setting icon="timer" title="自动检查更新" desc="每天检查一次，新版本在后台下载，安装前需手动确认。">
             <Switch state label="自动检查更新" checked={values.autoUpdate} onChange={(v) => set("autoUpdate", v)} />
           </Setting>
-          <Setting icon="bell" title="有新版本时发送通知" desc="窗口隐藏在托盘或未处于前台时，通过 Windows 通知提示新版本，单击通知可查看更新内容。关闭后仅在窗口中提示。"
-            note={!values.autoUpdate && <span className="a-manual-note"><Icon name="info" size={14} />自动检查更新已关闭，只在单击“检查更新”后提示新版本。</span>}>
-            <span className={values.autoUpdate ? undefined : "a-superseded"}>
-              <Switch state label="有新版本时发送通知" checked={values.updateNotify} onChange={(v) => set("updateNotify", v)} />
-            </span>
+          <Setting icon="bell" title="有新版本时发送通知" desc="窗口隐藏在托盘或未处于前台时，通过 Windows 通知提示新版本，单击通知可查看更新内容。关闭后仅在窗口中提示。">
+            <Switch state label="有新版本时发送通知" checked={values.updateNotify} onChange={(v) => set("updateNotify", v)} />
           </Setting>
           <Setting icon="notes" title="更新后显示更新内容" desc="关闭后仅在右下角提示已更新。">
             <Button onClick={onWhatsNew}>查看本版本更新</Button>
@@ -2088,18 +1915,6 @@ export function About({
   onWelcome: () => void;
   onWhatsNew: () => void;
 }) {
-  const lang = language();
-  const guideUrl = `https://argustask.com${lang === "zh" || lang === "zh-TW" ? "" : "/en"}/docs/guide/`;
-  const [checking, setChecking] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const check = () => {
-    setChecking(true);
-    timer.current = setTimeout(() => {
-      setChecking(false);
-      onSay("已是最新版本。");
-    }, 600);
-  };
   return (
     <div className="a-page a-about a-scroll">
       <div className="a-about-inner">
@@ -2118,20 +1933,19 @@ export function About({
           </div>
           <div className="a-setting-controls">
             <Button onClick={onWhatsNew}>更新内容</Button>
-            <Button icon="update" disabled={checking} onClick={check}>检查更新</Button>
             <Button onClick={onQuit}>退出 Argus</Button>
           </div>
         </div>
         <div className="a-about-links">
           <LinkCard
-            href={"https://argustask.com" + localized(lang, "/")}
+            href="https://argustask.com/"
             mark={<Logo size={40} className="a-link-mark" />}
             title="Argus 官网"
             address="argustask.com"
             pages={[
-              ["download", "下载", "https://argustask.com" + localized(lang, "/download/")],
-              ["guide", "使用指南", guideUrl],
-              ["notes", "更新日志", "https://argustask.com" + localized(lang, "/changelog/")],
+              ["download", "下载", "https://argustask.com" + localized(language(), "/download/")],
+              ["guide", "使用指南", "https://argustask.com/docs/guide/"],
+              ["notes", "更新日志", "https://argustask.com" + localized(language(), "/changelog/")],
             ]}
           />
           <LinkCard
@@ -2157,31 +1971,14 @@ export function About({
             复制诊断信息
           </Button>
         </Setting>
-        <div className="a-community">
-          {(
-            [
-              ["chat", "QQ 群", "453803497", "453803497", "复制群号", "群号", "加入 QQ 群", "https://qm.qq.com/q/97YqJAQRNK"],
-              ["discussion", "官方 Discord 服务器", "discord.gg/DUJzvrTNDq", "https://discord.gg/DUJzvrTNDq", "复制链接", "Discord 邀请链接", "加入服务器", "https://discord.gg/DUJzvrTNDq"],
-              ["channel", "Telegram 频道", "t.me/argustask", "https://t.me/argustask", "复制链接", "频道链接", "加入频道", "https://t.me/argustask"],
-            ] as [UiIcon, string, string, string, string, string, string, string][]
-          ).map(([icon, title, address, copied, copyText, what, joinText, href]) => (
-            <div key={address} className="a-community-row">
-              <div className="a-community-head">
-                <Icon name={icon} />
-                <div className="a-community-name">
-                  <span>{title}</span>
-                  <small translate="no">{address}</small>
-                </div>
-              </div>
-              <div className="a-community-actions">
-                <Button onClick={() => onCopy(copied, what)}>{copyText}</Button>
-                <a className="a-btn is-accent" href={href} target="_blank" rel="noopener">
-                  {joinText}
-                </a>
-              </div>
-            </div>
-          ))}
-        </div>
+        <Setting icon="chat" title="交流与反馈" desc="加入 QQ 群 453803497，反馈问题、提出建议或交流使用心得。">
+          <Button onClick={() => onCopy("453803497", "群号")}>复制群号</Button>
+          <Button tone="accent">加入 QQ 群</Button>
+        </Setting>
+        <Setting icon="channel" title="Telegram 频道" desc="加入 Telegram 频道 t.me/argustask，获取版本更新与项目动态。">
+          <Button onClick={() => onCopy("https://t.me/argustask", "频道链接")}>复制链接</Button>
+          <Button tone="accent">加入频道</Button>
+        </Setting>
         <Setting icon="sparkle" title="首次启动引导" desc="重新查看常用设置与使用提示。">
           <Button onClick={onWelcome}>打开引导</Button>
         </Setting>
@@ -2192,7 +1989,7 @@ export function About({
         >
           <Button>查看许可证</Button>
         </Setting>
-        <Setting icon="document" title="第三方组件">
+        <Setting icon="document" title="第三方组件" desc="Argus 包含的开源组件及其许可证与版权声明。">
           <Button>查看许可声明</Button>
         </Setting>
 

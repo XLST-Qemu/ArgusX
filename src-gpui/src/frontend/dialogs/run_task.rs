@@ -3,7 +3,7 @@
 
 use super::*;
 use gpui_kit::component::dialog::Dialog;
-use widgets::{ButtonExt, Tone};
+use widgets::{ButtonExt, Field, Tone};
 
 const IDENTITIES: [&str; 5] = [
     "standard",
@@ -130,18 +130,6 @@ impl Desktop {
             .find(|m| m.kind == ModalKind::Task)
     }
 
-    /// Shows a failure at the end of the "Run new task" form and scrolls it
-    /// into view: another user's credentials can make the form taller than
-    /// the window.
-    pub(super) fn show_task_failure(&mut self, failure: Value) {
-        let Some(modal) = self.task_modal_mut() else {
-            return;
-        };
-        modal.args["failure"] = failure;
-        let id = modal.id;
-        self.scroll_dialog_to_end(id);
-    }
-
     /// Validates the "Run new task" form; opens the stacked red danger modal
     /// first when `SYSTEM`, `TrustedInstaller`, or `Enable all privileges` is
     /// selected, otherwise launches immediately.
@@ -189,7 +177,9 @@ impl Desktop {
                 .map(|v| v.read(cx).value().to_string())
                 .unwrap_or_default();
             if user.trim().is_empty() || user.contains(['\0', '\r', '\n']) {
-                self.show_task_failure(json!({"kind": "emptyUser"}));
+                if let Some(modal) = self.task_modal_mut() {
+                    modal.args["failure"] = json!({"kind": "emptyUser"});
+                }
                 if let Some(input) = self.overlay.forms.get("taskUser") {
                     input.update(cx, |state, cx| state.focus(window, cx));
                 }
@@ -398,11 +388,26 @@ impl Desktop {
             None
         };
 
-        let host_elevated = self.held.info.elevated;
+        let host_elevated = boolean(&self.data["info"], "elevated");
         let context_hint: Option<(&str, bool)> = match identity {
             _ if high_risk => Some(("tasks.danger.hint", true)),
-            "administrator" if !host_elevated => Some(("tasks.administratorHint", false)),
-            "otherUser" if other_elevated => Some(("tasks.otherUser.elevatedHint", false)),
+            "standard" if host_elevated => Some(("tasks.standardHint", false)),
+            "administrator" => Some((
+                if host_elevated {
+                    "tasks.administratorReadyHint"
+                } else {
+                    "tasks.administratorHint"
+                },
+                false,
+            )),
+            "otherUser" => Some((
+                if other_elevated {
+                    "tasks.otherUser.elevatedHint"
+                } else {
+                    "tasks.otherUser.hint"
+                },
+                false,
+            )),
             _ => None,
         };
 
@@ -541,8 +546,9 @@ impl Desktop {
                                                             self.text_field(
                                                                 input,
                                                                 widgets::input(input)
-                                                                    .font_family(theme::mono_font())
+                                                                    .font_family(theme::MONO_FONT)
                                                                     .readonly(pending),
+                                                                Field::Boxed,
                                                                 label("tasks.placeholder").into(),
                                                                 !pending,
                                                                 window,
@@ -787,6 +793,7 @@ impl Desktop {
                                     d.child(self.text_field(
                                         input,
                                         widgets::input(input).readonly(pending),
+                                        Field::Boxed,
                                         label("tasks.otherUser.userPlaceholder").into(),
                                         !pending,
                                         window,
@@ -885,6 +892,7 @@ impl Desktop {
                                     d.child(self.text_field(
                                         input,
                                         widgets::input(input).readonly(pending),
+                                        Field::Boxed,
                                         label("tasks.otherUser.passwordPlaceholder").into(),
                                         !pending,
                                         window,
@@ -1052,6 +1060,14 @@ impl Desktop {
         let header_bg = p.danger.opacity(if p.dark { 0.16 } else { 0.10 });
         let header_border = p.danger.opacity(if p.dark { 0.34 } else { 0.26 });
         let badge_bg = p.danger.opacity(if p.dark { 0.24 } else { 0.15 });
+        let rules_bg = p.danger.opacity(if p.dark { 0.09 } else { 0.05 });
+        let rules_border = p.danger.opacity(if p.dark { 0.30 } else { 0.24 });
+
+        let rules = [
+            ("1.", label("tasks.danger.rule1")),
+            ("2.", label("tasks.danger.rule2")),
+            ("3.", label("tasks.danger.rule3")),
+        ];
 
         dialog
             .border_color(p.danger.opacity(if p.dark { 0.65 } else { 0.52 }))
@@ -1089,7 +1105,7 @@ impl Desktop {
                                     div()
                                         .flex_1()
                                         .min_w_0()
-                                        .font_family(theme::display_font())
+                                        .font_family(theme::DISPLAY_FONT)
                                         .text_size(theme::font(19.))
                                         .font_weight(theme::LABEL_WEIGHT)
                                         .text_color(p.danger)
@@ -1111,6 +1127,39 @@ impl Desktop {
                                         .line_height(relative(1.6))
                                         .text_color(p.ink)
                                         .child(label("tasks.danger.intro")),
+                                )
+                                .child(
+                                    div()
+                                        .p(px(12.))
+                                        .rounded(px(6.))
+                                        .border_1()
+                                        .border_color(rules_border)
+                                        .bg(rules_bg)
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(6.))
+                                        .children(rules.into_iter().map(|(num, rule)| {
+                                            div()
+                                                .flex()
+                                                .items_start()
+                                                .gap(px(8.))
+                                                .line_height(relative(1.5))
+                                                .child(
+                                                    div()
+                                                        .font_family(theme::MONO_FONT)
+                                                        .font_weight(theme::LABEL_WEIGHT)
+                                                        .text_color(p.danger)
+                                                        .flex_shrink_0()
+                                                        .child(num),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .text_color(p.ink)
+                                                        .child(rule),
+                                                )
+                                        })),
                                 )
                                 .child(
                                     div()
@@ -1161,7 +1210,7 @@ impl Desktop {
                                                         .flex_1()
                                                         .min_w_0()
                                                         .truncate()
-                                                        .font_family(theme::mono_font())
+                                                        .font_family(theme::MONO_FONT)
                                                         .text_color(p.ink)
                                                         .child(command_summary),
                                                 ),
@@ -1181,10 +1230,6 @@ impl Desktop {
                                 Tone::Plain,
                             )
                             .min_w(px(96.))
-                            // The warning opens with Cancel focused: a held
-                            // Enter that opened it repeats into the focused
-                            // button, and must not confirm the warning too.
-                            .track_focus(&self.primary_focus(id, cx))
                             .child(layout::anchor_probe(
                                 "task-danger-cancel",
                                 self.nav.anchors.clone(),
@@ -1201,6 +1246,7 @@ impl Desktop {
                                 Tone::Danger,
                             )
                             .min_w(px(124.))
+                            .track_focus(&self.primary_focus(id, cx))
                             .child(layout::anchor_probe(
                                 "task-danger-confirm",
                                 self.nav.anchors.clone(),

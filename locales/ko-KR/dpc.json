@@ -1,0 +1,194 @@
+{
+  "tab": {
+    "live": "실시간",
+    "drivers": "드라이버",
+    "history": "기록",
+    "tweaks": "최적화"
+  },
+  "eventsCount": "{count}개 이벤트",
+  "controls": {
+    "start": "시작",
+    "pause": "일시 중지",
+    "paused": "일시 중지됨",
+    "background": "백그라운드에서 수집",
+    "backgroundHint": "최소화하거나 시스템 트레이로 숨겼을 때도 계속 수집합니다(끄면 창이 보일 때만 자동 수집하고 숨기면 일시 중지됨)"
+  },
+  "warmup": "커널 추적을 초기화하는 중…",
+  "stopped": {
+    "hint": "실시간 수집이 일시 중지되었습니다. 시작을 클릭하여 재개하세요."
+  },
+  "search": {
+    "drivers": "드라이버 또는 모듈 필터…"
+  },
+  "privilege": {
+    "title": "권한 필요",
+    "desc": "DPC 및 인터럽트 지연 시간은 ETW 커널 추적으로 수집되므로 권한 서비스 또는 관리자 권한이 필요합니다.",
+    "outdatedTitle": "권한 서비스 업데이트 필요",
+    "outdatedDesc": "실행 중인 권한 서비스 버전이 이 앱과 일치하지 않습니다. 권한 설정에서 업데이트하거나 다시 시작하세요.",
+    "openSettings": "권한 설정으로 이동"
+  },
+  "failed": {
+    "title": "DPC 추적을 시작할 수 없습니다",
+    "desc": "다른 추적 도구가 사용 중이어서 커널 추적 세션을 시작하지 못했을 수 있습니다. 다시 시도해 보세요.",
+    "retry": "다시 시도"
+  },
+  "warning": "경고",
+  "critical": "심각",
+  "unit": "μs",
+  "series": {
+    "interrupts": "인터럽트",
+    "dpc": "DPC",
+    "timer": "타이머 DPC",
+    "threaded": "스레드형 DPC",
+    "wake": "깨우기 지연"
+  },
+  "group": {
+    "dpc": "DPC",
+    "timer": "타이머 DPC",
+    "interrupt": "ISR",
+    "wake": "깨우기"
+  },
+  "live": {
+    "title": "실시간 지연 시간",
+    "max": "최대"
+  },
+  "stats": {
+    "title": "이벤트 통계",
+    "hint": "이번 세션의 드라이버 및 루틴별 집계"
+  },
+  "col": {
+    "driver": "드라이버",
+    "type": "이벤트",
+    "offset": "오프셋",
+    "current": "현재 (μs)",
+    "average": "평균 (μs)",
+    "max": "최대 (μs)",
+    "routine": "루틴",
+    "base": "베이스",
+    "version": "버전",
+    "warnings": "경고",
+    "criticals": "심각",
+    "total": "이벤트 수",
+    "time": "시간",
+    "duration": "지속 시간 (μs)",
+    "cpu": "CPU",
+    "module": "모듈",
+    "size": "크기",
+    "imageLoad": "세션 중 로드됨"
+  },
+  "empty": "아직 데이터가 없습니다",
+  "log": {
+    "title": "임계값 로그",
+    "count": "{count}개 항목",
+    "clear": "지우기",
+    "empty": "임계값을 초과한 지연 시간이 아직 없습니다"
+  },
+  "modules": {
+    "title": "드라이버 모듈",
+    "count": "{count}개 모듈",
+    "empty": "아직 모듈 정보가 없습니다"
+  },
+  "yes": "예",
+  "no": "아니요",
+  "history": {
+    "title": "지연 시간 기록",
+    "range": "범위",
+    "peak": "최고치",
+    "chart": "시간별 지연 시간",
+    "thresholds": "임계값",
+    "now": "현재",
+    "1min": "1분",
+    "5min": "5분",
+    "15min": "15분",
+    "ago": {
+      "1": "-1분",
+      "5": "-5분",
+      "15": "-15분"
+    }
+  },
+  "threadedDisabled": "시스템에서 비활성화됨",
+  "threadedHint": "드라이버가 명시적으로 KeInitializeThreadedDpc를 호출하고 커널 스레드형 DPC가 활성화된 경우에만 측정됩니다. 대부분의 일반 드라이버는 표준 DPC와 타이머 DPC를 사용하므로 0으로 표시되는 것이 정상입니다.",
+  "wake": {
+    "title": "스케줄러 깨우기 지연",
+    "current": "현재",
+    "average": "평균",
+    "min": "최소",
+    "max": "최대",
+    "samples": "샘플 수",
+    "recent": "최근 60초 최고치",
+    "unavailable": "첫 샘플을 기다리는 중…",
+    "hint": "1ms 고해상도 타이머로 ‘타이머 만료 → 스레드 깨어남’까지의 스케줄링 대기 시간을 측정합니다. ISR/DPC 차단과 높은 우선순위 작업의 선점 시간을 포함하므로 각 DPC 루틴이 짧아도 시스템 끊김과 차단을 반영합니다.",
+    "status": {
+      "normal": "정상",
+      "warning": "높음",
+      "critical": "지연",
+      "unavailable": "사용 불가"
+    }
+  },
+  "tweaks": {
+    "title": "DPC 지연 최적화",
+    "desc": "DPC 및 인터럽트 지연을 위한 일반적인 시스템 조정입니다. 적용과 되돌리기에는 관리자 권한이 필요합니다",
+    "loading": "현재 시스템 상태를 읽는 중…",
+    "status": {
+      "active": "{count}/{total}개 적용됨"
+    },
+    "preset": {
+      "gentle": "완만",
+      "balanced": "균형",
+      "deep": "심층",
+      "custom": "사용자 지정"
+    },
+    "risk": {
+      "low": "낮은 위험",
+      "medium": "중간 위험",
+      "high": "높은 위험"
+    },
+    "state": {
+      "applied": "적용됨",
+      "default": "기본",
+      "unavailable": "사용 불가"
+    },
+    "rebootBadge": "재부팅",
+    "hint": "항목을 클릭해 선택할 수 있으며, 수정하면 프리셋이 사용자 지정으로 바뀝니다. 되돌리기는 이 앱이 적용한 항목만 취소합니다. 타이머와 네트워크 등 부팅 설정은 Windows를 다시 시작한 후 적용됩니다.",
+    "actions": {
+      "apply": "선택 항목 적용",
+      "applying": "적용 중…",
+      "revert": "되돌리기",
+      "selected": "{count}개 선택됨",
+      "adminHint": "관리자 권한 필요"
+    },
+    "mmcss": {
+      "name": "MMCSS 멀티미디어 스케줄링",
+      "desc": "MMCSS SystemResponsiveness를 0으로 설정하고 네트워크 제한을 사용하지 않아 멀티미디어와 저지연 작업을 우선 처리합니다"
+    },
+    "timerCore": {
+      "name": "시스템 타이머 수정",
+      "desc": "동적 틱을 비활성화하고(disabledynamictick) 플랫폼 클록/틱 강제 설정(useplatformclock / useplatformtick)을 제거합니다(재부팅 필요)"
+    },
+    "timerTsc": {
+      "name": "TSC 동기화 정책",
+      "desc": "tscsyncpolicy를 Enhanced로 설정해 멀티코어 타임스탬프 카운터를 동기화합니다(재부팅 필요)"
+    },
+    "timerPci": {
+      "name": "펌웨어 PCI 설정 무시",
+      "desc": "usefirmwarepcisettings를 false로 설정해 펌웨어 PCI 설정이 장치를 제한하지 않도록 합니다(재부팅 필요)"
+    },
+    "network": {
+      "name": "NIC 인터럽트 조정 사용 안 함",
+      "desc": "네트워크 어댑터의 인터럽트 조정을 꺼서 네트워크 인터럽트를 더 빠르게 처리합니다(재부팅 필요)"
+    },
+    "mitigations": {
+      "name": "CPU 보안 완화 사용 안 함",
+      "desc": "NX/DEP와 Spectre, Meltdown 같은 CPU 취약점 완화를 끕니다(nx AlwaysOff, spectremitigation disabled, mitigations off). 시스템 보안이 약해질 수 있으니 주의해서 사용하세요(재부팅 필요)"
+    },
+    "toast": {
+      "applied": "{count}개 지연 최적화를 적용했습니다",
+      "appliedReboot": "{count}개 지연 최적화를 적용했습니다. 재부팅 후 적용됩니다",
+      "appliedNone": "선택한 최적화가 이미 모두 적용되어 있습니다",
+      "applyFailed": "{failed}개 최적화 적용 실패",
+      "reverted": "{count}개 최적화를 되돌렸습니다",
+      "revertedNone": "되돌릴 항목이 없습니다",
+      "revertFailed": "{failed}개 복원 실패"
+    }
+  }
+}

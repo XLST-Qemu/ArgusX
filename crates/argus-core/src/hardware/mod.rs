@@ -2,6 +2,8 @@
 //! temperature and power, memory modules, physical disks, network adapters,
 //! GPUs and batteries.
 
+#[cfg(windows)]
+mod background;
 mod battery;
 #[cfg(windows)]
 mod clock;
@@ -9,9 +11,9 @@ mod cpu;
 mod disk;
 pub mod disk_details;
 mod gpu;
-mod gpu_details;
 mod kernel_sensors;
 mod memory;
+pub mod memory_timing;
 mod net;
 mod npu;
 #[cfg(windows)]
@@ -21,8 +23,6 @@ mod query;
 #[cfg(windows)]
 pub(crate) mod registry;
 mod sensors;
-#[cfg(windows)]
-mod smooth_motion;
 #[cfg(windows)]
 pub mod startup_probe;
 mod vendor_gpu;
@@ -40,21 +40,18 @@ pub use battery::{BatteryInfo, BatteryStats};
 pub use cpu::cpu_info;
 pub use cpu::{CpuInfo, CpuThread};
 pub use disk::{DiskInfo, DiskStats};
+#[cfg(windows)]
+pub(crate) use gpu::pretty_engine;
 pub use gpu::{DirectXInfo, GpuInfo, GpuStats, GpuUtilSource};
-pub use gpu_details::{GpuDetails, GpuPolicy, GpuSlowdown};
 pub use kernel_sensors::{
     BoardMetric, BoardMetricKind, CcdTemperature, CoreTemperature, CpuCoreSensors, CpuFanReading,
     CpuLimitReason, CpuLimitStatus, CpuMetric, CpuMetricKind, CpuSensorSource, CpuSensors,
     IntegratedGpuLimit, IntegratedGpuLimitReason, IntegratedGpuSensors, SensorState, SmuState,
 };
-#[cfg(windows)]
-pub use memory::memory_info;
-pub use memory::{MemoryInfo, MemorySensors, MemorySlot, MemoryTemperature, MemoryTiming};
+pub use memory::MemoryInfo;
 pub use net::{NicInfo, NicStats};
 pub use npu::NpuStats;
-pub use sensors::{CpuIdle, CpuPower, MeterPowerOrigin};
-#[cfg(windows)]
-pub use smooth_motion::smooth_motion_enabled;
+pub use sensors::{CpuIdle, CpuPower};
 pub use vendor_gpu::GpuPowerSource;
 
 /// The adapters the performance page lists and those it leaves out, as
@@ -63,28 +60,27 @@ pub use vendor_gpu::GpuPowerSource;
 #[cfg(windows)]
 pub fn gpu_adapters() -> GpuAdapters {
     let npus = npu::NpuTracker::new();
-    gpu::GpuTracker::new_with_vendor(false, gpu::DirectXTiming::OnEnumeration, &npus.luids())
-        .adapters()
+    gpu::GpuTracker::new_with_vendor(
+        false,
+        gpu::DirectXTiming::OnEnumeration,
+        &npus.luids(),
+    )
+    .adapters()
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Hardware {
     pub cpu: Arc<CpuInfo>,
-    /// Overall active clock in MHz, with a complete hybrid sensor frame preferred.
+    /// Overall clock in MHz; direct Windows readings take priority.
     pub cpu_mhz: Option<u32>,
     /// In CPU thread order, MHz; zero marks an unavailable logical processor.
     pub core_mhz: Vec<u32>,
     /// Logical-thread idle-state residency reported by Windows, not hardware C6/C10.
     pub cpu_idle: Vec<CpuIdle>,
     pub power: CpuPower,
-    /// Source and request time for the meter values consumed by history.
-    #[serde(skip)]
-    pub meter_power_origin: MeterPowerOrigin,
     pub cpu_sensors: Option<CpuSensors>,
     pub memory: Arc<MemoryInfo>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub memory_sensors: Option<Arc<MemorySensors>>,
     pub disks: Vec<DiskStats>,
     pub nics: Vec<NicStats>,
     pub gpus: Vec<GpuStats>,
@@ -190,9 +186,9 @@ impl BusyGpuSet<'_> {
 #[doc(hidden)]
 pub struct HardwareTracker {
     cpu: Arc<CpuInfo>,
-    sensors: sensors::Sensors,
+    sensors: background::BackgroundSensors,
     memory: Arc<MemoryInfo>,
-    disks: disk::DiskTracker,
+    disks: background::BackgroundDisks,
     nics: net::NicTracker,
     gpus: gpu::GpuTracker,
     npus: npu::NpuTracker,
@@ -207,9 +203,6 @@ impl HardwareTracker {
     pub(crate) fn gpu_adapters(&self) -> GpuAdapters {
         self.gpus.adapters()
     }
-    pub(crate) fn gpu_needs_refresh(&self) -> bool {
-        self.gpus.needs_refresh()
-    }
     /// Enumerates the GPUs again; see `GpuTracker::refresh`.
     pub(crate) fn refresh_gpus(&mut self, unknown: &HashSet<u64>) {
         self.npus.refresh();
@@ -222,29 +215,22 @@ impl HardwareTracker {
         self.gpus.forget();
     }
     pub fn new() -> Self {
-        Self::with_counter_start(false)
-    }
-
-    pub(crate) fn with_counter_start(defer_cpu_counters: bool) -> Self {
         use crate::diagnostics::startup_phase;
         let cpu = Arc::new(startup_phase("hardware.cpu-info", cpu::cpu_info));
         let npus = startup_phase("hardware.npus", npu::NpuTracker::new);
         let npu_luids = npus.luids();
         let mut t = Self {
             sensors: startup_phase("hardware.cpu-sensors", || {
-                sensors::Sensors::new(cpu.clone())
+                background::BackgroundSensors::new(cpu.clone())
             }),
             cpu,
             memory: Arc::new(startup_phase("hardware.memory-info", memory::memory_info)),
-            disks: startup_phase("hardware.disks", disk::DiskTracker::new),
+            disks: startup_phase("hardware.disks", background::BackgroundDisks::new),
             nics: net::NicTracker::new(),
             gpus: startup_phase("hardware.gpus", || gpu::GpuTracker::new(&npu_luids)),
             npus,
             batteries: startup_phase("hardware.batteries", battery::BatteryTracker::new),
         };
-        if defer_cpu_counters {
-            t.sensors.defer_counter_init();
-        }
         startup_phase("hardware.prime", || t.sample(BusyGpuSet(&[]))); // establish baselines for rates
         t
     }
@@ -270,7 +256,7 @@ impl HardwareTracker {
         }
         if unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) } != self.cpu.logical {
             self.cpu = Arc::new(cpu::cpu_info());
-            self.sensors = sensors::Sensors::new(self.cpu.clone());
+            self.sensors.restart(self.cpu.clone());
         }
         let sensed = crate::diagnostics::sample_phase("cpu-counters", || self.sensors.sample());
         Hardware {
@@ -279,10 +265,8 @@ impl HardwareTracker {
             core_mhz: sensed.core_mhz,
             cpu_idle: sensed.idle,
             power: sensed.power,
-            meter_power_origin: sensed.meter_power_origin,
             cpu_sensors: None,
             memory: self.memory.clone(),
-            memory_sensors: None,
             disks: device("disks", "hardware.disk-sample", || self.disks.sample()),
             nics: device("network", "hardware.network-sample", || self.nics.sample()),
             gpus: device("gpu", "hardware.gpu-sample", || self.gpus.sample(busy_gpus)),

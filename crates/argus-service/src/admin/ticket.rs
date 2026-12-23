@@ -1,8 +1,7 @@
 use super::*;
-use crate::taskmgr::ready::foreground;
 use crate::util::valid_guid;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, WAIT_TIMEOUT};
+use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
 pub(super) const STANDARD: &str = "--argus-admin-standard";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -24,12 +23,6 @@ struct Handshake {
     probe: bool,
 }
 impl Request {
-    // Task Manager replacement already grants the final window owner directly.
-    fn foreground_id(&self, elevated: bool) -> Option<String> {
-        (elevated && !self.hidden && !self.updated && self.task_manager.is_none())
-            .then(|| format!("Admin.{}", self.nonce))
-    }
-
     fn new(args: &[String]) -> Result<Self> {
         let task_manager =
             if let Some(at) = args.iter().position(|a| a == crate::taskmgr::ready::ARG) {
@@ -110,7 +103,7 @@ impl Request {
     }
 }
 fn name(nonce: &str, suffix: &str) -> Vec<u16> {
-    wide(&format!("Local\\Argus.Admin.{nonce}.{suffix}"))
+    wide(&format!("Local\\ArgusX.Admin.{nonce}.{suffix}"))
 }
 fn event(nonce: &str, suffix: &str, create: bool) -> Result<Handle> {
     let name = name(nonce, suffix);
@@ -167,10 +160,6 @@ fn prepare_inner(id: &str, args: &[String], elevated: bool) -> Result<Prepared> 
     let commit = event(&request.nonce, "commit", true)?;
     let done = event(&request.nonce, "done", true)?;
     let token = request.encode()?;
-    let listener = request.foreground_id(elevated).and_then(|id| {
-        let sd = security::pipe_descriptor(&sid).ok()?;
-        foreground::listen(&id, &sd)
-    });
     let _child = if elevated {
         let (dir, record) = grant(id, &sid)?.ok_or(2u32)?;
         if outdated(&dir, &record) {
@@ -189,18 +178,8 @@ fn prepare_inner(id: &str, args: &[String], elevated: bool) -> Result<Prepared> 
                 .map_err(|error| launch_failure("administrator standard bootstrap", error))?,
         )
     };
-    let ready_wait_ms = if request.task_manager.is_some() {
-        5000
-    } else {
-        15000
-    };
-    if unsafe { WaitForSingleObject(ready.0, ready_wait_ms) } != WAIT_OBJECT_0 {
+    if unsafe { WaitForSingleObject(ready.0, 15000) } != WAIT_OBJECT_0 {
         return Err(1460);
-    }
-    // The bootstrap waits for this process to exit before creating the UI.
-    // Give it permission while both processes are still alive.
-    if let Some(pipe) = listener {
-        foreground::grant(&pipe);
     }
     Ok(Prepared {
         commit,
@@ -262,24 +241,7 @@ pub(super) fn standard_mode(id: &str, args: &[String]) -> Option<Result<()>> {
         _ => Err(87),
     })
 }
-fn handshake_alive(handshake: &Handshake) -> bool {
-    let Ok(raw) = (unsafe {
-        OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
-            false,
-            handshake.pid,
-        )
-    }) else {
-        return false;
-    };
-    let process = Handle(raw);
-    identity(process.0).is_ok_and(|created| created == handshake.created)
-        && unsafe { WaitForSingleObject(process.0, 0) } == WAIT_TIMEOUT
-}
-
 fn broker_as(id: &str, token: &str, elevated: bool) -> Result<()> {
-    argus_core::privilege::raise_self_priority();
-    let started = Instant::now();
     let request = Request::decode(token)?;
     if argus_core::privilege::is_elevated() != elevated {
         return Err(5);
@@ -298,16 +260,8 @@ fn broker_as(id: &str, token: &str, elevated: bool) -> Result<()> {
     let ready = event(&request.nonce, "ready", false)?;
     let commit = event(&request.nonce, "commit", false)?;
     let done = event(&request.nonce, "done", false)?;
-    let connection = request
-        .foreground_id(elevated)
-        .and_then(|id| foreground::connect(&id));
     unsafe { SetEvent(ready.0) }.map_err(win)?;
-    let commit_budget = if request.task_manager.is_some() {
-        Duration::from_secs(5)
-    } else {
-        Duration::from_secs(20)
-    };
-    let deadline = Instant::now() + commit_budget;
+    let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         // A fast caller can exit immediately after committing. Observe the
         // commit before checking its lifetime, so that valid request survives.
@@ -317,20 +271,12 @@ fn broker_as(id: &str, token: &str, elevated: bool) -> Result<()> {
         if unsafe { WaitForSingleObject(caller.0, 0) } == WAIT_OBJECT_0
             || Instant::now() >= deadline
         {
-            if unsafe { WaitForSingleObject(commit.0, 0) } == WAIT_OBJECT_0 {
-                break;
-            }
             return Err(1460);
         }
     }
     // Commit means the caller will now save/quit. Wait for actual process exit,
     // not merely its window disappearing or a successful IPC response.
-    let exit_wait_ms = if request.task_manager.is_some() {
-        5000
-    } else {
-        20000
-    };
-    if unsafe { WaitForSingleObject(caller.0, exit_wait_ms) } != WAIT_OBJECT_0 {
+    if unsafe { WaitForSingleObject(caller.0, 20000) } != WAIT_OBJECT_0 {
         return Err(1460);
     }
     let mut args = request.args();
@@ -339,52 +285,23 @@ fn broker_as(id: &str, token: &str, elevated: bool) -> Result<()> {
     }
     let child = crate::taskmgr::launch::spawn(&current, &args, false)
         .map_err(|error| launch_failure("administrator interface spawn", error))?;
-    if connection.is_some() {
-        let pid = unsafe { GetProcessId(child.0) };
-        if pid != 0 {
-            let _ =
-                unsafe { windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid) };
-        }
-    }
-    let done_budget = if request.task_manager.is_some() {
-        Duration::from_secs(7)
-            .saturating_sub(started.elapsed())
-            .max(Duration::from_secs(1))
-    } else {
-        Duration::from_secs(60)
-    };
-    let deadline = Instant::now() + done_budget;
-    let mut child_exited_early = false;
+    let deadline = Instant::now() + Duration::from_secs(60);
     while Instant::now() < deadline {
         if unsafe { WaitForSingleObject(done.0, 50) } == WAIT_OBJECT_0 {
             return Ok(());
         }
         if unsafe { WaitForSingleObject(child.0, 0) } == WAIT_OBJECT_0 {
-            child_exited_early = true;
             break;
         }
     }
-    // A fast single-instance forwarder can signal `done` and exit between the
-    // two waits above; re-check `done` before terminating or spawning fallback.
-    if unsafe { WaitForSingleObject(done.0, 0) } == WAIT_OBJECT_0 {
-        return Ok(());
-    }
     // Do not leave a hung second writer behind before recovering a standard UI.
-    if !child_exited_early && unsafe { WaitForSingleObject(child.0, 0) } != WAIT_OBJECT_0 {
+    if unsafe { WaitForSingleObject(child.0, 0) } != WAIT_OBJECT_0 {
         unsafe { TerminateProcess(child.0, 1460) }.map_err(win)?;
         if unsafe { WaitForSingleObject(child.0, 10000) } != WAIT_OBJECT_0 {
             return Err(1460);
         }
     }
-    // For Task Manager replacement, only spawn a standard-token fallback when
-    // the elevated child failed early AND the launcher is still waiting; after
-    // a timeout the launcher may already be opening native Task Manager.
-    if elevated
-        && request
-            .task_manager
-            .as_ref()
-            .is_none_or(|h| child_exited_early && handshake_alive(h))
-    {
+    if elevated {
         args.insert(0, FALLBACK.into());
         crate::taskmgr::launch::standard_spawn(&current, &args)
             .map_err(|error| launch_failure("administrator fallback spawn", error))?;
@@ -474,41 +391,9 @@ pub fn trusted_handoff(id: &str, args: &[String]) -> bool {
 mod tests {
     use super::*;
     #[test]
-    fn foreground_handoff_only_for_visible_administrator_launches() {
-        let request = Request::new(&[]).unwrap();
-        let id = request.foreground_id(true).unwrap();
-        assert!(request.foreground_id(false).is_none());
-        let sd = security::pipe_descriptor(&security::current_sid().unwrap()).unwrap();
-        let listener = foreground::listen(&id, &sd).unwrap();
-        assert!(foreground::client(&listener).is_none());
-        let peer = Request::decode(&request.encode().unwrap()).unwrap();
-        let _connection = foreground::connect(&peer.foreground_id(true).unwrap()).unwrap();
-        assert_eq!(foreground::client(&listener), Some(std::process::id()));
-        for flag in ["--hidden", "--updated"] {
-            assert!(
-                Request::new(&[flag.into()])
-                    .unwrap()
-                    .foreground_id(true)
-                    .is_none()
-            );
-        }
-        for mode in ["show", "probe"] {
-            let request = Request::new(&[
-                crate::taskmgr::ready::ARG.into(),
-                guid().unwrap(),
-                "123".into(),
-                "456".into(),
-                mode.into(),
-            ])
-            .unwrap();
-            assert!(request.foreground_id(true).is_none());
-        }
-    }
-
-    #[test]
     fn ticket_round_trips_only_fixed_intents() {
         let args = vec![
-            "argus.exe".into(),
+            "argusx.exe".into(),
             "--hidden".into(),
             "--updated".into(),
             crate::taskmgr::ready::ARG.into(),

@@ -1,0 +1,203 @@
+{
+  "tab": {
+    "live": "Live",
+    "drivers": "Treiber",
+    "history": "Verlauf",
+    "tweaks": "Optimierung"
+  },
+  "eventsCount": {
+    "one": "{count} Ereignis",
+    "other": "{count} Ereignisse"
+  },
+  "controls": {
+    "start": "Starten",
+    "pause": "Pausieren",
+    "paused": "Pausiert",
+    "background": "Im Hintergrund erfassen",
+    "backgroundHint": "Erfassung auch minimiert oder im Infobereich fortsetzen; wenn deaktiviert, nur bei sichtbarem Fenster aktiv"
+  },
+  "warmup": "Kernel-Ablaufverfolgung wird initialisiert…",
+  "stopped": {
+    "hint": "Die Live-Erfassung ist pausiert. Klicken Sie auf Starten, um fortzufahren."
+  },
+  "search": {
+    "drivers": "Treiber oder Module filtern…"
+  },
+  "privilege": {
+    "title": "Berechtigung erforderlich",
+    "desc": "DPC- und Interrupt-Latenzen werden über eine ETW-Kernel-Ablaufverfolgung erfasst, wofür der privilegierte Dienst oder Administratorrechte erforderlich sind.",
+    "outdatedTitle": "Aktualisierung des privilegierten Dienstes erforderlich",
+    "outdatedDesc": "Die laufende Version des privilegierten Dienstes stimmt nicht mit dieser App überein. Aktualisieren oder starten Sie ihn in den Berechtigungseinstellungen neu.",
+    "openSettings": "Zu den Berechtigungseinstellungen"
+  },
+  "failed": {
+    "title": "DPC-Ablaufverfolgung konnte nicht gestartet werden",
+    "desc": "Die Kernel-Ablaufverfolgungssitzung konnte nicht gestartet werden, möglicherweise weil ein anderes Diagnosetool sie verwendet. Versuchen Sie es erneut.",
+    "retry": "Wiederholen"
+  },
+  "warning": "Warnung",
+  "critical": "Kritisch",
+  "unit": "μs",
+  "series": {
+    "interrupts": "Interrupts",
+    "dpc": "DPC",
+    "timer": "Timer-DPC",
+    "threaded": "Threaded-DPC",
+    "wake": "Aufwachlatenz"
+  },
+  "group": {
+    "dpc": "DPC",
+    "timer": "Timer-DPC",
+    "interrupt": "ISR",
+    "wake": "Aufwachen"
+  },
+  "live": {
+    "title": "Live-Latenz",
+    "max": "Max"
+  },
+  "stats": {
+    "title": "Ereignisstatistik",
+    "hint": "Nach Treiber und Routine für diese Sitzung gruppiert"
+  },
+  "col": {
+    "driver": "Treiber",
+    "type": "Ereignis",
+    "offset": "Offset",
+    "current": "Aktuell (μs)",
+    "average": "Mittel (μs)",
+    "max": "Max (μs)",
+    "routine": "Routine",
+    "base": "Basis",
+    "version": "Version",
+    "warnings": "Warnungen",
+    "criticals": "Kritisch",
+    "total": "Ereignisse",
+    "time": "Zeit",
+    "duration": "Dauer (μs)",
+    "cpu": "CPU",
+    "module": "Modul",
+    "size": "Größe",
+    "imageLoad": "Während Sitzung geladen"
+  },
+  "empty": "Noch keine Daten",
+  "log": {
+    "title": "Schwellenwertprotokoll",
+    "count": {
+      "one": "{count} Eintrag",
+      "other": "{count} Einträge"
+    },
+    "clear": "Leeren",
+    "empty": "Noch keine Latenz über den Schwellenwerten"
+  },
+  "modules": {
+    "title": "Treibermodule",
+    "count": {
+      "one": "{count} Modul",
+      "other": "{count} Module"
+    },
+    "empty": "Noch keine Modulinformationen"
+  },
+  "yes": "Ja",
+  "no": "Nein",
+  "history": {
+    "title": "Latenzverlauf",
+    "range": "Bereich",
+    "peak": "Spitze",
+    "chart": "Latenz über die Zeit",
+    "thresholds": "Schwellenwerte",
+    "now": "jetzt",
+    "1min": "1 Min.",
+    "5min": "5 Min.",
+    "15min": "15 Min.",
+    "ago": {
+      "1": "-1 Min.",
+      "5": "-5 Min.",
+      "15": "-15 Min."
+    }
+  },
+  "threadedDisabled": "Im System deaktiviert",
+  "threadedHint": "Messwerte entstehen nur, wenn ein Treiber explizit KeInitializeThreadedDpc aufruft und Threaded-DPC im Kernel aktiviert ist; fast alle gängigen Treiber nutzen Standard-DPC und Timer-DPC, daher ist 0 hier völlig normal.",
+  "wake": {
+    "title": "Planer-Aufwachlatenz",
+    "current": "Aktuell",
+    "average": "Mittel",
+    "min": "Min.",
+    "max": "Max.",
+    "samples": "Proben",
+    "recent": "Spitze der letzten 60 Sekunden",
+    "unavailable": "Warte auf die erste Probe…",
+    "hint": "Misst mit einem hochauflösenden 1-ms-Timer die Planungsverzögerung vom Ablaufen des Timers bis zum Aufwachen des Threads. Enthalten sind ISR/DPC-Blockierungen und Verdrängung durch hochpriorisierte Arbeit – so werden Ruckler und Blockierungen auch bei kurzen DPC-Routinen sichtbar.",
+    "status": {
+      "normal": "Normal",
+      "warning": "Erhöht",
+      "critical": "Blockiert",
+      "unavailable": "Nicht verfügbar"
+    }
+  },
+  "tweaks": {
+    "title": "DPC-Latenz-Optimierung",
+    "desc": "Häufige Systemanpassungen für DPC- und Interrupt-Latenz; Anwenden und Zurücksetzen erfordern Administratorrechte",
+    "loading": "Aktueller Systemstatus wird gelesen…",
+    "status": {
+      "active": "{count}/{total} angewendet"
+    },
+    "preset": {
+      "gentle": "Schonend",
+      "balanced": "Ausgewogen",
+      "deep": "Tief",
+      "custom": "Benutzerdefiniert"
+    },
+    "risk": {
+      "low": "Geringes Risiko",
+      "medium": "Mittleres Risiko",
+      "high": "Hohes Risiko"
+    },
+    "state": {
+      "applied": "Angewendet",
+      "default": "Standard",
+      "unavailable": "Nicht verfügbar"
+    },
+    "rebootBadge": "Neustart",
+    "hint": "Klicken Sie auf eine Optimierung, um sie auszuwählen; Änderungen wechseln auf Benutzerdefiniert. Zurücksetzen macht nur von dieser App angewendete Optimierungen rückgängig; Timer-, Netzwerk- und Starteinstellungen werden erst nach einem Windows-Neustart wirksam.",
+    "actions": {
+      "apply": "Auswahl anwenden",
+      "applying": "Wird angewendet…",
+      "revert": "Zurücksetzen",
+      "selected": "{count} ausgewählt",
+      "adminHint": "Administratorrechte erforderlich"
+    },
+    "mmcss": {
+      "name": "MMCSS-Multimediaplanung",
+      "desc": "Setzt MMCSS-SystemResponsiveness auf 0 und deaktiviert Netzwerkdrosselung, um Multimedia- und Latenzaufgaben zu priorisieren"
+    },
+    "timerCore": {
+      "name": "Systemtimer-Korrektur",
+      "desc": "Deaktiviert dynamische Ticks (disabledynamictick) und entfernt erzwungene Plattform-Uhr/Tick-Einstellungen (useplatformclock / useplatformtick) (Neustart erforderlich)"
+    },
+    "timerTsc": {
+      "name": "TSC-Synchronisierungsrichtlinie",
+      "desc": "Setzt tscsyncpolicy auf Enhanced, damit Zeitstempelzähler über Kerne hinweg synchron bleiben (Neustart erforderlich)"
+    },
+    "timerPci": {
+      "name": "Firmware-PCI-Einstellungen ignorieren",
+      "desc": "Setzt usefirmwarepcisettings auf false, damit Firmware-PCI-Einstellungen Geräte nicht einschränken (Neustart erforderlich)"
+    },
+    "network": {
+      "name": "NIC-Interrupt-Moderation deaktivieren",
+      "desc": "Schaltet die Interrupt-Moderation des Netzwerkadapters ab, damit Netzwerkinterrupts schneller bedient werden (Neustart erforderlich)"
+    },
+    "mitigations": {
+      "name": "CPU-Sicherheitsmaßnahmen deaktivieren",
+      "desc": "Deaktiviert NX/DEP und CPU-Sicherheitsmaßnahmen gegen Spectre und Meltdown (nx AlwaysOff, spectremitigation disabled, mitigations off); kann die Systemsicherheit verringern, nur mit Vorsicht aktivieren (Neustart erforderlich)"
+    },
+    "toast": {
+      "applied": "{count} Latenz-Optimierungen angewendet",
+      "appliedReboot": "{count} Latenz-Optimierungen angewendet; nach Neustart wirksam",
+      "appliedNone": "Alle ausgewählten Optimierungen sind bereits angewendet",
+      "applyFailed": "{failed} Optimierungen konnten nicht angewendet werden",
+      "reverted": "{count} Optimierungen zurückgesetzt",
+      "revertedNone": "Nichts zurückzusetzen",
+      "revertFailed": "{failed} Optimierungen konnten nicht zurückgesetzt werden"
+    }
+  }
+}

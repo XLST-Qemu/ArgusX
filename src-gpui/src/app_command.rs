@@ -1,32 +1,40 @@
-//! Strongly typed host commands, request metadata, replies, and errors.
-//! `commands::execute` carries a command out.
+//! Strongly typed host command dispatch, request metadata, replies, and errors.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::commands;
 use crate::explorer::RestartError;
 use crate::hotkey::HotkeyError;
+use crate::native_runtime::Host;
 use crate::settings::{
-    DesktopMonitorPatch, GraphicsAdapter, HistoryOptionsPatch, Language, Settings, SettingsView,
-    TaskbarMonitorPatch, Theme, ThresholdsPatch, TrayPatch, UpdateChannel, UpdateRoute,
+    GovernorProfile, GovernorStateView, GraphicsAdapter, HistoryOptionsPatch, Language,
+    MemoryCleanerPrefs, SettingsView, Theme, TrayIcon, UpdateChannel, UpdateRoute,
 };
 use crate::tasks::{TaskError, TaskOptions};
 use crate::updater::{InstallError, UpdateStatus};
-use argus_app::preferences::Preferences;
-use argus_app::settings::transfer::{ImportedConfig, TransferError, TransferOp};
-use argus_core::actions::{
-    ActionError, CpuSets, IoPriority, MemoryPriority, Priority, TreeKillReport,
-};
+use argus_app::dpc::{DpcPoll, DpcSessionState};
+use argus_core::actions::{ActionError, IoPriority, MemoryPriority, Priority, TreeKillReport};
 use argus_core::app_windows::WindowAction;
 use argus_core::connections::Connection;
 use argus_core::details::ProcessDetails;
+use argus_core::dpc::{DpcModule, DpcThresholds};
+use argus_core::dpc_tweaks::{DpcTweakReport, DpcTweakState, DpcTweakTargets};
 use argus_core::filelock::LockReport;
 use argus_core::hardware::disk_details::DiskDetails;
 use argus_core::history;
-use argus_core::rules::{ProcessRule, RuleStats};
+use argus_core::inspect::{
+    MemoryMapReport, ProcessFileReport, ProcessHandleReport, ProcessModule, WaitChainReport,
+};
+use argus_core::memory::{MemoryCleanPreset, MemoryCleanReport, MemoryCleanTargets};
+use argus_core::rules::{
+    LaunchAction, MemoryGuardConfig, ProBalanceConfig, ProcessRule, RuleStats,
+};
+use argus_core::scheduling::{
+    CpuTopology, SchedulingChange, SchedulingState, ThreadAction, ThreadRow,
+};
 use argus_core::services::{ServiceAction, ServiceInfo, StartType};
 use argus_core::startup::StartupItem;
 use argus_core::watch::{WatchAction, WatchView};
@@ -43,38 +51,7 @@ pub enum HostActionError {
     Hotkey(HotkeyError),
     Restart(RestartError),
     Install(InstallError),
-    Transfer {
-        op: TransferOp,
-        error: TransferError,
-    },
-    /// The privileged service could not be asked: why, in the host's words.
-    Routing(String),
     Message(String),
-    /// A failure the guide tells how to resolve: the host's words, and the
-    /// section the card links to.
-    Guided {
-        message: String,
-        help: crate::help::Help,
-    },
-}
-
-impl HostActionError {
-    /// `message`, with the section of the guide on resolving it where there
-    /// is one.
-    pub fn guided(message: String, help: Option<crate::help::Help>) -> Self {
-        match help {
-            Some(help) => Self::Guided { message, help },
-            None => Self::Message(message),
-        }
-    }
-
-    /// The guide's section on resolving this failure, if it has one.
-    pub fn help(&self) -> Option<crate::help::Help> {
-        match self {
-            Self::Guided { help, .. } => Some(*help),
-            _ => None,
-        }
-    }
 }
 
 impl From<ActionError> for HostActionError {
@@ -113,12 +90,6 @@ impl From<String> for HostActionError {
     }
 }
 
-impl From<crate::help::Guided> for HostActionError {
-    fn from(error: crate::help::Guided) -> Self {
-        Self::guided(error.message, error.help)
-    }
-}
-
 impl From<argus_app::commands::AppActionError> for HostActionError {
     fn from(error: argus_app::commands::AppActionError) -> Self {
         use argus_app::commands::AppActionError;
@@ -128,7 +99,6 @@ impl From<argus_app::commands::AppActionError> for HostActionError {
             AppActionError::AccessDeniedPrivileged => Self::AccessDeniedPrivileged,
             AppActionError::Task(error) => Self::Task(error),
             AppActionError::Restart(error) => Self::Restart(error),
-            AppActionError::Routing(message) => Self::Routing(message),
             AppActionError::Message(message) => Self::Message(message),
         }
     }
@@ -144,6 +114,7 @@ impl HostActionError {
             Self::Action(ActionError::Critical) => "critical",
             Self::Action(ActionError::CriticalityUnknown) => "criticalityUnknown",
             Self::Action(ActionError::Refused) => "refused",
+            Self::Action(ActionError::InvalidParameter) => "invalidParameter",
             Self::Action(ActionError::StillSuspended) => "stillSuspended",
             Self::Action(ActionError::UnsupportedPlatform) => "unsupportedPlatform",
             Self::Action(ActionError::Ipv4Only) => "ipv4Only",
@@ -153,13 +124,7 @@ impl HostActionError {
             Self::Action(ActionError::StartupUnavailable) => "startupUnavailable",
             Self::Action(ActionError::StartupChanged) => "startupChanged",
             Self::Action(ActionError::HandleScan(_)) => "handleScan",
-            Self::Action(ActionError::Os { .. }) => "os",
-            Self::Action(ActionError::Shell { .. }) => "shell",
-            Self::Action(ActionError::WindowRejected) => "windowRejected",
-            Self::Action(ActionError::DesktopShell) => "desktopShell",
-            Self::Action(ActionError::UnexpectedReply) => "unexpectedReply",
-            Self::Action(ActionError::Failed) => "failed",
-            Self::Routing(_) => "routing",
+            Self::Action(ActionError::Os(_)) => "os",
             Self::Task(error) => match error.kind {
                 crate::tasks::ErrorKind::Invalid => "invalid",
                 crate::tasks::ErrorKind::Cancelled => "cancelled",
@@ -175,18 +140,10 @@ impl HostActionError {
             },
             Self::Hotkey(HotkeyError::Invalid { .. }) => "invalid",
             Self::Hotkey(HotkeyError::Taken { .. }) => "taken",
+            Self::Hotkey(HotkeyError::SelfConflict { .. }) => "selfConflict",
             Self::Hotkey(HotkeyError::Failed { .. }) => "failed",
             Self::Hotkey(HotkeyError::SaveFailed) => "saveFailed",
-            Self::Transfer { error, .. } => match error {
-                TransferError::TooLarge => "tooLarge",
-                TransferError::NotArgusConfig => "notArgusConfig",
-                TransferError::NewerVersion { .. } => "newerVersion",
-                TransferError::Corrupt => "corrupt",
-                TransferError::Io { .. } => "io",
-            },
-            Self::Install(_) | Self::Restart(_) | Self::Message(_) | Self::Guided { .. } => {
-                "failed"
-            }
+            Self::Install(_) | Self::Restart(_) | Self::Message(_) => "failed",
         }
     }
 
@@ -196,28 +153,7 @@ impl HostActionError {
                 crate::errors::format_action_error(error).map(std::borrow::Cow::Owned)
             }
             Self::Install(error) => Some(std::borrow::Cow::Borrowed(error.message.as_str())),
-            Self::Transfer { op, error } => Some(std::borrow::Cow::Owned(
-                crate::errors::format_transfer_error(*op, error),
-            )),
-            Self::Routing(message) | Self::Message(message) | Self::Guided { message, .. } => {
-                Some(std::borrow::Cow::Borrowed(message.as_str()))
-            }
-            _ => None,
-        }
-    }
-
-    /// The reason alone, for the texts that name what failed themselves
-    /// (`actions.<action>.failed`): Windows's words for a code, or the host's
-    /// for what kept the request from being carried out.
-    pub fn cause(&self) -> Option<std::borrow::Cow<'_, str>> {
-        match self {
-            Self::Action(
-                ActionError::Os { .. }
-                | ActionError::Shell { .. }
-                | ActionError::DesktopShell
-                | ActionError::UnexpectedReply,
-            )
-            | Self::Routing(_) => self.localized_message(),
+            Self::Message(message) => Some(std::borrow::Cow::Borrowed(message.as_str())),
             _ => None,
         }
     }
@@ -231,12 +167,7 @@ impl HostActionError {
             Self::Hotkey(error) => serde_json::to_value(error).unwrap_or(Value::Null),
             Self::Restart(error) => serde_json::to_value(error).unwrap_or(Value::Null),
             Self::Install(error) => serde_json::to_value(error).unwrap_or(Value::Null),
-            Self::Transfer { op, .. } => json!({ "kind": self.kind(), "op": op }),
-            Self::Routing(message) => json!({ "kind": "routing", "message": message }),
             Self::Message(message) => Value::String(message.clone()),
-            Self::Guided { message, help } => {
-                json!({ "kind": "guided", "message": message, "help": help.name() })
-            }
         }
     }
 
@@ -250,35 +181,18 @@ impl HostActionError {
         match value["kind"].as_str() {
             Some("serviceOutdated") => return Self::ServiceOutdated,
             Some("accessDeniedPrivileged") => return Self::AccessDeniedPrivileged,
-            Some("routing") => {
-                if let Some(message) = value["message"].as_str() {
-                    return Self::Routing(message.to_owned());
-                }
-            }
-            Some("guided") => {
-                if let (Some(message), Some(help)) = (
-                    value["message"].as_str(),
-                    value["help"]
-                        .as_str()
-                        .and_then(crate::help::Help::from_name),
-                ) {
-                    return Self::Guided {
-                        message: message.to_owned(),
-                        help,
-                    };
-                }
-            }
             _ => {}
         }
         match command {
             "run_task" | "open_user_accounts" => serde_json::from_value::<TaskError>(value.clone())
                 .map(Self::Task)
                 .unwrap_or_else(|_| Self::Message(value.to_string())),
-            "set_hotkey" | "set_hotkey_enabled" => {
-                serde_json::from_value::<HotkeyError>(value.clone())
-                    .map(Self::Hotkey)
-                    .unwrap_or_else(|_| Self::Message(value.to_string()))
-            }
+            "set_hotkey"
+            | "set_hotkey_enabled"
+            | "set_gamemode_hotkey"
+            | "set_gamemode_hotkey_enabled" => serde_json::from_value::<HotkeyError>(value.clone())
+                .map(Self::Hotkey)
+                .unwrap_or_else(|_| Self::Message(value.to_string())),
             "restart_explorer" => serde_json::from_value::<RestartError>(value.clone())
                 .map(Self::Restart)
                 .unwrap_or_else(|_| Self::Message(value.to_string())),
@@ -310,60 +224,23 @@ pub struct RequestMeta {
     pub debugger: Option<String>,
     pub locker: bool,
     pub registry_start_type_allowed: bool,
-    /// What a `control_service` request asked of the service, for the notice
-    /// that names the operation that failed.
-    pub service_action: Option<ServiceAction>,
-    /// The local and remote ends of a connection to close (`endpoint`), for
-    /// the notice that names it.
-    pub connection: Option<(String, String)>,
-    /// The startup entry a `set_startup_enabled` or `delete_startup_item`
-    /// request names is a scheduled task, as its ID said when it was sent.
-    pub scheduled_task: bool,
-    /// Hides the tray icon without asking first: a notice says so once the
-    /// change is saved.
-    pub tray_hidden: bool,
-    /// Turns on running in the background after the window closes, asked
-    /// as the window closed: the window goes once the change is made.
-    pub keep_running: bool,
     pub generation: Option<u64>,
-    pub inspector_opening: Option<u64>,
     pub history_tip: Option<(i64, i64)>,
     pub history_part: HistoryPart,
     pub history_incremental: bool,
-}
-
-/// An address and port as the connections page writes them: an IPv6
-/// address in brackets.
-pub fn endpoint(address: &str, port: u16) -> String {
-    if address.contains(':') {
-        format!("[{address}]:{port}")
-    } else {
-        format!("{address}:{port}")
-    }
+    pub dialog_id: Option<u64>,
+    pub query_seq: Option<u64>,
+    pub create_time: Option<i64>,
+    pub tid: Option<u32>,
+    pub thread_action_kind: Option<&'static str>,
+    pub window_action: Option<&'static str>,
+    pub resume: bool,
+    pub tree: bool,
+    pub vram_release: bool,
 }
 
 impl RequestMeta {
-    /// For a request that changes or deletes the startup entry `id`, named
-    /// `name` in its notices. Whether the entry is a scheduled task is read
-    /// from the ID now: by the time a refusal answers, the list may show
-    /// another entry of the name, or none.
-    pub fn startup(id: &str, name: Option<String>) -> Self {
-        Self {
-            target_name: name,
-            scheduled_task: argus_core::startup::is_task_id(id),
-            ..Default::default()
-        }
-    }
-
     pub fn from_json(args: &Value) -> Self {
-        let port = |key: &str| {
-            args.get(key)
-                .and_then(Value::as_u64)
-                .and_then(|port| u16::try_from(port).ok())
-        };
-        let end = |address: &str, port_key: &str| {
-            Some(endpoint(args.get(address)?.as_str()?, port(port_key)?))
-        };
         Self {
             target_name: args.get("name").and_then(Value::as_str).map(str::to_owned),
             title: args.get("title").and_then(Value::as_str).map(str::to_owned),
@@ -380,14 +257,7 @@ impl RequestMeta {
                 .get("registryStartTypeAllowed")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
-            service_action: None,
-            connection: end("localAddress", "localPort").zip(end("remoteAddress", "remotePort")),
-            // Read from a startup request's ID (`startup`), not its arguments.
-            scheduled_task: false,
-            tray_hidden: false,
-            keep_running: false,
             generation: args.get("generation").and_then(Value::as_u64),
-            inspector_opening: args.get("inspectorOpening").and_then(Value::as_u64),
             history_tip: args
                 .get("tip")
                 .and_then(|tip| Some((tip.get(0)?.as_i64()?, tip.get(1)?.as_i64()?))),
@@ -400,6 +270,35 @@ impl RequestMeta {
                 .get("incremental")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            dialog_id: args.get("dialog").and_then(Value::as_u64),
+            query_seq: args.get("query").and_then(Value::as_u64),
+            create_time: args.get("createTime").and_then(Value::as_i64),
+            tid: args
+                .get("tid")
+                .and_then(Value::as_u64)
+                .and_then(|t| u32::try_from(t).ok()),
+            thread_action_kind: match args
+                .get("action")
+                .and_then(|a| a.get("kind"))
+                .and_then(Value::as_str)
+            {
+                Some("cpuSets") => Some("cpuSets"),
+                Some("priority") => Some("priority"),
+                Some("boost") => Some("boost"),
+                Some("ideal") => Some("ideal"),
+                Some("suspend") => Some("suspend"),
+                Some("resume") => Some("resume"),
+                Some("terminate") => Some("terminate"),
+                _ => None,
+            },
+            window_action: match args.get("action").and_then(Value::as_str) {
+                Some("toggleTopmost") => Some("toggleTopmost"),
+                Some("center") => Some("center"),
+                _ => None,
+            },
+            resume: args.get("resume").and_then(Value::as_bool).unwrap_or(false),
+            tree: args.get("tree").and_then(Value::as_bool).unwrap_or(false),
+            vram_release: false,
         }
     }
 }
@@ -413,7 +312,6 @@ pub enum BatchOperation {
     SetEfficiencyMode(bool),
     SetIoPriority(IoPriority),
     SetMemoryPriority(MemoryPriority),
-    SetCpuSets(CpuSets),
     SetSuspended(bool),
 }
 
@@ -426,7 +324,6 @@ impl BatchOperation {
             Self::SetEfficiencyMode(_) => "set_efficiency_mode",
             Self::SetIoPriority(_) => "set_io_priority",
             Self::SetMemoryPriority(_) => "set_memory_priority",
-            Self::SetCpuSets(_) => "set_cpu_sets",
             Self::SetSuspended(_) => "set_suspended",
         }
     }
@@ -453,9 +350,6 @@ impl BatchOperation {
                     .map(Self::SetMemoryPriority)
                     .map_err(|_| invalid())
             }
-            "set_cpu_sets" => serde_json::from_value(priority.cloned().unwrap_or(Value::Null))
-                .map(Self::SetCpuSets)
-                .map_err(|_| invalid()),
             "set_suspended" => Ok(Self::SetSuspended(on.unwrap_or(false))),
             _ => Err(invalid()),
         }
@@ -585,6 +479,8 @@ pub enum AppCommand {
     ManageTaskManager {
         action: argus_service::taskmgr::ManageTaskmgrAction,
     },
+    TaskManagerReady,
+    AppInfo,
     SetInterval {
         ms: u64,
     },
@@ -593,13 +489,8 @@ pub enum AppCommand {
     },
     ProcessDetails {
         pid: u32,
-        create_time: Option<i64>,
         path: Option<String>,
     },
-    CheckSignature {
-        path: String,
-    },
-    InspectProcess(argus_core::inspector::Request),
     DiskDetails {
         index: u32,
     },
@@ -607,6 +498,39 @@ pub enum AppCommand {
         pid: u32,
         create_time: i64,
         force: bool,
+    },
+    KillProcessTree {
+        pid: u32,
+        create_time: i64,
+    },
+    SetPriority {
+        pid: u32,
+        create_time: i64,
+        priority: Priority,
+    },
+    SetEfficiencyMode {
+        pid: u32,
+        create_time: i64,
+        on: bool,
+    },
+    SetIoPriority {
+        pid: u32,
+        create_time: i64,
+        priority: IoPriority,
+    },
+    SetMemoryPriority {
+        pid: u32,
+        create_time: i64,
+        priority: MemoryPriority,
+    },
+    SetSuspended {
+        pid: u32,
+        create_time: i64,
+        suspend: bool,
+    },
+    TrimWorkingSet {
+        pid: u32,
+        create_time: i64,
     },
     CreateDump {
         pid: u32,
@@ -620,10 +544,6 @@ pub enum AppCommand {
     ControlProcessWindow {
         pid: u32,
         create_time: i64,
-        /// The window to act on (the one the menu showed), as a handle; a
-        /// test control may leave it out to act on the process's front-most
-        /// taskbar window.
-        window: Option<isize>,
         action: WindowAction,
     },
     RevealInExplorer {
@@ -666,14 +586,10 @@ pub enum AppCommand {
     SetCloseToTray {
         enabled: bool,
     },
-    SetAiAccess {
-        enabled: bool,
+    SetTray {
+        icon: Option<TrayIcon>,
+        visible: Option<bool>,
     },
-    AiAccessStatus,
-    SetTray(TrayPatch),
-    SetDesktopMonitor(DesktopMonitorPatch),
-    SetTaskbarMonitor(TaskbarMonitorPatch),
-    SetThresholds(ThresholdsPatch),
     SetBackgroundIntervals {
         minimized: u64,
         tray: u64,
@@ -747,9 +663,6 @@ pub enum AppCommand {
     HistoryOpenDir,
     SetKernelSensors {
         enabled: bool,
-        /// The user agreed to replace a PawnIO registration other software
-        /// made (`AppReply::SensorDriverForeign`).
-        replace: bool,
     },
     ClearHistory,
     Quit,
@@ -766,25 +679,13 @@ pub enum AppCommand {
         version: String,
     },
     OpenSensorDriverPage,
-    OpenHomepage,
     OpenRepository,
-    OpenDownloadPage,
+    OpenUpstreamRepository,
     OpenProjectPage {
         page: String,
     },
-    /// The guide's section on resolving an error a card shows.
-    OpenHelp {
-        help: crate::help::Help,
-    },
     OpenLatestRelease,
-    OpenCommunity,
-    OpenChannel,
     OpenLogDir,
-    PortableCleanup {
-        delete_data: bool,
-    },
-    RevealPortableAndQuit,
-    OpenWindowsAppsSettings,
     ListServices,
     ControlService {
         name: String,
@@ -824,19 +725,139 @@ pub enum AppCommand {
         folder: bool,
         task: Option<bool>,
     },
+    DpcStart,
+    DpcStop,
+    DpcPoll,
+    DpcModules,
+    MemoryTimingSnapshot,
+    DpcClear,
+    DpcSetThresholds {
+        thresholds: DpcThresholds,
+    },
+    DpcSetBackground {
+        enabled: bool,
+    },
+    DpcSetWindowActive {
+        active: bool,
+    },
+    DpcTweaksStatus,
+    ApplyDpcTweaks {
+        targets: DpcTweakTargets,
+    },
+    RevertDpcTweaks,
+    GovernorState,
+    SaveGovernorProfile {
+        profile: GovernorProfile,
+    },
+    SetGovernorProfile {
+        profile: usize,
+    },
+    ImportGovernorProfile {
+        path: Option<String>,
+    },
+    ExportGovernorProfile {
+        path: Option<String>,
+    },
     ExportConfig {
-        path: PathBuf,
-        preferences: Preferences,
+        path: Option<String>,
     },
-    ReadConfigImport {
-        path: PathBuf,
+    ImportConfig {
+        path: Option<String>,
     },
-    ApplyImportedSettings {
-        settings: Box<Settings>,
+    SetGamemode {
+        enabled: bool,
     },
-    FinishConfigImport {
-        previous_settings: Box<Settings>,
-        prefs_write: std::sync::mpsc::Receiver<std::io::Result<()>>,
+    ToggleGamemode,
+    SetGamemodeActions {
+        on_enable: Vec<LaunchAction>,
+        on_disable: Vec<LaunchAction>,
+    },
+    SetGamemodeHotkey {
+        hotkey: String,
+    },
+    SetGamemodeHotkeyEnabled {
+        enabled: bool,
+    },
+    SetProBalance {
+        config: ProBalanceConfig,
+    },
+    SetMemoryGuard {
+        config: MemoryGuardConfig,
+    },
+    CleanMemory {
+        preset: MemoryCleanPreset,
+        targets: MemoryCleanTargets,
+        trigger: String,
+    },
+    SetMemoryCleanerConfig {
+        prefs: MemoryCleanerPrefs,
+    },
+    SetMemoryHotkey {
+        hotkey: String,
+    },
+    SetMemoryHotkeyEnabled {
+        enabled: bool,
+    },
+    SetGovernorDryRun {
+        dry_run: bool,
+    },
+    SyncBlockedPrograms {
+        blocked: Vec<String>,
+    },
+    ClearGovernanceEvents,
+    XlstOpenMain,
+    XlstOpenGamemode,
+    XlstCleanMemory,
+    CpuTopology,
+    SchedulingState {
+        pid: u32,
+        create_time: i64,
+    },
+    SetScheduling {
+        pid: u32,
+        create_time: i64,
+        change: SchedulingChange,
+    },
+    SuspendProcess {
+        pid: u32,
+        create_time: i64,
+        resume: bool,
+        tree: bool,
+    },
+    ProcessThreads {
+        pid: u32,
+        create_time: i64,
+    },
+    WaitChains {
+        pid: u32,
+        create_time: i64,
+    },
+    ProcessModules {
+        pid: u32,
+        create_time: i64,
+    },
+    ProcessMemoryMap {
+        pid: u32,
+        create_time: i64,
+    },
+    ProcessHandles {
+        pid: u32,
+        create_time: i64,
+    },
+    ProcessFiles {
+        pid: u32,
+        create_time: i64,
+    },
+    ThreadCpuSets {
+        pid: u32,
+        create_time: i64,
+        tid: u32,
+    },
+    ThreadAction {
+        pid: u32,
+        create_time: i64,
+        tid: u32,
+        action: ThreadAction,
     },
     ProcessBatch(ProcessBatchRequest),
 }
@@ -909,10 +930,6 @@ impl PendingCommand {
             _ => None,
         }
     }
-
-    pub fn is_setter(&self) -> bool {
-        self.command_name().starts_with("set_")
-    }
 }
 
 /// Strongly typed reply variants produced by [`AppCommand`] execution or `--test` `resolve`.
@@ -921,16 +938,16 @@ pub enum AppReply {
     Unit,
     DesktopShell(Option<crate::explorer::Identity>),
     TaskManagerStatus(argus_service::taskmgr::Status),
+    AppInfo(commands::AppInfo),
     ProcessDetails(ProcessDetails),
-    Signature(argus_core::Signature),
-    Inspection(argus_core::inspector::Report),
     DiskDetails(Box<DiskDetails>),
+    TreeKill(#[allow(dead_code)] TreeKillReport),
+    Priority(#[allow(dead_code)] Priority),
     Text(String),
     OptionalText(Option<String>),
     Settings(SettingsView),
     PrivilegedServiceStatus(ServiceStatus),
     AdministratorStatus(argus_service::admin::Status),
-    AiAccessStatus(argus_app::automation::AccessStatus),
     RuleStats(HashMap<String, RuleStats>),
     HistoryRange(Option<(i64, i64)>),
     Series(history::HistorySeries),
@@ -938,22 +955,36 @@ pub enum AppReply {
     HistoryChannels(Vec<history::HistoryChannel>),
     HistoryFrame(Option<history::HistoryFrame>),
     HistoryTable(history::HistoryTable),
-    HistoryUsage(argus_app::commands::HistoryUsageView),
+    HistoryUsage(commands::HistoryUsageView),
     WatchProcess(Option<WatchView>),
     UpdateStatus(UpdateStatus),
     Services(Vec<ServiceInfo>),
-    ServiceDeletion(argus_app::commands::ServiceDeletion),
+    ServiceDeletion(commands::ServiceDeletion),
     Startup(Vec<StartupItem>),
     Connections(Vec<Connection>),
     LockReport(LockReport),
+    DpcSessionState(DpcSessionState),
+    DpcPoll(Box<DpcPoll>),
+    DpcModules(Vec<DpcModule>),
+    DpcTweaks(Vec<DpcTweakState>),
+    DpcTweakReport(Box<DpcTweakReport>),
+    MemoryTimings(Box<argus_core::hardware::memory_timing::MemoryTimingReport>),
+    GovernorState(Box<GovernorStateView>),
+    OptionalGovernorState(Option<Box<GovernorStateView>>),
+    Bool(bool),
+    GamemodeToggle(Box<commands::GamemodeToggleReply>),
+    CpuTopology(Box<CpuTopology>),
+    SchedulingState(Box<SchedulingState>),
+    ProcessThreads(Vec<ThreadRow>),
+    WaitChains(Box<WaitChainReport>),
+    ProcessModules(Vec<ProcessModule>),
+    ProcessMemoryMap(Box<MemoryMapReport>),
+    ProcessHandles(ProcessHandleReport),
+    ProcessFiles(ProcessFileReport),
+    ReclaimedBytes(u64),
+    MemoryClean(Box<MemoryCleanReport>),
+    ThreadCpuSets(Vec<u32>),
     Batch(BatchReply),
-    /// Preparing the kernel sensors stopped at a PawnIO registration other
-    /// software made outside the official folders: the message, and the card
-    /// asks whether to replace it.
-    SensorDriverForeign(String),
-    ImportedConfig(Box<ImportedConfig>),
-    SettingsBackup(Box<Settings>),
-    PortableCleanup(crate::portable_cleanup::PortableCleanupReport),
 }
 
 impl AppReply {
@@ -965,13 +996,14 @@ impl AppReply {
             Self::TaskManagerStatus(v) => {
                 serde_json::to_value(v).expect("serializable taskmgr status")
             }
+            Self::AppInfo(v) => serde_json::to_value(v).expect("serializable app info"),
             Self::ProcessDetails(v) => {
                 serde_json::to_value(v).expect("serializable process details")
             }
-            Self::Signature(v) => serde_json::to_value(v).expect("serializable signature"),
-            Self::Inspection(v) => serde_json::to_value(v).expect("serializable inspection"),
             Self::DiskDetails(v) => serde_json::to_value(v).expect("serializable disk details"),
-            Self::Text(v) | Self::SensorDriverForeign(v) => Value::String(v),
+            Self::TreeKill(v) => serde_json::to_value(v).expect("serializable tree kill report"),
+            Self::Priority(v) => serde_json::to_value(v).expect("serializable priority"),
+            Self::Text(v) => Value::String(v),
             Self::OptionalText(v) => serde_json::to_value(v).expect("serializable optional text"),
             Self::Settings(v) => serde_json::to_value(v).expect("serializable settings view"),
             Self::PrivilegedServiceStatus(v) => {
@@ -979,9 +1011,6 @@ impl AppReply {
             }
             Self::AdministratorStatus(v) => {
                 serde_json::to_value(v).expect("serializable admin status")
-            }
-            Self::AiAccessStatus(v) => {
-                serde_json::to_value(v).expect("serializable AI access status")
             }
             Self::RuleStats(v) => serde_json::to_value(v).expect("serializable rule stats"),
             Self::HistoryRange(v) => serde_json::to_value(v).expect("serializable history range"),
@@ -1002,12 +1031,48 @@ impl AppReply {
             Self::Startup(v) => serde_json::to_value(v).expect("serializable startup items"),
             Self::Connections(v) => serde_json::to_value(v).expect("serializable connections"),
             Self::LockReport(v) => serde_json::to_value(v).expect("serializable lock report"),
-            Self::ImportedConfig(v) => json!({ "appVersion": v.app_version }),
-            Self::SettingsBackup(v) => {
-                serde_json::to_value(*v).expect("serializable settings backup")
+            Self::DpcSessionState(v) => serde_json::to_value(v).expect("serializable dpc state"),
+            Self::DpcPoll(v) => serde_json::to_value(v).expect("serializable dpc poll"),
+            Self::DpcModules(v) => serde_json::to_value(v).expect("serializable dpc modules"),
+            Self::DpcTweaks(v) => serde_json::to_value(v).expect("serializable dpc tweaks"),
+            Self::DpcTweakReport(v) => {
+                serde_json::to_value(v).expect("serializable dpc tweak report")
             }
-            Self::PortableCleanup(v) => {
-                serde_json::to_value(v).expect("serializable portable cleanup report")
+            Self::MemoryTimings(v) => serde_json::to_value(v).expect("serializable memory timings"),
+            Self::GovernorState(v) => serde_json::to_value(v).expect("serializable governor state"),
+            Self::OptionalGovernorState(v) => {
+                serde_json::to_value(v).expect("serializable optional governor state")
+            }
+            Self::Bool(v) => Value::Bool(v),
+            Self::GamemodeToggle(v) => {
+                serde_json::to_value(v).expect("serializable gamemode toggle")
+            }
+            Self::CpuTopology(v) => serde_json::to_value(v).expect("serializable cpu topology"),
+            Self::SchedulingState(v) => {
+                serde_json::to_value(v).expect("serializable scheduling state")
+            }
+            Self::ProcessThreads(v) => {
+                serde_json::to_value(v).expect("serializable process threads")
+            }
+            Self::WaitChains(v) => serde_json::to_value(v).expect("serializable wait chains"),
+            Self::ProcessModules(v) => {
+                serde_json::to_value(v).expect("serializable process modules")
+            }
+            Self::ProcessMemoryMap(v) => {
+                serde_json::to_value(v).expect("serializable process memory map")
+            }
+            Self::ProcessHandles(v) => {
+                serde_json::to_value(v).expect("serializable process handles")
+            }
+            Self::ProcessFiles(v) => serde_json::to_value(v).expect("serializable process files"),
+            Self::ReclaimedBytes(v) => {
+                serde_json::to_value(v).expect("serializable reclaimed bytes")
+            }
+            Self::MemoryClean(v) => {
+                serde_json::to_value(v).expect("serializable memory clean report")
+            }
+            Self::ThreadCpuSets(v) => {
+                serde_json::to_value(v).expect("serializable thread cpu sets")
             }
             Self::Batch(v) => json!({
                 "kind": v.kind,
@@ -1030,24 +1095,91 @@ impl AppReply {
         }
     }
 
+    /// Serializes variants that feed `Desktop::data` caches; returns `None` for uncached replies.
+    pub fn cache_value(&self) -> Option<Value> {
+        Some(match self {
+            Self::DesktopShell(v) => serde_json::to_value(v).expect("serializable desktop shell"),
+            Self::TaskManagerStatus(v) => {
+                serde_json::to_value(v).expect("serializable taskmgr status")
+            }
+            Self::AppInfo(v) => serde_json::to_value(v).expect("serializable app info"),
+            Self::ProcessDetails(v) => {
+                serde_json::to_value(v).expect("serializable process details")
+            }
+            Self::DiskDetails(v) => serde_json::to_value(v).expect("serializable disk details"),
+            Self::OptionalText(Some(v)) => Value::String(v.clone()),
+            Self::OptionalText(None) => Value::Null,
+            Self::Settings(v) => serde_json::to_value(v).expect("serializable settings view"),
+            Self::PrivilegedServiceStatus(v) => {
+                serde_json::to_value(v).expect("serializable service status")
+            }
+            Self::AdministratorStatus(v) => {
+                serde_json::to_value(v).expect("serializable admin status")
+            }
+            Self::RuleStats(v) => serde_json::to_value(v).expect("serializable rule stats"),
+            Self::HistoryUsage(v) => serde_json::to_value(v).expect("serializable history usage"),
+            Self::WatchProcess(v) => serde_json::to_value(v).expect("serializable watch view"),
+            Self::UpdateStatus(v) => serde_json::to_value(v).expect("serializable update status"),
+            Self::Services(v) => serde_json::to_value(v).expect("serializable services"),
+            Self::Startup(v) => serde_json::to_value(v).expect("serializable startup items"),
+            Self::LockReport(v) => serde_json::to_value(v).expect("serializable lock report"),
+            Self::GovernorState(v) => serde_json::to_value(v).expect("serializable governor state"),
+            Self::OptionalGovernorState(Some(v)) => {
+                serde_json::to_value(v).expect("serializable governor state")
+            }
+            Self::GamemodeToggle(v) => {
+                serde_json::to_value(&v.view).expect("serializable governor state")
+            }
+            Self::CpuTopology(v) => serde_json::to_value(v).expect("serializable cpu topology"),
+            Self::SchedulingState(v) => {
+                serde_json::to_value(v).expect("serializable scheduling state")
+            }
+            Self::ProcessThreads(v) => {
+                serde_json::to_value(v).expect("serializable process threads")
+            }
+            Self::WaitChains(v) => serde_json::to_value(v).expect("serializable wait chains"),
+            Self::ProcessModules(v) => {
+                serde_json::to_value(v).expect("serializable process modules")
+            }
+            Self::ProcessMemoryMap(v) => {
+                serde_json::to_value(v).expect("serializable process memory map")
+            }
+            Self::ProcessHandles(v) => {
+                serde_json::to_value(v).expect("serializable process handles")
+            }
+            Self::ProcessFiles(v) => serde_json::to_value(v).expect("serializable process files"),
+            Self::ReclaimedBytes(v) => {
+                serde_json::to_value(v).expect("serializable reclaimed bytes")
+            }
+            Self::MemoryClean(v) => {
+                serde_json::to_value(v).expect("serializable memory clean report")
+            }
+            Self::DpcTweaks(v) => serde_json::to_value(v).expect("serializable dpc tweaks"),
+            Self::DpcTweakReport(v) => {
+                serde_json::to_value(v).expect("serializable dpc tweak report")
+            }
+            Self::ThreadCpuSets(v) => {
+                serde_json::to_value(v).expect("serializable thread cpu sets")
+            }
+            _ => return None,
+        })
+    }
+
     /// ACL boundary deserializing `--test` `resolve` JSON payloads into typed replies.
     pub fn from_resolve(command: &str, value: Value) -> Result<Self, HostActionError> {
         let decode_err = || HostActionError::Message(argus_core::tr!("app.invalidRequest"));
         match command {
-            "inspect_process" => serde_json::from_value(value)
-                .map(Self::Inspection)
-                .map_err(|_| decode_err()),
             "desktop_shell" => serde_json::from_value(value)
                 .map(Self::DesktopShell)
                 .map_err(|_| decode_err()),
-            "process_details" => serde_json::from_value(value)
-                .map(Self::ProcessDetails)
-                .map_err(|_| decode_err()),
-            "check_signature" => serde_json::from_value(value)
-                .map(Self::Signature)
-                .map_err(|_| decode_err()),
             "disk_details" => serde_json::from_value::<DiskDetails>(value)
                 .map(|d| Self::DiskDetails(Box::new(d)))
+                .map_err(|_| decode_err()),
+            "kill_process_tree" => serde_json::from_value(value)
+                .map(Self::TreeKill)
+                .map_err(|_| decode_err()),
+            "set_priority" => serde_json::from_value(value)
+                .map(Self::Priority)
                 .map_err(|_| decode_err()),
             "create_dump" => serde_json::from_value(value)
                 .map(Self::Text)
@@ -1065,11 +1197,7 @@ impl AppReply {
             | "set_graphics_adapter"
             | "note_version_seen"
             | "set_close_to_tray"
-            | "set_ai_access"
             | "set_tray"
-            | "set_desktop_monitor"
-            | "set_taskbar_monitor"
-            | "set_thresholds"
             | "set_background_intervals"
             | "set_hotkey"
             | "set_hotkey_enabled"
@@ -1081,9 +1209,25 @@ impl AppReply {
             | "history_move"
             | "history_reset_dir"
             | "set_kernel_sensors"
+            | "set_dpc_thresholds"
+            | "set_dpc_background"
+            | "set_memory_cleaner_config"
+            | "set_memory_hotkey"
+            | "set_memory_hotkey_enabled"
             | "set_update_settings" => serde_json::from_value(value)
                 .map(Self::Settings)
                 .map_err(|_| decode_err()),
+            "clean_memory" => serde_json::from_value::<MemoryCleanReport>(value)
+                .map(|report| Self::MemoryClean(Box::new(report)))
+                .map_err(|_| decode_err()),
+            "dpc_tweaks_status" => serde_json::from_value::<Vec<DpcTweakState>>(value)
+                .map(Self::DpcTweaks)
+                .map_err(|_| decode_err()),
+            "apply_dpc_tweaks" | "revert_dpc_tweaks" => {
+                serde_json::from_value::<DpcTweakReport>(value)
+                    .map(|report| Self::DpcTweakReport(Box::new(report)))
+                    .map_err(|_| decode_err())
+            }
             "privileged_service_status" | "manage_privileged_service" => {
                 serde_json::from_value(value)
                     .map(Self::PrivilegedServiceStatus)
@@ -1091,9 +1235,6 @@ impl AppReply {
             }
             "administrator_status" | "set_administrator_mode" => serde_json::from_value(value)
                 .map(Self::AdministratorStatus)
-                .map_err(|_| decode_err()),
-            "ai_access_status" => serde_json::from_value(value)
-                .map(Self::AiAccessStatus)
                 .map_err(|_| decode_err()),
             "task_manager_status" | "manage_task_manager" => serde_json::from_value(value)
                 .map(Self::TaskManagerStatus)
@@ -1104,19 +1245,7 @@ impl AppReply {
             "history_channels" => serde_json::from_value(value)
                 .map(Self::HistoryChannels)
                 .map_err(|_| decode_err()),
-            "history_points" | "watch_points" => serde_json::from_value(value)
-                .map(Self::Series)
-                .map_err(|_| decode_err()),
-            "history_events" => serde_json::from_value(value)
-                .map(Self::HistoryEvents)
-                .map_err(|_| decode_err()),
-            // No frame at the moment asked for is told as null.
-            "history_frame" => serde_json::from_value(value)
-                .map(Self::HistoryFrame)
-                .map_err(|_| decode_err()),
-            "history_table" => serde_json::from_value(value)
-                .map(Self::HistoryTable)
-                .map_err(|_| decode_err()),
+            "history_frame" if value.is_null() => Ok(Self::HistoryFrame(None)),
             "watch_process" => serde_json::from_value(value)
                 .map(Self::WatchProcess)
                 .map_err(|_| decode_err()),
@@ -1138,16 +1267,90 @@ impl AppReply {
             "list_connections" => serde_json::from_value(value)
                 .map(Self::Connections)
                 .map_err(|_| decode_err()),
+            "dpc_start" => serde_json::from_value(value)
+                .map(Self::DpcSessionState)
+                .map_err(|_| decode_err()),
+            "dpc_poll" => serde_json::from_value::<DpcPoll>(value)
+                .map(|p| Self::DpcPoll(Box::new(p)))
+                .map_err(|_| decode_err()),
+            "dpc_modules" => serde_json::from_value(value)
+                .map(Self::DpcModules)
+                .map_err(|_| decode_err()),
+            "memory_timing_snapshot" => serde_json::from_value::<
+                argus_core::hardware::memory_timing::MemoryTimingReport,
+            >(value)
+            .map(|report| Self::MemoryTimings(Box::new(report)))
+            .map_err(|_| decode_err()),
+            "governor_state"
+            | "save_governor_profile"
+            | "set_governor_profile"
+            | "set_probalance"
+            | "set_memory_guard"
+            | "set_governor_dry_run"
+            | "sync_blocked_programs"
+            | "set_blocked_programs"
+            | "clear_governance_events"
+            | "set_gamemode_actions"
+            | "set_gamemode_hotkey"
+            | "set_gamemode_hotkey_enabled" => serde_json::from_value::<GovernorStateView>(value)
+                .map(|v| Self::GovernorState(Box::new(v)))
+                .map_err(|_| decode_err()),
+            "import_governor_profile" => {
+                if value.is_null() {
+                    Ok(Self::OptionalGovernorState(None))
+                } else {
+                    serde_json::from_value::<GovernorStateView>(value)
+                        .map(|v| Self::OptionalGovernorState(Some(Box::new(v))))
+                        .map_err(|_| decode_err())
+                }
+            }
+            "export_governor_profile" => serde_json::from_value(value)
+                .map(Self::Bool)
+                .map_err(|_| decode_err()),
+            "set_gamemode" | "toggle_gamemode" => {
+                serde_json::from_value::<commands::GamemodeToggleReply>(value)
+                    .map(|v| Self::GamemodeToggle(Box::new(v)))
+                    .map_err(|_| decode_err())
+            }
+            "cpu_topology" => serde_json::from_value::<CpuTopology>(value)
+                .map(|v| Self::CpuTopology(Box::new(v)))
+                .map_err(|_| decode_err()),
+            "scheduling_state" => serde_json::from_value::<SchedulingState>(value)
+                .map(|v| Self::SchedulingState(Box::new(v)))
+                .map_err(|_| decode_err()),
+            "process_threads" => serde_json::from_value(value)
+                .map(Self::ProcessThreads)
+                .map_err(|_| decode_err()),
+            "wait_chains" => serde_json::from_value::<WaitChainReport>(value)
+                .map(|v| Self::WaitChains(Box::new(v)))
+                .map_err(|_| decode_err()),
+            "process_modules" => serde_json::from_value(value)
+                .map(Self::ProcessModules)
+                .map_err(|_| decode_err()),
+            "process_memory_map" => serde_json::from_value::<MemoryMapReport>(value)
+                .map(|v| Self::ProcessMemoryMap(Box::new(v)))
+                .map_err(|_| decode_err()),
+            "process_handles" => serde_json::from_value::<ProcessHandleReport>(value)
+                .map(Self::ProcessHandles)
+                .map_err(|_| decode_err()),
+            "process_files" => serde_json::from_value::<ProcessFileReport>(value)
+                .map(Self::ProcessFiles)
+                .map_err(|_| decode_err()),
+            "trim_working_set" => serde_json::from_value(value)
+                .map(Self::ReclaimedBytes)
+                .map_err(|_| decode_err()),
+            "thread_cpu_sets" => serde_json::from_value(value)
+                .map(Self::ThreadCpuSets)
+                .map_err(|_| decode_err()),
             "batch" => BatchReply::from_resolve(value).map(Self::Batch),
-            "rule_stats" => serde_json::from_value(value)
-                .map(Self::RuleStats)
-                .map_err(|_| decode_err()),
-            "history_usage" => serde_json::from_value(value)
-                .map(Self::HistoryUsage)
-                .map_err(|_| decode_err()),
-            "portable_cleanup" => serde_json::from_value(value)
-                .map(Self::PortableCleanup)
-                .map_err(|_| decode_err()),
+            // Replies whose types only serialize: there is nothing to read
+            // one back with. Refused, where the payload would be dropped and
+            // the command complete as if it had answered nothing.
+            "app_info" | "process_details" | "rule_stats" | "history_points" | "watch_points"
+            | "history_events" | "history_frame" | "history_table" | "history_usage" => {
+                log::warn!("resolve: the reply of {command} cannot be read from JSON");
+                Err(decode_err())
+            }
             // A command that answers nothing. One given a payload is either
             // misnamed in the step file or missing above.
             _ if value.is_null() => Ok(Self::Unit),
@@ -1170,13 +1373,20 @@ impl AppCommand {
             Self::TaskManagerStatus => "task_manager_status",
             Self::OpenNativeTaskManager => "open_native_task_manager",
             Self::ManageTaskManager { .. } => "manage_task_manager",
+            Self::TaskManagerReady => "task_manager_ready",
+            Self::AppInfo => "app_info",
             Self::SetInterval { .. } => "set_interval",
             Self::SetPaused { .. } => "set_paused",
             Self::ProcessDetails { .. } => "process_details",
-            Self::CheckSignature { .. } => "check_signature",
-            Self::InspectProcess(_) => "inspect_process",
             Self::DiskDetails { .. } => "disk_details",
             Self::KillProcess { .. } => "kill_process",
+            Self::KillProcessTree { .. } => "kill_process_tree",
+            Self::SetPriority { .. } => "set_priority",
+            Self::SetEfficiencyMode { .. } => "set_efficiency_mode",
+            Self::SetIoPriority { .. } => "set_io_priority",
+            Self::SetMemoryPriority { .. } => "set_memory_priority",
+            Self::SetSuspended { .. } => "set_suspended",
+            Self::TrimWorkingSet { .. } => "trim_working_set",
             Self::CreateDump { .. } => "create_dump",
             Self::RegisteredDebugger => "registered_debugger",
             Self::DebugProcess { .. } => "debug_process",
@@ -1197,12 +1407,7 @@ impl AppCommand {
             Self::SetGraphicsAdapter { .. } => "set_graphics_adapter",
             Self::NoteVersionSeen => "note_version_seen",
             Self::SetCloseToTray { .. } => "set_close_to_tray",
-            Self::SetAiAccess { .. } => "set_ai_access",
-            Self::AiAccessStatus => "ai_access_status",
-            Self::SetTray(_) => "set_tray",
-            Self::SetDesktopMonitor(_) => "set_desktop_monitor",
-            Self::SetTaskbarMonitor(_) => "set_taskbar_monitor",
-            Self::SetThresholds(_) => "set_thresholds",
+            Self::SetTray { .. } => "set_tray",
             Self::SetBackgroundIntervals { .. } => "set_background_intervals",
             Self::SetHotkey { .. } => "set_hotkey",
             Self::SetHotkeyEnabled { .. } => "set_hotkey_enabled",
@@ -1234,18 +1439,11 @@ impl AppCommand {
             Self::SetUpdateSettings { .. } => "set_update_settings",
             Self::OpenReleasePage { .. } => "open_release_page",
             Self::OpenSensorDriverPage => "open_sensor_driver_page",
-            Self::OpenHomepage => "open_homepage",
             Self::OpenRepository => "open_repository",
-            Self::OpenDownloadPage => "open_download_page",
+            Self::OpenUpstreamRepository => "open_upstream_repository",
             Self::OpenProjectPage { .. } => "open_project_page",
-            Self::OpenHelp { .. } => "open_help",
             Self::OpenLatestRelease => "open_latest_release",
-            Self::OpenCommunity => "open_community",
-            Self::OpenChannel => "open_channel",
             Self::OpenLogDir => "open_log_dir",
-            Self::PortableCleanup { .. } => "portable_cleanup",
-            Self::RevealPortableAndQuit => "reveal_portable_and_quit",
-            Self::OpenWindowsAppsSettings => "open_windows_apps_settings",
             Self::ListServices => "list_services",
             Self::ControlService { .. } => "control_service",
             Self::SetServiceStartType { .. } => "set_service_start_type",
@@ -1259,10 +1457,54 @@ impl AppCommand {
             Self::CloseConnection { .. } => "close_connection",
             Self::FindLockers { .. } => "find_lockers",
             Self::PickPath { .. } => "pick_path",
+            Self::DpcStart => "dpc_start",
+            Self::DpcStop => "dpc_stop",
+            Self::DpcPoll => "dpc_poll",
+            Self::DpcModules => "dpc_modules",
+            Self::MemoryTimingSnapshot => "memory_timing_snapshot",
+            Self::DpcClear => "dpc_clear",
+            Self::DpcSetThresholds { .. } => "set_dpc_thresholds",
+            Self::DpcSetBackground { .. } => "set_dpc_background",
+            Self::DpcSetWindowActive { .. } => "dpc_set_window_active",
+            Self::DpcTweaksStatus => "dpc_tweaks_status",
+            Self::ApplyDpcTweaks { .. } => "apply_dpc_tweaks",
+            Self::RevertDpcTweaks => "revert_dpc_tweaks",
+            Self::GovernorState => "governor_state",
+            Self::SaveGovernorProfile { .. } => "save_governor_profile",
+            Self::SetGovernorProfile { .. } => "set_governor_profile",
+            Self::ImportGovernorProfile { .. } => "import_governor_profile",
+            Self::ExportGovernorProfile { .. } => "export_governor_profile",
             Self::ExportConfig { .. } => "export_config",
-            Self::ReadConfigImport { .. } => "read_config_import",
-            Self::ApplyImportedSettings { .. } => "apply_imported_settings",
-            Self::FinishConfigImport { .. } => "finish_config_import",
+            Self::ImportConfig { .. } => "import_config",
+            Self::SetGamemode { .. } => "set_gamemode",
+            Self::ToggleGamemode => "toggle_gamemode",
+            Self::SetGamemodeActions { .. } => "set_gamemode_actions",
+            Self::SetGamemodeHotkey { .. } => "set_gamemode_hotkey",
+            Self::SetGamemodeHotkeyEnabled { .. } => "set_gamemode_hotkey_enabled",
+            Self::SetProBalance { .. } => "set_probalance",
+            Self::SetMemoryGuard { .. } => "set_memory_guard",
+            Self::CleanMemory { .. } => "clean_memory",
+            Self::SetMemoryCleanerConfig { .. } => "set_memory_cleaner_config",
+            Self::SetMemoryHotkey { .. } => "set_memory_hotkey",
+            Self::SetMemoryHotkeyEnabled { .. } => "set_memory_hotkey_enabled",
+            Self::SetGovernorDryRun { .. } => "set_governor_dry_run",
+            Self::SyncBlockedPrograms { .. } => "sync_blocked_programs",
+            Self::ClearGovernanceEvents => "clear_governance_events",
+            Self::XlstOpenMain => "xlst_open_main",
+            Self::XlstOpenGamemode => "xlst_open_gamemode",
+            Self::XlstCleanMemory => "xlst_clean_memory",
+            Self::CpuTopology => "cpu_topology",
+            Self::SchedulingState { .. } => "scheduling_state",
+            Self::SetScheduling { .. } => "set_scheduling",
+            Self::SuspendProcess { .. } => "suspend_process",
+            Self::ProcessThreads { .. } => "process_threads",
+            Self::WaitChains { .. } => "wait_chains",
+            Self::ProcessModules { .. } => "process_modules",
+            Self::ProcessMemoryMap { .. } => "process_memory_map",
+            Self::ProcessHandles { .. } => "process_handles",
+            Self::ProcessFiles { .. } => "process_files",
+            Self::ThreadCpuSets { .. } => "thread_cpu_sets",
+            Self::ThreadAction { .. } => "thread_action",
             Self::ProcessBatch(_) => "batch",
         }
     }
@@ -1271,20 +1513,43 @@ impl AppCommand {
         matches!(
             self,
             Self::GetSettings
+                | Self::GovernorState
+                | Self::AppInfo
                 | Self::SetTheme { .. }
                 | Self::SetLanguage { .. }
                 | Self::SetInterval { .. }
                 | Self::SetPaused { .. }
                 | Self::SetHotkey { .. }
                 | Self::SetHotkeyEnabled { .. }
+                | Self::SetGamemodeHotkey { .. }
+                | Self::SetGamemodeHotkeyEnabled { .. }
+                | Self::SetMemoryHotkey { .. }
+                | Self::SetMemoryHotkeyEnabled { .. }
                 | Self::SuspendHotkey
                 | Self::ResumeHotkey
                 | Self::Quit
+                | Self::TaskManagerReady
         )
     }
 
     pub fn is_setter(&self) -> bool {
         self.command_name().starts_with("set_")
+            || matches!(
+                self,
+                Self::SaveGovernorProfile { .. }
+                    | Self::ImportGovernorProfile { .. }
+                    | Self::ExportGovernorProfile { .. }
+                    | Self::ImportConfig { .. }
+                    | Self::ToggleGamemode
+                    | Self::SuspendProcess { .. }
+                    | Self::TrimWorkingSet { .. }
+                    | Self::CleanMemory { .. }
+                    | Self::ApplyDpcTweaks { .. }
+                    | Self::RevertDpcTweaks
+                    | Self::SyncBlockedPrograms { .. }
+                    | Self::ClearGovernanceEvents
+                    | Self::ThreadAction { .. }
+            )
     }
 }
 
@@ -1321,19 +1586,25 @@ pub enum UiCommand {
     ControlProcessWindow {
         pid: u32,
         create_time: i64,
-        /// The handle of the window the menu showed: the action goes to that
-        /// window only, never to another of the process's windows.
-        window: isize,
         action: WindowAction,
+        name: Option<String>,
+    },
+    SuspendProcess {
+        pid: u32,
+        create_time: i64,
+        resume: bool,
+        tree: bool,
+        name: Option<String>,
+    },
+    TrimWorkingSet {
+        pid: u32,
+        create_time: i64,
         name: Option<String>,
     },
     OpenUserAccounts,
     SetTheme {
         theme: Theme,
     },
-    SetTray(TrayPatch),
-    SetDesktopMonitor(DesktopMonitorPatch),
-    SetTaskbarMonitor(TaskbarMonitorPatch),
 }
 
 impl UiCommand {
@@ -1345,14 +1616,9 @@ impl UiCommand {
                 action,
                 display,
             } => (
-                AppCommand::ControlService {
-                    name: name.clone(),
-                    action,
-                },
+                AppCommand::ControlService { name, action },
                 RequestMeta {
-                    target_name: Some(name),
                     display,
-                    service_action: Some(action),
                     ..Default::default()
                 },
             ),
@@ -1362,21 +1628,20 @@ impl UiCommand {
                 display,
                 registry_start_type_allowed,
             } => (
-                AppCommand::SetServiceStartType {
-                    name: name.clone(),
-                    start_type,
-                },
+                AppCommand::SetServiceStartType { name, start_type },
                 RequestMeta {
-                    target_name: Some(name),
                     display,
                     registry_start_type_allowed,
                     ..Default::default()
                 },
             ),
-            Self::SetStartupEnabled { id, enabled, name } => {
-                let meta = RequestMeta::startup(&id, name);
-                (AppCommand::SetStartupEnabled { id, enabled }, meta)
-            }
+            Self::SetStartupEnabled { id, enabled, name } => (
+                AppCommand::SetStartupEnabled { id, enabled },
+                RequestMeta {
+                    target_name: name,
+                    ..Default::default()
+                },
+            ),
             Self::RevealInExplorer { path } => (
                 AppCommand::RevealInExplorer { path },
                 RequestMeta::default(),
@@ -1386,35 +1651,24 @@ impl UiCommand {
                 local_port,
                 remote_address,
                 remote_port,
-            } => {
-                let connection = Some((
-                    endpoint(&local_address, local_port),
-                    endpoint(&remote_address, remote_port),
-                ));
-                (
-                    AppCommand::CloseConnection {
-                        local_address,
-                        local_port,
-                        remote_address,
-                        remote_port,
-                    },
-                    RequestMeta {
-                        connection,
-                        ..Default::default()
-                    },
-                )
-            }
+            } => (
+                AppCommand::CloseConnection {
+                    local_address,
+                    local_port,
+                    remote_address,
+                    remote_port,
+                },
+                RequestMeta::default(),
+            ),
             Self::ControlProcessWindow {
                 pid,
                 create_time,
-                window,
                 action,
                 name,
             } => (
                 AppCommand::ControlProcessWindow {
                     pid,
                     create_time,
-                    window: Some(window),
                     action,
                 },
                 RequestMeta {
@@ -1423,14 +1677,40 @@ impl UiCommand {
                 },
             ),
             Self::OpenUserAccounts => (AppCommand::OpenUserAccounts, RequestMeta::default()),
+            Self::SuspendProcess {
+                pid,
+                create_time,
+                resume,
+                tree,
+                name,
+            } => (
+                AppCommand::SuspendProcess {
+                    pid,
+                    create_time,
+                    resume,
+                    tree,
+                },
+                RequestMeta {
+                    target_name: name,
+                    create_time: Some(create_time),
+                    resume,
+                    tree,
+                    ..Default::default()
+                },
+            ),
+            Self::TrimWorkingSet {
+                pid,
+                create_time,
+                name,
+            } => (
+                AppCommand::TrimWorkingSet { pid, create_time },
+                RequestMeta {
+                    target_name: name,
+                    create_time: Some(create_time),
+                    ..Default::default()
+                },
+            ),
             Self::SetTheme { theme } => (AppCommand::SetTheme { theme }, RequestMeta::default()),
-            Self::SetTray(patch) => (AppCommand::SetTray(patch), RequestMeta::default()),
-            Self::SetDesktopMonitor(patch) => {
-                (AppCommand::SetDesktopMonitor(patch), RequestMeta::default())
-            }
-            Self::SetTaskbarMonitor(patch) => {
-                (AppCommand::SetTaskbarMonitor(patch), RequestMeta::default())
-            }
         }
     }
 }
@@ -1440,6 +1720,9 @@ impl AppCommand {
         matches!(
             self,
             Self::GetSettings
+                | Self::GovernorState
+                | Self::CpuTopology
+                | Self::AppInfo
                 | Self::SetInterval { .. }
                 | Self::SetPaused { .. }
                 | Self::UpdateStatus
@@ -1447,9 +1730,14 @@ impl AppCommand {
                 | Self::SetLanguage { .. }
                 | Self::SetHardwareAcceleration { .. }
                 | Self::SetGraphicsAdapter { .. }
-                | Self::SetDesktopMonitor(_)
-                | Self::SetTaskbarMonitor(_)
-                | Self::SetThresholds(_)
+                | Self::SaveGovernorProfile { .. }
+                | Self::SetGovernorProfile { .. }
+                | Self::SetProBalance { .. }
+                | Self::SetMemoryGuard { .. }
+                | Self::ClearGovernanceEvents
+                | Self::SetGamemodeActions { .. }
+                | Self::SetGamemode { .. }
+                | Self::ToggleGamemode
         )
     }
 
@@ -1464,9 +1752,13 @@ impl AppCommand {
                 | Self::HistoryUsage
                 | Self::TaskManagerStatus
                 | Self::PrivilegedServiceStatus
-                | Self::AiAccessStatus
                 | Self::UpdateStatus
                 | Self::RuleStats
+                | Self::GovernorState
+                | Self::DpcPoll
+                | Self::DpcModules
+                | Self::DpcSetWindowActive { .. }
+                | Self::MemoryTimingSnapshot
         )
     }
 
@@ -1474,6 +1766,34 @@ impl AppCommand {
         match self {
             Self::KillProcess { pid, .. } => PendingCommand::Pid {
                 command: "kill_process",
+                pid: *pid,
+            },
+            Self::KillProcessTree { pid, .. } => PendingCommand::Pid {
+                command: "kill_process_tree",
+                pid: *pid,
+            },
+            Self::SetPriority { pid, .. } => PendingCommand::Pid {
+                command: "set_priority",
+                pid: *pid,
+            },
+            Self::SetEfficiencyMode { pid, .. } => PendingCommand::Pid {
+                command: "set_efficiency_mode",
+                pid: *pid,
+            },
+            Self::SetIoPriority { pid, .. } => PendingCommand::Pid {
+                command: "set_io_priority",
+                pid: *pid,
+            },
+            Self::SetMemoryPriority { pid, .. } => PendingCommand::Pid {
+                command: "set_memory_priority",
+                pid: *pid,
+            },
+            Self::SetSuspended { pid, .. } => PendingCommand::Pid {
+                command: "set_suspended",
+                pid: *pid,
+            },
+            Self::TrimWorkingSet { pid, .. } => PendingCommand::Pid {
+                command: "trim_working_set",
                 pid: *pid,
             },
             Self::CreateDump { pid, create_time } => PendingCommand::CreateDump {
@@ -1486,6 +1806,50 @@ impl AppCommand {
             },
             Self::ControlProcessWindow { pid, .. } => PendingCommand::Pid {
                 command: "control_process_window",
+                pid: *pid,
+            },
+            Self::SchedulingState { pid, .. } => PendingCommand::Pid {
+                command: "scheduling_state",
+                pid: *pid,
+            },
+            Self::SetScheduling { pid, .. } => PendingCommand::Pid {
+                command: "set_scheduling",
+                pid: *pid,
+            },
+            Self::SuspendProcess { pid, .. } => PendingCommand::Pid {
+                command: "suspend_process",
+                pid: *pid,
+            },
+            Self::ProcessThreads { pid, .. } => PendingCommand::Pid {
+                command: "process_threads",
+                pid: *pid,
+            },
+            Self::WaitChains { pid, .. } => PendingCommand::Pid {
+                command: "wait_chains",
+                pid: *pid,
+            },
+            Self::ProcessModules { pid, .. } => PendingCommand::Pid {
+                command: "process_modules",
+                pid: *pid,
+            },
+            Self::ProcessMemoryMap { pid, .. } => PendingCommand::Pid {
+                command: "process_memory_map",
+                pid: *pid,
+            },
+            Self::ProcessHandles { pid, .. } => PendingCommand::Pid {
+                command: "process_handles",
+                pid: *pid,
+            },
+            Self::ProcessFiles { pid, .. } => PendingCommand::Pid {
+                command: "process_files",
+                pid: *pid,
+            },
+            Self::ThreadCpuSets { pid, .. } => PendingCommand::Pid {
+                command: "thread_cpu_sets",
+                pid: *pid,
+            },
+            Self::ThreadAction { pid, .. } => PendingCommand::Pid {
+                command: "thread_action",
                 pid: *pid,
             },
             Self::WatchProcess { action } => PendingCommand::WatchProcess {
@@ -1561,7 +1925,6 @@ impl AppCommand {
             Self::ControlProcessWindow {
                 pid,
                 create_time,
-                window,
                 action,
             } => {
                 let mut map = json!({
@@ -1569,9 +1932,6 @@ impl AppCommand {
                     "createTime": create_time,
                     "action": action,
                 });
-                if let Some(window) = window {
-                    map["window"] = json!(window);
-                }
                 if let Some(name) = &meta.target_name {
                     map["name"] = Value::String(name.clone());
                 }
@@ -1582,6 +1942,34 @@ impl AppCommand {
                 create_time,
                 force,
             } => json!({ "pid": pid, "createTime": create_time, "force": force }),
+            Self::KillProcessTree { pid, create_time } => {
+                json!({ "pid": pid, "createTime": create_time })
+            }
+            Self::SetPriority {
+                pid,
+                create_time,
+                priority,
+            } => json!({ "pid": pid, "createTime": create_time, "priority": priority }),
+            Self::SetEfficiencyMode {
+                pid,
+                create_time,
+                on,
+            } => json!({ "pid": pid, "createTime": create_time, "on": on }),
+            Self::SetIoPriority {
+                pid,
+                create_time,
+                priority,
+            } => json!({ "pid": pid, "createTime": create_time, "priority": priority }),
+            Self::SetMemoryPriority {
+                pid,
+                create_time,
+                priority,
+            } => json!({ "pid": pid, "createTime": create_time, "priority": priority }),
+            Self::SetSuspended {
+                pid,
+                create_time,
+                suspend,
+            } => json!({ "pid": pid, "createTime": create_time, "suspend": suspend }),
             Self::CreateDump { pid, create_time } => {
                 json!({ "pid": pid, "createTime": create_time })
             }
@@ -1596,20 +1984,9 @@ impl AppCommand {
                 domain,
                 sessions,
             } => json!({ "user": user, "domain": domain, "sessions": sessions }),
-            Self::CheckSignature { path } => json!({ "path": path }),
             Self::ManageTaskManager { action } => json!({ "action": action }),
             Self::ManagePrivilegedService { action } => json!({ "action": action }),
-            Self::ProcessDetails {
-                pid,
-                create_time,
-                path,
-            } => match create_time {
-                Some(create_time) => {
-                    json!({ "pid": pid, "createTime": create_time, "path": path })
-                }
-                None => json!({ "pid": pid, "path": path }),
-            },
-            Self::InspectProcess(request) => json!({ "request": request }),
+            Self::ProcessDetails { pid, path } => json!({ "pid": pid, "path": path }),
             Self::DiskDetails { index } => json!({ "index": index }),
             Self::RevealInExplorer { path } => json!({ "path": path }),
             Self::SetAdministratorMode {
@@ -1621,14 +1998,13 @@ impl AppCommand {
             Self::SetWhatsNew { enabled }
             | Self::SetUpdateNotify { enabled }
             | Self::SetCloseToTray { enabled }
-            | Self::SetAiAccess { enabled }
             | Self::SetHotkeyEnabled { enabled }
             | Self::SetAutostart { enabled }
-            | Self::SetHistoryEnabled { enabled } => json!({ "enabled": enabled }),
-            Self::SetKernelSensors { enabled, replace } => {
-                json!({ "enabled": enabled, "replace": replace })
+            | Self::SetHistoryEnabled { enabled }
+            | Self::SetKernelSensors { enabled } => json!({ "enabled": enabled }),
+            Self::SetTray { icon, visible } => {
+                json!({ "icon": icon, "visible": visible })
             }
-            Self::SetTray(patch) => json!(patch),
             Self::SetBackgroundIntervals { minimized, tray } => {
                 json!({ "minimized": minimized, "tray": tray })
             }
@@ -1678,7 +2054,6 @@ impl AppCommand {
             } => json!({ "check": check, "channel": channel, "route": route, "proxy": proxy }),
             Self::OpenReleasePage { version } => json!({ "version": version }),
             Self::OpenProjectPage { page } => json!({ "page": page }),
-            Self::OpenHelp { help } => json!({ "help": help.name() }),
             Self::ControlService { name, action } => json!({ "name": name, "action": action }),
             Self::SetServiceStartType { name, start_type }
             | Self::SetServiceStartTypeRegistry { name, start_type } => {
@@ -1700,17 +2075,79 @@ impl AppCommand {
             }),
             Self::FindLockers { paths } => json!({ "paths": paths }),
             Self::PickPath { folder, task } => json!({ "folder": folder, "task": task }),
-            Self::PortableCleanup { delete_data } => json!({ "deleteData": delete_data }),
+            Self::DpcSetThresholds { thresholds } => json!({ "thresholds": thresholds }),
+            Self::DpcSetBackground { enabled } => json!({ "enabled": enabled }),
+            Self::DpcSetWindowActive { active } => json!({ "active": active }),
+            Self::SaveGovernorProfile { profile } => json!({ "profile": profile }),
+            Self::SetGovernorProfile { profile } => json!({ "profile": profile }),
+            Self::ImportGovernorProfile { path }
+            | Self::ExportGovernorProfile { path }
+            | Self::ExportConfig { path }
+            | Self::ImportConfig { path } => {
+                json!({ "path": path })
+            }
+            Self::SetGamemode { enabled } | Self::SetGamemodeHotkeyEnabled { enabled } => {
+                json!({ "enabled": enabled })
+            }
+            Self::SetGamemodeActions {
+                on_enable,
+                on_disable,
+            } => json!({ "onEnable": on_enable, "onDisable": on_disable }),
+            Self::SetGamemodeHotkey { hotkey } => json!({ "hotkey": hotkey }),
+            Self::SetProBalance { config } => json!({ "config": config }),
+            Self::SetMemoryGuard { config } => json!({ "config": config }),
+            Self::ApplyDpcTweaks { targets } => json!({ "targets": targets }),
+            Self::CleanMemory {
+                preset,
+                targets,
+                trigger,
+            } => json!({ "preset": preset, "targets": targets, "trigger": trigger }),
+            Self::SetMemoryCleanerConfig { prefs } => json!({ "prefs": prefs }),
+            Self::SetMemoryHotkey { hotkey } => json!({ "hotkey": hotkey }),
+            Self::SetMemoryHotkeyEnabled { enabled } => json!({ "enabled": enabled }),
+            Self::SetGovernorDryRun { dry_run } => json!({ "dryRun": dry_run }),
+            Self::SyncBlockedPrograms { blocked } => json!({ "blocked": blocked }),
+            Self::SchedulingState { pid, create_time }
+            | Self::ProcessThreads { pid, create_time }
+            | Self::WaitChains { pid, create_time }
+            | Self::ProcessModules { pid, create_time }
+            | Self::ProcessMemoryMap { pid, create_time }
+            | Self::ProcessHandles { pid, create_time }
+            | Self::ProcessFiles { pid, create_time }
+            | Self::TrimWorkingSet { pid, create_time } => {
+                json!({ "pid": pid, "createTime": create_time })
+            }
+            Self::SetScheduling {
+                pid,
+                create_time,
+                change,
+            } => json!({ "pid": pid, "createTime": create_time, "change": change }),
+            Self::SuspendProcess {
+                pid,
+                create_time,
+                resume,
+                tree,
+            } => {
+                json!({ "pid": pid, "createTime": create_time, "resume": resume, "tree": tree })
+            }
+            Self::ThreadCpuSets {
+                pid,
+                create_time,
+                tid,
+            } => json!({ "pid": pid, "createTime": create_time, "tid": tid }),
+            Self::ThreadAction {
+                pid,
+                create_time,
+                tid,
+                action,
+            } => {
+                json!({ "pid": pid, "createTime": create_time, "tid": tid, "action": action })
+            }
             _ => json!({}),
         }
     }
 
     /// ACL boundary deserializing `--test` `hold` / `resolve` JSON commands into typed `(AppCommand, RequestMeta)`.
-    ///
-    /// Only the commands a step file, a scenario or a script holds or
-    /// resolves are here, not every command: a test that needs another adds
-    /// its arm. A unit test reads the step files and refuses one that names a
-    /// command this cannot build.
     pub fn from_test_control(
         command: &str,
         args: &Value,
@@ -1730,12 +2167,34 @@ impl AppCommand {
         }
         let meta = RequestMeta::from_json(args);
         let cmd = match command {
-            "inspect_process" => Self::InspectProcess(arg_or_default(args, "request")),
+            "desktop_shell" => Self::DesktopShell,
+            "restart_explorer" => Self::RestartExplorer {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+            },
             "run_task" => Self::RunTask(arg_or_default(args, "options")),
+            "open_user_accounts" => Self::OpenUserAccounts,
             "sign_out_user" => Self::SignOutUser {
                 user: arg_or_default(args, "user"),
                 domain: arg_or_default(args, "domain"),
                 sessions: arg_or_default(args, "sessions"),
+            },
+            "task_manager_status" => Self::TaskManagerStatus,
+            "open_native_task_manager" => Self::OpenNativeTaskManager,
+            "manage_task_manager" => Self::ManageTaskManager {
+                action: arg(args, "action")?,
+            },
+            "task_manager_ready" => Self::TaskManagerReady,
+            "app_info" => Self::AppInfo,
+            "set_interval" => Self::SetInterval {
+                ms: arg(args, "ms")?,
+            },
+            "set_paused" => Self::SetPaused {
+                paused: arg(args, "paused")?,
+            },
+            "process_details" => Self::ProcessDetails {
+                pid: arg_or_default(args, "pid"),
+                path: arg_or_default(args, "path"),
             },
             "disk_details" => Self::DiskDetails {
                 index: arg_or_default(args, "index"),
@@ -1745,36 +2204,229 @@ impl AppCommand {
                 create_time: arg_or_default(args, "createTime"),
                 force: arg_or_default(args, "force"),
             },
+            "kill_process_tree" => Self::KillProcessTree {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+            },
+            "set_priority" => Self::SetPriority {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+                priority: args
+                    .get("priority")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or(Priority::Normal),
+            },
+            "set_efficiency_mode" => Self::SetEfficiencyMode {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+                on: arg_or_default(args, "on"),
+            },
+            "set_io_priority" => Self::SetIoPriority {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+                priority: args
+                    .get("priority")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or(IoPriority::Normal),
+            },
+            "set_memory_priority" => Self::SetMemoryPriority {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+                priority: args
+                    .get("priority")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or(MemoryPriority::Normal),
+            },
+            "set_suspended" => Self::SetSuspended {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+                suspend: arg_or_default(args, "suspend"),
+            },
+            "trim_working_set" => Self::TrimWorkingSet {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+            },
             "create_dump" => Self::CreateDump {
                 pid: arg_or_default(args, "pid"),
                 create_time: arg_or_default(args, "createTime"),
             },
             "registered_debugger" => Self::RegisteredDebugger,
+            "debug_process" => Self::DebugProcess {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+            },
             "control_process_window" => Self::ControlProcessWindow {
                 pid: arg_or_default(args, "pid"),
                 create_time: arg_or_default(args, "createTime"),
-                // Left out: the process's front-most taskbar window. A value
-                // that is not a handle is refused, not read as left out.
-                window: arg(args, "window")?,
                 action: args
                     .get("action")
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
                     .unwrap_or(WindowAction::BringToFront),
             },
+            "reveal_in_explorer" => Self::RevealInExplorer {
+                path: arg(args, "path")?,
+            },
+            "get_settings" => Self::GetSettings,
             "privileged_service_status" => Self::PrivilegedServiceStatus,
             "manage_privileged_service" => Self::ManagePrivilegedService {
                 action: arg(args, "action")?,
             },
-            "set_kernel_sensors" => Self::SetKernelSensors {
-                enabled: arg_or_default(args, "enabled"),
-                replace: arg_or_default(args, "replace"),
+            "set_language" => Self::SetLanguage {
+                language: arg(args, "language")?,
             },
+            "set_theme" => Self::SetTheme {
+                theme: arg(args, "theme")?,
+            },
+            "administrator_status" => Self::AdministratorStatus,
+            "set_administrator_mode" => Self::SetAdministratorMode {
+                enabled: arg(args, "enabled")?,
+                defer: arg(args, "defer")?,
+                repair: arg_or_default(args, "repair"),
+            },
+            "apply_administrator_mode" => Self::ApplyAdministratorMode,
+            "complete_onboarding" => Self::CompleteOnboarding {
+                version: arg(args, "version")?,
+            },
+            "set_whats_new" => Self::SetWhatsNew {
+                enabled: arg(args, "enabled")?,
+            },
+            "set_update_notify" => Self::SetUpdateNotify {
+                enabled: arg(args, "enabled")?,
+            },
+            "set_hardware_acceleration" => Self::SetHardwareAcceleration {
+                enabled: arg(args, "enabled")?,
+            },
+            "set_graphics_adapter" => Self::SetGraphicsAdapter {
+                adapter: arg(args, "adapter")?,
+            },
+            "note_version_seen" => Self::NoteVersionSeen,
+            "set_close_to_tray" => Self::SetCloseToTray {
+                enabled: arg(args, "enabled")?,
+            },
+            "set_tray" => Self::SetTray {
+                icon: arg_or_default(args, "icon"),
+                visible: arg_or_default(args, "visible"),
+            },
+            "set_background_intervals" => Self::SetBackgroundIntervals {
+                minimized: arg(args, "minimized")?,
+                tray: arg(args, "tray")?,
+            },
+            "set_hotkey" => Self::SetHotkey {
+                hotkey: arg(args, "hotkey")?,
+            },
+            "set_hotkey_enabled" => Self::SetHotkeyEnabled {
+                enabled: arg(args, "enabled")?,
+            },
+            "suspend_hotkey" => Self::SuspendHotkey,
+            "resume_hotkey" => Self::ResumeHotkey,
+            "set_autostart" => Self::SetAutostart {
+                enabled: arg(args, "enabled")?,
+            },
+            "set_rules" => Self::SetRules {
+                rules: arg(args, "rules")?,
+            },
+            "rule_stats" => Self::RuleStats,
+            "history_range" => Self::HistoryRange,
+            "history_points" => Self::HistoryPoints {
+                from: arg(args, "from")?,
+                to: arg(args, "to")?,
+                bucket: arg(args, "bucket")?,
+                origin: arg(args, "origin")?,
+                keys: arg(args, "keys")?,
+            },
+            "history_events" => Self::HistoryEvents {
+                from: arg(args, "from")?,
+                to: arg(args, "to")?,
+            },
+            "history_channels" => Self::HistoryChannels {
+                from: arg(args, "from")?,
+                to: arg(args, "to")?,
+            },
+            "history_frame" => Self::HistoryFrame {
+                ts: arg(args, "ts")?,
+            },
+            "history_table" => Self::HistoryTable {
+                from: arg(args, "from")?,
+                to: arg(args, "to")?,
+                trend: arg(args, "trend")?,
+                points: arg(args, "points")?,
+            },
+            "history_usage" => Self::HistoryUsage,
             "watch_process" => Self::WatchProcess {
                 action: arg(args, "action")?,
+            },
+            "watch_points" => Self::WatchPoints {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+                from: arg(args, "from")?,
+                to: arg(args, "to")?,
+                bucket: arg(args, "bucket")?,
+                origin: arg(args, "origin")?,
+                keys: arg(args, "keys")?,
+            },
+            "set_history_enabled" => Self::SetHistoryEnabled {
+                enabled: arg(args, "enabled")?,
+            },
+            "set_history_options" => Self::SetHistoryOptions {
+                options: arg(args, "options")?,
+            },
+            "history_move" => Self::HistoryMove {
+                dir: arg(args, "dir")?,
+                move_records: arg(args, "moveRecords")?,
+            },
+            "history_reset_dir" => Self::HistoryResetDir {
+                move_records: arg(args, "moveRecords")?,
+            },
+            "history_open_dir" => Self::HistoryOpenDir,
+            "set_kernel_sensors" => Self::SetKernelSensors {
+                enabled: arg(args, "enabled")?,
+            },
+            "clear_history" => Self::ClearHistory,
+            "quit" => Self::Quit,
+            "update_status" => Self::UpdateStatus,
+            "check_update" => Self::CheckUpdate,
+            "install_update" => Self::InstallUpdate,
+            "set_update_settings" => Self::SetUpdateSettings {
+                check: arg(args, "check")?,
+                channel: arg(args, "channel")?,
+                route: arg(args, "route")?,
+                proxy: arg(args, "proxy")?,
+            },
+            "open_release_page" => Self::OpenReleasePage {
+                version: arg(args, "version")?,
+            },
+            "open_sensor_driver_page" => Self::OpenSensorDriverPage,
+            "open_repository" => Self::OpenRepository,
+            "open_upstream_repository" => Self::OpenUpstreamRepository,
+            "open_project_page" => Self::OpenProjectPage {
+                page: arg(args, "page")?,
+            },
+            "open_latest_release" => Self::OpenLatestRelease,
+            "open_log_dir" => Self::OpenLogDir,
+            "list_services" => Self::ListServices,
+            "control_service" => Self::ControlService {
+                name: arg_or_default(args, "name"),
+                action: arg(args, "action")?,
+            },
+            "set_service_start_type" => Self::SetServiceStartType {
+                name: arg_or_default(args, "name"),
+                start_type: args
+                    .get("startType")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or(StartType::Manual),
             },
             "delete_service" => Self::DeleteService {
                 name: arg_or_default(args, "name"),
             },
+            "set_service_start_type_registry" => Self::SetServiceStartTypeRegistry {
+                name: arg_or_default(args, "name"),
+                start_type: args
+                    .get("startType")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or(StartType::Manual),
+            },
+            "open_services_console" => Self::OpenServicesConsole,
+            "list_startup" => Self::ListStartup,
             "set_startup_enabled" => Self::SetStartupEnabled {
                 id: arg_or_default(args, "id"),
                 enabled: arg_or_default(args, "enabled"),
@@ -1782,12 +2434,153 @@ impl AppCommand {
             "delete_startup_item" => Self::DeleteStartupItem {
                 id: arg_or_default(args, "id"),
             },
+            "list_connections" => Self::ListConnections,
+            "close_connection" => Self::CloseConnection {
+                local_address: arg_or_default(args, "localAddress"),
+                local_port: arg_or_default(args, "localPort"),
+                remote_address: arg_or_default(args, "remoteAddress"),
+                remote_port: arg_or_default(args, "remotePort"),
+            },
             "find_lockers" => Self::FindLockers {
                 paths: arg_or_default(args, "paths"),
             },
             "pick_path" => Self::PickPath {
                 folder: arg_or_default(args, "folder"),
                 task: arg_or_default(args, "task"),
+            },
+            "dpc_start" => Self::DpcStart,
+            "dpc_stop" => Self::DpcStop,
+            "dpc_poll" => Self::DpcPoll,
+            "dpc_modules" => Self::DpcModules,
+            "memory_timing_snapshot" => Self::MemoryTimingSnapshot,
+            "dpc_clear" => Self::DpcClear,
+            "set_dpc_thresholds" => Self::DpcSetThresholds {
+                thresholds: arg_or_default(args, "thresholds"),
+            },
+            "set_dpc_background" => Self::DpcSetBackground {
+                enabled: arg_or_default(args, "enabled"),
+            },
+            "dpc_set_window_active" => Self::DpcSetWindowActive {
+                active: arg_or_default(args, "active"),
+            },
+            "governor_state" => Self::GovernorState,
+            "save_governor_profile" => Self::SaveGovernorProfile {
+                profile: arg_or_default(args, "profile"),
+            },
+            "set_governor_profile" => Self::SetGovernorProfile {
+                profile: arg_or_default(args, "profile"),
+            },
+            "import_governor_profile" => Self::ImportGovernorProfile {
+                path: arg_or_default(args, "path"),
+            },
+            "export_governor_profile" | "save_governor_profile_as" => Self::ExportGovernorProfile {
+                path: arg_or_default(args, "path"),
+            },
+            "export_config" => Self::ExportConfig {
+                path: arg_or_default(args, "path"),
+            },
+            "import_config" => Self::ImportConfig {
+                path: arg_or_default(args, "path"),
+            },
+            "set_gamemode" => Self::SetGamemode {
+                enabled: arg_or_default(args, "enabled"),
+            },
+            "toggle_gamemode" => Self::ToggleGamemode,
+            "set_gamemode_actions" => Self::SetGamemodeActions {
+                on_enable: arg_or_default(args, "onEnable"),
+                on_disable: arg_or_default(args, "onDisable"),
+            },
+            "set_gamemode_hotkey" => Self::SetGamemodeHotkey {
+                hotkey: arg_or_default(args, "hotkey"),
+            },
+            "set_gamemode_hotkey_enabled" => Self::SetGamemodeHotkeyEnabled {
+                enabled: arg_or_default(args, "enabled"),
+            },
+            "set_probalance" => Self::SetProBalance {
+                config: arg_or_default(args, "config"),
+            },
+            "set_memory_guard" => Self::SetMemoryGuard {
+                config: arg_or_default(args, "config"),
+            },
+            "dpc_tweaks_status" => Self::DpcTweaksStatus,
+            "apply_dpc_tweaks" => Self::ApplyDpcTweaks {
+                targets: arg_or_default(args, "targets"),
+            },
+            "revert_dpc_tweaks" => Self::RevertDpcTweaks,
+            "clean_memory" => Self::CleanMemory {
+                preset: arg_or_default(args, "preset"),
+                targets: arg_or_default(args, "targets"),
+                trigger: arg_or_default(args, "trigger"),
+            },
+            "set_memory_cleaner_config" => Self::SetMemoryCleanerConfig {
+                prefs: arg_or_default(args, "prefs"),
+            },
+            "set_memory_hotkey" => Self::SetMemoryHotkey {
+                hotkey: arg_or_default(args, "hotkey"),
+            },
+            "set_memory_hotkey_enabled" => Self::SetMemoryHotkeyEnabled {
+                enabled: arg_or_default(args, "enabled"),
+            },
+            "set_governor_dry_run" => Self::SetGovernorDryRun {
+                dry_run: arg_or_default(args, "dryRun"),
+            },
+            "sync_blocked_programs" | "set_blocked_programs" => Self::SyncBlockedPrograms {
+                blocked: arg_or_default(args, "blocked"),
+            },
+            "clear_governance_events" => Self::ClearGovernanceEvents,
+            "xlst_open_main" => Self::XlstOpenMain,
+            "xlst_open_gamemode" => Self::XlstOpenGamemode,
+            "xlst_open_memory_clean" | "xlst_clean_memory" => Self::XlstCleanMemory,
+            "cpu_topology" => Self::CpuTopology,
+            "scheduling_state" => Self::SchedulingState {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+            },
+            "set_scheduling" => Self::SetScheduling {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+                change: arg(args, "change")?,
+            },
+            "suspend_process" | "set_process_suspension" => Self::SuspendProcess {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+                resume: arg_or_default(args, "resume"),
+                tree: arg_or_default(args, "tree"),
+            },
+            "process_threads" => Self::ProcessThreads {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+            },
+            "wait_chains" => Self::WaitChains {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+            },
+            "process_modules" => Self::ProcessModules {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+            },
+            "process_memory_map" => Self::ProcessMemoryMap {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+            },
+            "process_handles" => Self::ProcessHandles {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+            },
+            "process_files" => Self::ProcessFiles {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+            },
+            "thread_cpu_sets" => Self::ThreadCpuSets {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+                tid: arg_or_default(args, "tid"),
+            },
+            "thread_action" | "control_thread" => Self::ThreadAction {
+                pid: arg_or_default(args, "pid"),
+                create_time: arg_or_default(args, "createTime"),
+                tid: arg_or_default(args, "tid"),
+                action: arg(args, "action")?,
             },
             "batch" => Self::ProcessBatch(ProcessBatchRequest {
                 kind: "end".into(),
@@ -1798,222 +2591,655 @@ impl AppCommand {
                 picked: None,
                 targets: Vec::new(),
             }),
-            "portable_cleanup" => Self::PortableCleanup {
-                delete_data: arg_or_default(args, "deleteData"),
-            },
             _ => {
                 return Err(HostActionError::Message(argus_core::tr!(
                     "app.invalidRequest"
                 )));
             }
         };
-        let meta = match &cmd {
-            Self::SetStartupEnabled { id, .. } | Self::DeleteStartupItem { id } => {
-                RequestMeta::startup(id, meta.target_name)
-            }
-            _ => meta,
-        };
         Ok((cmd, meta))
+    }
+}
+
+pub fn execute(host: &Host, command: AppCommand) -> Result<AppReply, HostActionError> {
+    let app = host.app();
+    let dir = host.history_dir();
+    match command {
+        AppCommand::DesktopShell => Ok(AppReply::DesktopShell(commands::desktop_shell())),
+        AppCommand::RestartExplorer { pid, create_time } => {
+            commands::restart_explorer(pid, create_time)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::RunTask(options) => {
+            commands::run_task(host, options)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::OpenUserAccounts => {
+            commands::open_user_accounts(host)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::SignOutUser {
+            user,
+            domain,
+            sessions,
+        } => {
+            commands::sign_out_user(app, user, domain, sessions)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::TaskManagerStatus => {
+            Ok(AppReply::TaskManagerStatus(commands::task_manager_status()?))
+        }
+        AppCommand::OpenNativeTaskManager => {
+            commands::open_native_task_manager()?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::ManageTaskManager { action } => Ok(AppReply::TaskManagerStatus(
+            commands::manage_task_manager(action)?,
+        )),
+        AppCommand::TaskManagerReady => {
+            commands::task_manager_ready(host);
+            Ok(AppReply::Unit)
+        }
+        AppCommand::AppInfo => Ok(AppReply::AppInfo(commands::app_info(host))),
+        AppCommand::SetInterval { ms } => {
+            commands::set_interval(app, ms);
+            Ok(AppReply::Unit)
+        }
+        AppCommand::SetPaused { paused } => {
+            commands::set_paused(app, paused);
+            Ok(AppReply::Unit)
+        }
+        AppCommand::ProcessDetails { pid, path } => Ok(AppReply::ProcessDetails(
+            commands::process_details(pid, path),
+        )),
+        AppCommand::DiskDetails { index } => Ok(AppReply::DiskDetails(Box::new(
+            commands::disk_details(index),
+        ))),
+        AppCommand::KillProcess {
+            pid,
+            create_time,
+            force,
+        } => {
+            commands::kill_process(app, pid, create_time, force)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::KillProcessTree { pid, create_time } => Ok(AppReply::TreeKill(
+            commands::kill_process_tree(app, pid, create_time)?,
+        )),
+        AppCommand::SetPriority {
+            pid,
+            create_time,
+            priority,
+        } => Ok(AppReply::Priority(commands::set_priority(
+            app,
+            pid,
+            create_time,
+            priority,
+        )?)),
+        AppCommand::SetEfficiencyMode {
+            pid,
+            create_time,
+            on,
+        } => {
+            commands::set_efficiency_mode(app, pid, create_time, on)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::SetIoPriority {
+            pid,
+            create_time,
+            priority,
+        } => {
+            commands::set_io_priority(app, pid, create_time, priority)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::SetMemoryPriority {
+            pid,
+            create_time,
+            priority,
+        } => {
+            commands::set_memory_priority(app, pid, create_time, priority)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::SetSuspended {
+            pid,
+            create_time,
+            suspend,
+        } => {
+            commands::set_suspended(app, pid, create_time, suspend)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::TrimWorkingSet { pid, create_time } => Ok(AppReply::ReclaimedBytes(
+            commands::trim_working_set(app, pid, create_time)?,
+        )),
+        AppCommand::CreateDump { pid, create_time } => Ok(AppReply::Text(commands::create_dump(
+            app,
+            pid,
+            create_time,
+        )?)),
+        AppCommand::RegisteredDebugger => {
+            Ok(AppReply::OptionalText(commands::registered_debugger()))
+        }
+        AppCommand::DebugProcess { pid, create_time } => {
+            commands::debug_process(app, pid, create_time)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::ControlProcessWindow {
+            pid,
+            create_time,
+            action,
+        } => {
+            commands::control_process_window(app, pid, create_time, action)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::RevealInExplorer { path } => {
+            commands::reveal_in_explorer(path)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::GetSettings => Ok(AppReply::Settings(commands::get_settings(host))),
+        AppCommand::PrivilegedServiceStatus => Ok(AppReply::PrivilegedServiceStatus(
+            commands::privileged_service_status()?,
+        )),
+        AppCommand::ManagePrivilegedService { action } => Ok(AppReply::PrivilegedServiceStatus(
+            commands::manage_privileged_service(app, action)?,
+        )),
+        AppCommand::SetLanguage { language } => {
+            Ok(AppReply::Settings(commands::set_language(host, language)?))
+        }
+        AppCommand::SetTheme { theme } => Ok(AppReply::Settings(commands::set_theme(host, theme)?)),
+        AppCommand::AdministratorStatus => Ok(AppReply::AdministratorStatus(
+            commands::administrator_status(host),
+        )),
+        AppCommand::SetAdministratorMode {
+            enabled,
+            defer,
+            repair,
+        } => Ok(AppReply::AdministratorStatus(
+            commands::set_administrator_mode(host, enabled, defer, repair)?,
+        )),
+        AppCommand::ApplyAdministratorMode => {
+            commands::apply_administrator_mode(host)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::CompleteOnboarding { version } => Ok(AppReply::Settings(
+            commands::complete_onboarding(host, version)?,
+        )),
+        AppCommand::SetWhatsNew { enabled } => {
+            Ok(AppReply::Settings(commands::set_whats_new(host, enabled)?))
+        }
+        AppCommand::SetUpdateNotify { enabled } => Ok(AppReply::Settings(
+            commands::set_update_notify(host, enabled)?,
+        )),
+        AppCommand::SetHardwareAcceleration { enabled } => Ok(AppReply::Settings(
+            commands::set_hardware_acceleration(host, enabled)?,
+        )),
+        AppCommand::SetGraphicsAdapter { adapter } => Ok(AppReply::Settings(
+            commands::set_graphics_adapter(host, adapter)?,
+        )),
+        AppCommand::NoteVersionSeen => Ok(AppReply::Settings(commands::note_version_seen(host)?)),
+        AppCommand::SetCloseToTray { enabled } => Ok(AppReply::Settings(
+            commands::set_close_to_tray(host, enabled)?,
+        )),
+        AppCommand::SetTray { icon, visible } => Ok(AppReply::Settings(commands::set_tray(
+            host, icon, visible,
+        )?)),
+        AppCommand::SetBackgroundIntervals { minimized, tray } => Ok(AppReply::Settings(
+            commands::set_background_intervals(host, minimized, tray)?,
+        )),
+        AppCommand::SetHotkey { hotkey } => {
+            Ok(AppReply::Settings(commands::set_hotkey(host, hotkey)?))
+        }
+        AppCommand::SetHotkeyEnabled { enabled } => Ok(AppReply::Settings(
+            commands::set_hotkey_enabled(host, enabled)?,
+        )),
+        AppCommand::SuspendHotkey => {
+            commands::suspend_hotkey(host);
+            Ok(AppReply::Unit)
+        }
+        AppCommand::ResumeHotkey => Ok(AppReply::Settings(commands::resume_hotkey(host))),
+        AppCommand::SetAutostart { enabled } => {
+            Ok(AppReply::Settings(commands::set_autostart(host, enabled)?))
+        }
+        AppCommand::SetRules { rules } => Ok(AppReply::Settings(commands::set_rules(host, rules)?)),
+        AppCommand::RuleStats => Ok(AppReply::RuleStats(commands::rule_stats(app))),
+        AppCommand::HistoryRange => Ok(AppReply::HistoryRange(commands::history_range(dir))),
+        AppCommand::HistoryPoints {
+            from,
+            to,
+            bucket,
+            origin,
+            keys,
+        } => Ok(AppReply::Series(commands::history_points(
+            dir, from, to, bucket, origin, keys,
+        ))),
+        AppCommand::HistoryEvents { from, to } => Ok(AppReply::HistoryEvents(
+            commands::history_events(dir, from, to)?,
+        )),
+        AppCommand::HistoryChannels { from, to } => Ok(AppReply::HistoryChannels(
+            commands::history_channels(dir, from, to),
+        )),
+        AppCommand::HistoryFrame { ts } => {
+            Ok(AppReply::HistoryFrame(commands::history_frame(dir, ts)))
+        }
+        AppCommand::HistoryTable {
+            from,
+            to,
+            trend,
+            points,
+        } => Ok(AppReply::HistoryTable(commands::history_table(
+            dir, from, to, trend, points,
+        )?)),
+        AppCommand::HistoryUsage => Ok(AppReply::HistoryUsage(commands::history_usage(host))),
+        AppCommand::WatchProcess { action } => Ok(AppReply::WatchProcess(commands::watch_process(
+            host, action,
+        )?)),
+        AppCommand::WatchPoints {
+            pid,
+            create_time,
+            from,
+            to,
+            bucket,
+            origin,
+            keys,
+        } => Ok(AppReply::Series(commands::watch_points(
+            dir,
+            pid,
+            create_time,
+            from,
+            to,
+            bucket,
+            origin,
+            keys,
+        )?)),
+        AppCommand::SetHistoryEnabled { enabled } => Ok(AppReply::Settings(
+            commands::set_history_enabled(host, enabled)?,
+        )),
+        AppCommand::SetHistoryOptions { options } => Ok(AppReply::Settings(
+            commands::set_history_options(host, options)?,
+        )),
+        AppCommand::HistoryMove { dir, move_records } => Ok(AppReply::Settings(
+            commands::history_move(host, dir, move_records)?,
+        )),
+        AppCommand::HistoryResetDir { move_records } => Ok(AppReply::Settings(
+            commands::history_reset_dir(host, move_records)?,
+        )),
+        AppCommand::HistoryOpenDir => {
+            commands::history_open_dir(dir)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::SetKernelSensors { enabled } => Ok(AppReply::Settings(
+            commands::set_kernel_sensors(host, enabled)?,
+        )),
+        AppCommand::ClearHistory => {
+            commands::clear_history(host)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::Quit => {
+            commands::quit(host);
+            Ok(AppReply::Unit)
+        }
+        AppCommand::UpdateStatus => Ok(AppReply::UpdateStatus(commands::update_status(host))),
+        AppCommand::CheckUpdate => Ok(AppReply::UpdateStatus(commands::check_update(host))),
+        AppCommand::InstallUpdate => {
+            commands::install_update(host)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::SetUpdateSettings {
+            check,
+            channel,
+            route,
+            proxy,
+        } => Ok(AppReply::Settings(commands::set_update_settings(
+            host, check, channel, route, proxy,
+        )?)),
+        AppCommand::OpenReleasePage { version } => {
+            commands::open_release_page(version)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::OpenSensorDriverPage => {
+            commands::open_sensor_driver_page()?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::OpenRepository => {
+            commands::open_repository()?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::OpenUpstreamRepository => {
+            commands::open_upstream_repository()?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::OpenProjectPage { page } => {
+            commands::open_project_page(page)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::OpenLatestRelease => {
+            commands::open_latest_release()?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::OpenLogDir => {
+            commands::open_log_dir(host)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::ListServices => Ok(AppReply::Services(commands::list_services(app)?)),
+        AppCommand::ControlService { name, action } => {
+            commands::control_service(app, name, action)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::SetServiceStartType { name, start_type } => {
+            commands::set_service_start_type(host, name, start_type)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::DeleteService { name } => Ok(AppReply::ServiceDeletion(
+            commands::delete_service(host, name)?,
+        )),
+        AppCommand::SetServiceStartTypeRegistry { name, start_type } => {
+            commands::set_service_start_type_registry(host, name, start_type)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::OpenServicesConsole => {
+            commands::open_services_console()?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::ListStartup => Ok(AppReply::Startup(commands::list_startup(host))),
+        AppCommand::SetStartupEnabled { id, enabled } => {
+            commands::set_startup_enabled(host, id, enabled)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::DeleteStartupItem { id } => {
+            commands::delete_startup_item(app, id)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::ListConnections => Ok(AppReply::Connections(commands::list_connections())),
+        AppCommand::CloseConnection {
+            local_address,
+            local_port,
+            remote_address,
+            remote_port,
+        } => {
+            commands::close_connection(
+                app,
+                local_address,
+                local_port,
+                remote_address,
+                remote_port,
+            )?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::FindLockers { paths } => {
+            Ok(AppReply::LockReport(commands::find_lockers(paths)?))
+        }
+        AppCommand::PickPath { folder, task } => Ok(AppReply::OptionalText(commands::pick_path(
+            host, folder, task,
+        ))),
+        AppCommand::DpcStart => Ok(AppReply::DpcSessionState(commands::dpc_start(host))),
+        AppCommand::DpcStop => {
+            commands::dpc_stop(app);
+            Ok(AppReply::Unit)
+        }
+        AppCommand::DpcPoll => Ok(AppReply::DpcPoll(Box::new(commands::dpc_poll(host)))),
+        AppCommand::DpcModules => Ok(AppReply::DpcModules(commands::dpc_modules(app))),
+        AppCommand::MemoryTimingSnapshot => Ok(AppReply::MemoryTimings(Box::new(
+            commands::memory_timing(host),
+        ))),
+        AppCommand::DpcClear => {
+            commands::dpc_clear(app);
+            Ok(AppReply::Unit)
+        }
+        AppCommand::DpcSetThresholds { thresholds } => Ok(AppReply::Settings(
+            commands::set_dpc_thresholds(host, thresholds)?,
+        )),
+        AppCommand::DpcSetBackground { enabled } => Ok(AppReply::Settings(
+            commands::set_dpc_background(host, enabled)?,
+        )),
+        AppCommand::DpcSetWindowActive { active } => {
+            Ok(match commands::dpc_set_window_active(host, active) {
+                Some(state) => AppReply::DpcSessionState(state),
+                None => AppReply::Unit,
+            })
+        }
+        AppCommand::DpcTweaksStatus => Ok(AppReply::DpcTweaks(commands::dpc_tweaks_status(host)?)),
+        AppCommand::ApplyDpcTweaks { targets } => Ok(AppReply::DpcTweakReport(Box::new(
+            commands::apply_dpc_tweaks(host, targets)?,
+        ))),
+        AppCommand::RevertDpcTweaks => Ok(AppReply::DpcTweakReport(Box::new(
+            commands::revert_dpc_tweaks(host)?,
+        ))),
+        AppCommand::GovernorState => Ok(AppReply::GovernorState(Box::new(
+            commands::governor_state(host),
+        ))),
+        AppCommand::SaveGovernorProfile { profile } => Ok(AppReply::GovernorState(Box::new(
+            commands::save_governor_profile(host, profile)?,
+        ))),
+        AppCommand::SetGovernorProfile { profile } => Ok(AppReply::GovernorState(Box::new(
+            commands::set_governor_profile(host, profile)?,
+        ))),
+        AppCommand::ImportGovernorProfile { path } => Ok(AppReply::OptionalGovernorState(
+            commands::import_governor_profile(host, path)?.map(Box::new),
+        )),
+        AppCommand::ExportGovernorProfile { path } => Ok(AppReply::Bool(
+            commands::export_governor_profile(host, path)?,
+        )),
+        AppCommand::ExportConfig { path } => Ok(AppReply::Bool(commands::export_config(
+            host, path,
+        )?)),
+        AppCommand::ImportConfig { path } => Ok(AppReply::Bool(commands::import_config(
+            host, path,
+        )?)),
+        AppCommand::SetGamemode { enabled } => Ok(AppReply::GamemodeToggle(Box::new(
+            commands::set_gamemode(host, enabled),
+        ))),
+        AppCommand::ToggleGamemode => Ok(AppReply::GamemodeToggle(Box::new(
+            commands::toggle_gamemode(host),
+        ))),
+        AppCommand::SetGamemodeActions {
+            on_enable,
+            on_disable,
+        } => Ok(AppReply::GovernorState(Box::new(
+            commands::set_gamemode_actions(host, on_enable, on_disable)?,
+        ))),
+        AppCommand::SetGamemodeHotkey { hotkey } => Ok(AppReply::GovernorState(Box::new(
+            commands::set_gamemode_hotkey(host, hotkey)?,
+        ))),
+        AppCommand::SetGamemodeHotkeyEnabled { enabled } => Ok(AppReply::GovernorState(Box::new(
+            commands::set_gamemode_hotkey_enabled(host, enabled)?,
+        ))),
+        AppCommand::SetProBalance { config } => Ok(AppReply::GovernorState(Box::new(
+            commands::set_probalance(host, config)?,
+        ))),
+        AppCommand::SetMemoryGuard { config } => Ok(AppReply::GovernorState(Box::new(
+            commands::set_memory_guard(host, config)?,
+        ))),
+        AppCommand::CleanMemory {
+            preset,
+            targets,
+            trigger,
+        } => Ok(AppReply::MemoryClean(Box::new(commands::clean_memory(
+            host, preset, targets, &trigger,
+        )?))),
+        AppCommand::SetMemoryCleanerConfig { prefs } => Ok(AppReply::Settings(
+            commands::set_memory_cleaner_config(host, prefs)?,
+        )),
+        AppCommand::SetMemoryHotkey { hotkey } => Ok(AppReply::Settings(
+            commands::set_memory_hotkey(host, hotkey)?,
+        )),
+        AppCommand::SetMemoryHotkeyEnabled { enabled } => Ok(AppReply::Settings(
+            commands::set_memory_hotkey_enabled(host, enabled)?,
+        )),
+        AppCommand::SetGovernorDryRun { dry_run } => Ok(AppReply::GovernorState(Box::new(
+            commands::set_governor_dry_run(host, dry_run)?,
+        ))),
+        AppCommand::SyncBlockedPrograms { blocked } => Ok(AppReply::GovernorState(Box::new(
+            commands::sync_blocked_programs(host, blocked)?,
+        ))),
+        AppCommand::ClearGovernanceEvents => Ok(AppReply::GovernorState(Box::new(
+            commands::clear_governance_events(host),
+        ))),
+        AppCommand::XlstOpenMain => {
+            commands::xlst_open_main()?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::XlstOpenGamemode => {
+            commands::xlst_open_gamemode()?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::XlstCleanMemory => {
+            commands::xlst_clean_memory()?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::CpuTopology => Ok(AppReply::CpuTopology(Box::new(commands::cpu_topology()))),
+        AppCommand::SchedulingState { pid, create_time } => Ok(AppReply::SchedulingState(
+            Box::new(commands::scheduling_state(app, pid, create_time)),
+        )),
+        AppCommand::SetScheduling {
+            pid,
+            create_time,
+            change,
+        } => {
+            commands::set_scheduling(app, pid, create_time, change)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::SuspendProcess {
+            pid,
+            create_time,
+            resume,
+            tree,
+        } => {
+            commands::suspend_process(app, pid, create_time, resume, tree)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::ProcessThreads { pid, create_time } => Ok(AppReply::ProcessThreads(
+            commands::process_threads(app, pid, create_time)?,
+        )),
+        AppCommand::WaitChains { pid, create_time } => Ok(AppReply::WaitChains(Box::new(
+            commands::wait_chains(app, pid, create_time)?,
+        ))),
+        AppCommand::ProcessModules { pid, create_time } => Ok(AppReply::ProcessModules(
+            commands::process_modules(app, pid, create_time)?,
+        )),
+        AppCommand::ProcessMemoryMap { pid, create_time } => Ok(AppReply::ProcessMemoryMap(
+            Box::new(commands::process_memory_map(app, pid, create_time)?),
+        )),
+        AppCommand::ProcessHandles { pid, create_time } => Ok(AppReply::ProcessHandles(
+            commands::process_handles(pid, create_time)?,
+        )),
+        AppCommand::ProcessFiles { pid, create_time } => Ok(AppReply::ProcessFiles(
+            commands::process_files(pid, create_time)?,
+        )),
+        AppCommand::ThreadCpuSets {
+            pid,
+            create_time,
+            tid,
+        } => Ok(AppReply::ThreadCpuSets(commands::thread_cpu_sets(
+            app,
+            pid,
+            create_time,
+            tid,
+        )?)),
+        AppCommand::ThreadAction {
+            pid,
+            create_time,
+            tid,
+            action,
+        } => {
+            commands::thread_action(app, pid, create_time, tid, action)?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::ProcessBatch(batch) => {
+            let command_name = batch.operation.command_name().to_owned();
+            let results = batch
+                .targets
+                .into_iter()
+                .map(|target| {
+                    let result = match &batch.operation {
+                        BatchOperation::KillProcess { force } => {
+                            commands::kill_process(app, target.pid, target.create_time, *force)
+                                .map(|()| BatchItemValue::Done)
+                        }
+                        BatchOperation::KillProcessTree => {
+                            commands::kill_process_tree(app, target.pid, target.create_time)
+                                .map(BatchItemValue::TreeKill)
+                        }
+                        BatchOperation::SetPriority(priority) => {
+                            commands::set_priority(app, target.pid, target.create_time, *priority)
+                                .map(BatchItemValue::Priority)
+                        }
+                        BatchOperation::SetEfficiencyMode(on) => {
+                            commands::set_efficiency_mode(app, target.pid, target.create_time, *on)
+                                .map(|()| BatchItemValue::Done)
+                        }
+                        BatchOperation::SetIoPriority(priority) => commands::set_io_priority(
+                            app,
+                            target.pid,
+                            target.create_time,
+                            *priority,
+                        )
+                        .map(|()| BatchItemValue::Done),
+                        BatchOperation::SetMemoryPriority(priority) => {
+                            commands::set_memory_priority(
+                                app,
+                                target.pid,
+                                target.create_time,
+                                *priority,
+                            )
+                            .map(|()| BatchItemValue::Done)
+                        }
+                        BatchOperation::SetSuspended(suspend) => {
+                            commands::set_suspended(app, target.pid, target.create_time, *suspend)
+                                .map(|()| BatchItemValue::Done)
+                        }
+                    };
+                    BatchItemResult {
+                        pid: target.pid,
+                        result,
+                    }
+                })
+                .collect();
+            Ok(AppReply::Batch(BatchReply {
+                kind: batch.kind,
+                command: command_name,
+                name: batch.name,
+                priority: batch.priority,
+                on: batch.on,
+                picked: batch.picked,
+                results,
+            }))
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AppCommand, AppReply, HostActionError};
+    use super::{AppReply, HostActionError};
     use serde_json::{Value, json};
-
-    /// Every `hold` and `resolve` inside a step file: the command and its
-    /// arguments.
-    fn held(value: &Value, found: &mut Vec<(String, Value)>) {
-        match value {
-            Value::Array(items) => items.iter().for_each(|item| held(item, found)),
-            Value::Object(fields) => {
-                for key in ["hold", "resolve"] {
-                    if let Some(command) = value[key]["command"].as_str() {
-                        found.push((command.to_owned(), value[key]["args"].clone()));
-                    }
-                }
-                fields.values().for_each(|inner| held(inner, found));
-            }
-            _ => {}
-        }
-    }
-
-    #[test]
-    fn a_startup_request_tells_a_scheduled_task_by_its_id_not_its_name() {
-        use super::{RequestMeta, UiCommand};
-        // Two entries of one name from different sources.
-        for (id, task) in [
-            (r"userTask|\Contoso\Updater", true),
-            (r"systemTask|\Updater", true),
-            ("hkcuRun|Updater", false),
-            ("userFolder|Updater.lnk", false),
-            ("package|Contoso.Updater_8wekyb3d8bbwe|Updater", false),
-        ] {
-            let (_, toggled) = UiCommand::SetStartupEnabled {
-                id: id.into(),
-                enabled: false,
-                name: Some("Updater".into()),
-            }
-            .into_request();
-            assert_eq!(toggled.scheduled_task, task, "{id}");
-            assert_eq!(toggled.target_name.as_deref(), Some("Updater"));
-            assert_eq!(RequestMeta::startup(id, None).scheduled_task, task, "{id}");
-            for command in ["set_startup_enabled", "delete_startup_item"] {
-                let (_, meta) = AppCommand::from_test_control(
-                    command,
-                    &json!({ "id": id, "name": "Updater", "enabled": false }),
-                )
-                .unwrap();
-                assert_eq!(meta.scheduled_task, task, "{command} {id}");
-            }
-        }
-        // Other requests name no startup entry.
-        let (_, meta) =
-            AppCommand::from_test_control("delete_service", &json!({ "name": "Updater" })).unwrap();
-        assert!(!meta.scheduled_task);
-    }
-
-    #[test]
-    fn every_command_a_step_file_holds_or_resolves_can_be_built() {
-        let steps =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/window-probe/steps");
-        let mut found = Vec::new();
-        for entry in std::fs::read_dir(&steps).expect("step files") {
-            let path = entry.unwrap().path();
-            if path
-                .extension()
-                .is_some_and(|extension| extension == "json")
-            {
-                let text = std::fs::read_to_string(&path).unwrap();
-                let before = found.len();
-                held(
-                    &serde_json::from_str(&text).expect("a step file"),
-                    &mut found,
-                );
-                for (command, args) in &found[before..] {
-                    assert!(
-                        AppCommand::from_test_control(command, args).is_ok(),
-                        "{}: add `{command}` to AppCommand::from_test_control",
-                        path.display()
-                    );
-                }
-            }
-        }
-        assert!(!found.is_empty());
-        // A command nothing holds is refused, not built from defaults.
-        assert!(AppCommand::from_test_control("quit", &json!({})).is_err());
-    }
-
-    #[test]
-    fn a_window_action_names_the_window_the_menu_showed() {
-        use super::UiCommand;
-        use argus_core::app_windows::WindowAction;
-        let (command, meta) = UiCommand::ControlProcessWindow {
-            pid: 300,
-            create_time: 50,
-            window: 0x0004_0a2e,
-            action: WindowAction::Close,
-            name: Some("Editor".into()),
-        }
-        .into_request();
-        assert!(matches!(
-            command,
-            AppCommand::ControlProcessWindow {
-                pid: 300,
-                create_time: 50,
-                window: Some(0x0004_0a2e),
-                action: WindowAction::Close,
-            }
-        ));
-        assert_eq!(command.skipped_args(&meta)["window"], json!(0x0004_0a2e));
-        // A test control may leave the window out, to act on the process's
-        // front-most taskbar window; a value that is not a handle is refused.
-        let read = |args: Value| {
-            AppCommand::from_test_control("control_process_window", &args).map(|(command, _)| {
-                match command {
-                    AppCommand::ControlProcessWindow { window, .. } => window,
-                    _ => panic!("a window action"),
-                }
-            })
-        };
-        assert_eq!(read(json!({"pid": 300, "createTime": 50})).ok(), Some(None));
-        assert_eq!(
-            read(json!({"pid": 300, "createTime": 50, "window": 0x0004_0a2e})).ok(),
-            Some(Some(0x0004_0a2e))
-        );
-        assert!(read(json!({"pid": 300, "createTime": 50, "window": "front"})).is_err());
-    }
 
     #[test]
     fn a_replayed_failure_reads_back_the_host_s_own_errors() {
         for error in [
             HostActionError::ServiceOutdated,
             HostActionError::AccessDeniedPrivileged,
-            HostActionError::Routing("unreachable".into()),
-            HostActionError::guided("stopped".into(), Some(crate::help::Help::FolderWritable)),
         ] {
             let read = HostActionError::from_resolve("delete_service", error.to_value());
             assert_eq!(read.kind(), error.kind());
-            assert_eq!(read.help(), error.help());
             assert!(!matches!(read, HostActionError::Message(_)));
         }
-        // Without a section to open it is a plain message.
-        assert!(matches!(
-            HostActionError::guided("stopped".into(), None),
-            HostActionError::Message(_)
-        ));
         // Errors of the collection layer still come through as themselves.
         assert!(matches!(
             HostActionError::from_resolve("delete_service", json!({"kind": "accessDenied"})),
             HostActionError::Action(argus_core::actions::ActionError::AccessDenied)
         ));
-        assert!(matches!(
-            HostActionError::from_resolve(
-                "delete_service",
-                json!({"kind": "os", "message": {"code": 0x8007_0020u32}})
-            ),
-            HostActionError::Action(argus_core::actions::ActionError::Os { code: 0x8007_0020 })
-        ));
     }
 
     #[test]
-    fn only_a_cause_is_worded_after_the_name_of_what_failed() {
-        use argus_core::actions::ActionError;
-        // A code is shown with the system's words, whatever they are here.
-        let os = HostActionError::Action(ActionError::Os { code: 0x8007_0020 });
-        assert!(os.cause().is_some_and(|text| text.contains("0x80070020")));
-        assert_eq!(
-            HostActionError::Action(ActionError::Shell { code: 0x7C })
-                .cause()
-                .as_deref(),
-            Some("SHFileOperation 0x7C")
-        );
-        assert!(HostActionError::Routing("x".into()).cause().is_some());
-        // These have a text of their own for each action, or none.
-        for error in [
-            HostActionError::Action(ActionError::AccessDenied),
-            HostActionError::Action(ActionError::WindowRejected),
-            HostActionError::Action(ActionError::Failed),
-            HostActionError::Message("x".into()),
-            HostActionError::ServiceOutdated,
-        ] {
-            assert!(error.cause().is_none(), "{}", error.kind());
-        }
-    }
-
-    #[test]
-    fn optional_text_replies_read_a_text_and_none() {
+    fn optional_text_replies_populate_cache_for_some_and_none() {
         let present = AppReply::from_resolve("registered_debugger", json!("vsjitdebugger.exe"))
             .expect("debugger string");
-        assert!(matches!(
-            present,
-            AppReply::OptionalText(Some(text)) if text == "vsjitdebugger.exe"
-        ));
+        assert_eq!(
+            present.cache_value(),
+            Some(Value::String("vsjitdebugger.exe".into()))
+        );
 
         let absent =
             AppReply::from_resolve("registered_debugger", Value::Null).expect("null debugger");
-        assert!(matches!(absent, AppReply::OptionalText(None)));
+        assert_eq!(absent.cache_value(), Some(Value::Null));
     }
 
     #[test]
@@ -2048,78 +3274,40 @@ mod tests {
             AppReply::from_resolve("history_frame", Value::Null),
             Ok(AppReply::HistoryFrame(None))
         ));
+        let poll = serde_json::to_value(argus_app::dpc::DpcPoll::empty(
+            argus_app::dpc::DpcSessionState::Running,
+        ))
+        .unwrap();
+        assert!(matches!(
+            AppReply::from_resolve("dpc_poll", poll),
+            Ok(AppReply::DpcPoll(_))
+        ));
+        assert!(matches!(
+            AppReply::from_resolve("dpc_modules", json!([])),
+            Ok(AppReply::DpcModules(m)) if m.is_empty()
+        ));
 
-        // What the rules did, what the history takes and a process's details,
-        // as the fixtures give them: whatever is left out is the type's
-        // default.
-        assert!(matches!(
-            AppReply::from_resolve("rule_stats", json!({"game.exe": {"applied": 2}})),
-            Ok(AppReply::RuleStats(stats)) if stats["game.exe"].applied == 2 && stats["game.exe"].denied == 0
-        ));
-        assert!(matches!(
-            AppReply::from_resolve("history_usage", json!({"bytes": 4096, "custom": true})),
-            Ok(AppReply::HistoryUsage(view)) if view.usage.bytes == 4096 && view.custom
-        ));
-        assert!(matches!(
-            AppReply::from_resolve(
-                "process_details",
-                json!({"pid": 7, "accessible": true, "integrity": "high"})
-            ),
-            Ok(AppReply::ProcessDetails(details))
-                if details.pid == 7
-                    && details.accessible
-                    && details.integrity == Some(argus_core::details::Integrity::High)
-                    && details.architecture.is_none()
-        ));
-        assert!(
-            AppReply::from_resolve("process_details", json!({"integrity": "trusted"})).is_err()
-        );
-        for command in ["rule_stats", "history_usage", "process_details"] {
-            assert!(
-                AppReply::from_resolve(command, Value::Null).is_err(),
-                "{command}"
-            );
-        }
-
-        // What the history page asks about its window: read as told, with
-        // whatever is left out the type's default; never without a payload,
-        // and not with what the history does not tell.
-        for command in ["history_points", "watch_points"] {
-            let series = json!({"bucket": 1000, "ts": [1000], "series": {"cpu": {"mean": [2.5]}}});
-            assert!(matches!(
-                AppReply::from_resolve(command, series),
-                Ok(AppReply::Series(series))
-                    if series.ts == [1000] && series.series["cpu"].mean == [Some(2.5)]
-            ));
-        }
-        let events = json!({"events": [{"kind": "gap", "from": 1, "to": 2, "reason": "sleep"}]});
-        assert!(matches!(
-            AppReply::from_resolve("history_events", events),
-            Ok(AppReply::HistoryEvents(events)) if events.events.len() == 1 && !events.truncated
-        ));
-        let table = json!({"recorded": 60_000, "processes": [{"name": "a.exe", "pid": 4}]});
-        assert!(matches!(
-            AppReply::from_resolve("history_table", table),
-            Ok(AppReply::HistoryTable(table))
-                if table.recorded == 60_000 && table.processes[0].pid == 4
-        ));
-        assert!(matches!(
-            AppReply::from_resolve("history_frame", json!({"ts": 5000, "span": 5000})),
-            Ok(AppReply::HistoryFrame(Some(frame))) if frame.ts == 5000 && frame.processes.is_empty()
-        ));
+        // A reply that cannot be read back, with a payload or without.
         for command in [
+            "app_info",
+            "process_details",
+            "rule_stats",
             "history_points",
             "watch_points",
             "history_events",
             "history_table",
+            "history_usage",
         ] {
+            assert!(
+                AppReply::from_resolve(command, json!({})).is_err(),
+                "{command}"
+            );
             assert!(
                 AppReply::from_resolve(command, Value::Null).is_err(),
                 "{command}"
             );
         }
-        let gap = json!({"events": [{"kind": "gap", "from": 1, "to": 2, "reason": "asleep"}]});
-        assert!(AppReply::from_resolve("history_events", gap).is_err());
+        assert!(AppReply::from_resolve("history_frame", json!({})).is_err());
 
         // A command that answers nothing takes no payload.
         assert!(matches!(

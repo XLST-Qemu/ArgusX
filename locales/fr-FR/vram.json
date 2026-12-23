@@ -1,0 +1,99 @@
+{
+  "title": "VRAM",
+  "search": "Rechercher un nom de processus, PID, description ou chemin",
+  "none": "Aucune carte graphique détectée",
+  "driver": "Pilote",
+  "adapter": "Carte",
+  "updated": "Mis à jour",
+  "total": "Budget VRAM",
+  "system": {
+    "title": "VRAM — utilisation système (dédiée)",
+    "unifiedTitle": "VRAM — utilisation système (mémoire unifiée / partagée)"
+  },
+  "used": "Dédiée utilisée",
+  "shared": "Partagée utilisée",
+  "available": "Disponible",
+  "diagnosis": {
+    "title": "Diagnostic"
+  },
+  "health": {
+    "good": "La VRAM est en excellent état. Aucune action requise.",
+    "high": "L’utilisation de la VRAM est élevée mais reste fluide. Fermer les superpositions ou onglets inutilisés libère de la mémoire.",
+    "saturated": "La VRAM est presque saturée ; les jeux ou logiciels créatifs peuvent saccader. Envisagez de terminer le processus le plus gourmand."
+  },
+  "processes": {
+    "title": "Processus VRAM",
+    "hint": "Triés par utilisation ; clic droit pour les actions"
+  },
+  "col": {
+    "process": "Processus",
+    "pid": "PID",
+    "dedicated": "Dédiée",
+    "shared": "Partagée",
+    "total": "Total",
+    "gpu": "GPU",
+    "trend": "Tendance",
+    "peak": "Pic"
+  },
+  "empty": "Aucun processus correspondant n’utilise la VRAM ou le GPU",
+  "legend": {
+    "leakers": "Applications connues pour leur consommation de VRAM (superpositions / navigateurs / capture)",
+    "filter": "Affiche les processus utilisant ≥ 1 MB de VRAM ou ≥ 5% du GPU"
+  },
+  "kill": {
+    "tip": "Terminer le processus…"
+  },
+  "tip": {
+    "dwm": "Le Gestionnaire de fenêtres du bureau compose les fenêtres ; sa consommation de VRAM est normale.",
+    "csrss": "Le sous-système d’exécution client/serveur participe au sous-système graphique.",
+    "browser": "L’accélération matérielle utilise de la VRAM ; la désactiver ou fermer des onglets libère de la mémoire.",
+    "chat": "La voix et le partage d’écran utilisent de la VRAM et peuvent afficher des superpositions.",
+    "recorder": "L’aperçu et l’enregistrement consomment de la VRAM tant qu’ils sont actifs."
+  },
+  "viewHistory": "Voir l’historique",
+  "breakdown": {
+    "process": "Processus",
+    "shared": "Partagée",
+    "unattributed": "Non attribuée",
+    "free": "Libre"
+  },
+  "trend": {
+    "title": "Tendance VRAM",
+    "window": "Fenêtre",
+    "1m": "1 min",
+    "5m": "5 min",
+    "15m": "15 min",
+    "collecting": "Collecte des échantillons…",
+    "peak": "Pic {percent}% à {time} · {name} {value}",
+    "toggleOn": "Masquer les tendances des processus",
+    "toggleOff": "Afficher les tendances des processus",
+    "legend": {
+      "used": "Utilisée",
+      "process": "Processus",
+      "threshold": "Seuil d’alerte"
+    }
+  },
+  "release": {
+    "button": "Libération sûre",
+    "tip": "Réduit les ensembles de travail des processus non critiques à forte VRAM et compare la VRAM avant/après.",
+    "none": "Aucun processus éligible pour la libération sûre.",
+    "running": "Libération {done}/{total}…",
+    "done": "{count} processus réduits ; ensemble de travail récupéré {ws} ; VRAM libérée {freed}."
+  },
+  "alert": {
+    "label": "Alerte de pression",
+    "off": "Désactivée",
+    "banner": "L’utilisation de la VRAM {percent}% a atteint le seuil d’alerte de {threshold}%. Principaux : {top}",
+    "notifyTitle": "Pression VRAM",
+    "notifyBody": "{percent}% utilisée ({used} / {total}). Principaux : {top}"
+  },
+  "featured": {
+    "title": "Processus suivis",
+    "hint": "Cliquez avec le bouton droit sur un processus ci-dessous et choisissez Ajouter aux processus suivis.",
+    "notRunning": "Non exécuté",
+    "name": "Processus",
+    "current": "Actuel",
+    "peak": "Pic",
+    "total": "Total"
+  }
+}

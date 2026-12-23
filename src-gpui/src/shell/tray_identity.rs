@@ -24,7 +24,7 @@ pub(super) fn guid(identifier: &str, executable: &Path) -> GUID {
         path.drain(..4);
     }
     let mut hash = Sha256::new();
-    hash.update(b"argus.tray-icon.v1\0");
+    hash.update(b"argusx.tray-icon.v1\0");
     hash.update(identifier.as_bytes());
     hash.update([0]);
     for unit in path {
@@ -45,53 +45,53 @@ mod tests {
 
     #[test]
     fn the_same_installation_uses_one_guid_across_path_spellings() {
-        let identifier = "dev.argus.taskmanager";
-        let expected = guid(identifier, Path::new(r"C:\Program Files\Argus\argus.exe"));
+        let identifier = "dev.argusx.taskmanager";
+        let expected = guid(identifier, Path::new(r"C:\Program Files\ArgusX\argusx.exe"));
         // Freeze the identity format so a later release cannot silently reset it.
         assert_eq!(
             expected,
-            GUID::from_u128(0x0caa9b7e_74ed_8890_a7b4_8161052a40f6)
+            GUID::from_u128(0x9479d9bc_81d7_83f0_90cd_6b74696e2637)
         );
         for path in [
-            r"c:\program files\argus\ARGUS.EXE",
-            "C:/Program Files/Argus/argus.exe",
-            r"\\?\C:\Program Files\Argus\argus.exe",
+            r"c:\program files\argusx\ARGUSX.EXE",
+            "C:/Program Files/ArgusX/argusx.exe",
+            r"\\?\C:\Program Files\ArgusX\argusx.exe",
         ] {
             assert_eq!(guid(identifier, Path::new(path)), expected);
         }
         assert_eq!(
             guid(
                 identifier,
-                Path::new(r"\\?\UNC\SERVER\share\Argus\argus.exe")
+                Path::new(r"\\?\UNC\SERVER\share\ArgusX\argusx.exe")
             ),
-            guid(identifier, Path::new(r"\\server\share\argus\argus.exe"))
+            guid(identifier, Path::new(r"\\server\share\argusx\argusx.exe"))
         );
     }
 
     #[test]
     fn profiles_and_binary_locations_have_separate_tray_identities() {
-        let path = Path::new(r"C:\Program Files\Argus\argus.exe");
-        let release = guid("dev.argus.taskmanager", path);
+        let path = Path::new(r"C:\Program Files\ArgusX\argusx.exe");
+        let release = guid("dev.argusx.taskmanager", path);
         assert_ne!(
             release,
-            guid("dev.argus.taskmanager.devbuild.worktree", path)
+            guid("dev.argusx.taskmanager.devbuild.worktree", path)
         );
-        assert_ne!(release, guid("dev.argus.taskmanager.test.tray", path));
+        assert_ne!(release, guid("dev.argusx.taskmanager.test.tray", path));
         assert_ne!(
             release,
             guid(
-                "dev.argus.taskmanager",
-                Path::new(r"D:\Portable\Argus\argus.exe")
+                "dev.argusx.taskmanager",
+                Path::new(r"D:\Portable\ArgusX\argusx.exe")
             )
         );
         assert_ne!(
             guid(
-                "dev.argus.taskmanager.devbuild.worktree",
-                Path::new(r"C:\Argus\runs\run-1\argus.exe")
+                "dev.argusx.taskmanager.devbuild.worktree",
+                Path::new(r"C:\ArgusX\runs\run-1\argusx.exe")
             ),
             guid(
-                "dev.argus.taskmanager.devbuild.worktree",
-                Path::new(r"C:\Argus\runs\run-2\argus.exe")
+                "dev.argusx.taskmanager.devbuild.worktree",
+                Path::new(r"C:\ArgusX\runs\run-2\argusx.exe")
             )
         );
     }

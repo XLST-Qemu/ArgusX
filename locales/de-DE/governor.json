@@ -1,0 +1,473 @@
+{
+  "common": {
+    "unavailable": "Nicht verfügbar",
+    "loading": "Wird geladen…",
+    "enabled": "Ein",
+    "disabled": "Aus"
+  },
+  "page": {
+    "loading": "Prozessplanung wird geladen…"
+  },
+  "profile": {
+    "slot": "Profil {index}",
+    "renamePlaceholder": "Eigener Profilname; leer für Standardname",
+    "saveName": "Name speichern",
+    "import": "Importieren",
+    "export": "Exportieren",
+    "importConfirmTitle": "Aktuelles Profil überschreiben?",
+    "importConfirmBody": "Das aktive Profil enthält bereits Regeln oder Masken. Beim Import wird der gesamte Inhalt ersetzt.",
+    "importConfirm": "Importieren und überschreiben",
+    "imported": "Planungsprofil importiert.",
+    "exported": "Planungsprofil exportiert.",
+    "jsonFilter": "Profildateien"
+  },
+  "gamemode": {
+    "on": "Szenariomodus: ein",
+    "off": "Szenariomodus: aus",
+    "statusOn": "Szenariomodus aktiv",
+    "statusOff": "Standardregeln aktiv",
+    "hotkey": "Szenariomodus-Tastenkombination",
+    "hotkeyDesc": "Kombination eingeben und Speichern klicken (z. B. Ctrl+Alt+G); Schalter rechts aktiviert sie",
+    "saveHotkey": "Speichern",
+    "title": "Szenariomodus",
+    "desc": "Wechselt zu Szenariomodus-Regeln und startet hinterlegte Programme; beim Ausschalten werden Standardregeln wiederhergestellt",
+    "enabled": "Szenariomodus ein: Szenariomodus-Regeln aktiv",
+    "enabledWithPrograms": "Szenariomodus ein: Szenariomodus-Regeln aktiv, {count} Programm(e) gestartet",
+    "disabled": "Szenariomodus aus: Standardregeln wiederhergestellt",
+    "disabledWithPrograms": "Szenariomodus aus: Standardregeln wiederhergestellt, {count} Programm(e) gestartet",
+    "launchFailed": "Programmstart fehlgeschlagen: {error}",
+    "launches": "Startaktionen",
+    "launchesSummary": "{on_enable} Programm(e) beim Einschalten, {on_disable} beim Ausschalten",
+    "launchesTitle": "Szenariomodus-Startaktionen bearbeiten",
+    "onEnable": "Beim Einschalten ausführen",
+    "onDisable": "Beim Ausschalten ausführen",
+    "addAction": "Programm hinzufügen"
+  },
+  "rules": {
+    "ordinary": "Standardregeln",
+    "ordinaryDesc": "Prozess- und Thread-Regeln für den regulären Betrieb",
+    "game": "Szenariomodus-Regeln",
+    "gameDesc": "Eigene Regeln, die nur bei aktivem Szenariomodus gelten",
+    "add": "Neue Regel",
+    "empty": "Noch keine Regeln",
+    "emptyDesc": "Regel erstellen, um passende Prozesse automatisch einzustellen",
+    "unnamed": "Unbenannte Regel",
+    "serviceMatch": "Dienst: {service}",
+    "edit": "Bearbeiten",
+    "delete": "Löschen",
+    "deleteTitle": "Regel löschen?",
+    "deleteBody": "Regel „{name}“ löschen? Gesteuerte Prozesse kehren in ihren Ausgangszustand zurück.",
+    "enabled": "Aktiviert",
+    "noActions": "Keine Planungsaktionen",
+    "affinitySet": "Affinität {mask}",
+    "cpuSetsSet": "CPU Sets gesetzt",
+    "ioPrioritySet": "I/O: {priority}",
+    "memoryPrioritySet": "Speicher: {priority}",
+    "boostOn": "Boost: ein",
+    "boostOff": "Boost: aus",
+    "idealSet": "Idealkern gesetzt",
+    "threadsCount": "{count} Thread-Regel(n)",
+    "launchSet": "Startaktion",
+    "efficiencyOn": "Effizienz: ein",
+    "efficiencyOff": "Effizienz: aus",
+    "statsApplied": "Angewendet {count}",
+    "statsLaunched": "Gestartet {count}",
+    "statsDenied": "Verweigert {count}",
+    "configurePrivilege": "Berechtigung einrichten",
+    "namePlaceholder": "Dateiname, z. B. chrome.exe oder msedge*",
+    "servicePlaceholder": "Dienstname (optional), z. B. Audiosrv",
+    "affinityPlaceholder": "Hex-Maske, z. B. 0xFF",
+    "cpuSetsPlaceholder": "Prozessor-IDs, kommagetrennt",
+    "idealCustomPlaceholder": "Kern-ID",
+    "launchProgram": "Programmpfad",
+    "launchArgs": "Befehlszeilenargumente",
+    "launchCommand": "Befehlszeile",
+    "nameHint": "Abgleich über Dateinamen (* und ? erlaubt); Dienstname hat Vorrang",
+    "serviceHint": "Für gemeinsame Hosts wie svchost.exe; Abgleich über Dienstnamen (* und ? erlaubt)",
+    "affinityHint": "Hex-Maske für Gruppe 0; Vorlage wählen oder Kerne abhaken — alle abwählen setzt auf Nicht gesetzt zurück",
+    "cpuSetsHint": "Kommagetrennte CPU Sets; alle ausgewählt oder leer erlaubt alle Kerne",
+    "launchProgramHint": "Programm beim Start des Prozesses ausführen, z. B. C:\\Tools\\helper.exe",
+    "launchArgsHint": "Optionale Argumente für das gestartete Programm",
+    "launchCommandHint": "Befehl, wenn kein Programmpfad angegeben ist",
+    "priorityLabel": "Prozesspriorität",
+    "efficiency": "Effizienzmodus",
+    "ioPriority": "I/O-Priorität",
+    "memoryPriority": "Speicherpriorität",
+    "unset": "Nicht gesetzt",
+    "boostEnabled": "Aktiviert",
+    "boostDisabled": "Deaktiviert",
+    "editTitle": "Planungsregel bearbeiten",
+    "name": "Prozessname",
+    "service": "Gehosteter Dienst",
+    "launch": "Begleitprogramm starten",
+    "threadRules": "Thread-Unterregeln",
+    "threadRulesHint": "Threads nach Beschreibung oder Startmodul (* und ?) abgleichen und anpassen",
+    "addThreadRule": "Thread-Regel hinzufügen",
+    "threadDescPlaceholder": "Thread-Beschreibung (Platzhalter); leer für alle",
+    "threadModulePlaceholder": "Modul-Platzhalter, z. B. *render.dll",
+    "priority": {
+      "realtime": "Echtzeit",
+      "high": "Hoch",
+      "aboveNormal": "Höher als normal",
+      "normal": "Normal",
+      "belowNormal": "Niedriger als normal",
+      "idle": "Leerlauf"
+    },
+    "ideal": {
+      "pCore": "P-Kerne (P)",
+      "eCore": "E-Kerne (E)",
+      "lpECore": "LP-E-Kerne (LP E)",
+      "custom": "Bestimmter Kern"
+    },
+    "cpuCapSet": "CPU-Limit {value}%",
+    "memoryCapSet": "Speicherlimit {value} MB",
+    "whenCpuSummary": "CPU > {value}%",
+    "whenMemSummary": "Speicher > {value} MB",
+    "whenForSecsSummary": "Bedingung: {cond} für {secs}s",
+    "whenInstantSummary": "Bedingung: {cond}",
+    "when": {
+      "label": "Bedingter Auslöser (leer lassen für sofortige Anwendung)",
+      "cpuAbove": "CPU über (%)",
+      "memoryAbove": "Working Set über (MB)",
+      "forSecs": "Dauer (s)",
+      "invalid": "Ungültige Bedingung: CPU 0.1–100, Speicher 1–1048576 MB und Dauer bis 86400 s."
+    },
+    "jobQuota": {
+      "label": "Hartes Job-Ressourcenlimit (leer für unbegrenzt)"
+    },
+    "coreRule": "Kernregel",
+    "coreRuleHint": "Vordergrund: Während dieser Prozess läuft, werden andere normale Prozesse in die Isolationszone gesammelt; Hintergrund: Nur dieser Prozess kommt in die Isolationszone. Zuerst unten unter „Kernisolierung“ Isolationskerne wählen; explizite Affinität oder CPU Sets haben Vorrang.",
+    "timeSliceSet": "Zeitscheibe: {value}",
+    "coreRuleSet": "Kernregel: {rule}"
+  },
+  "masks": {
+    "add": "Neue Maske",
+    "title": "Maskenvorlagen",
+    "desc": "Kernkombinationen für Regeleditor und Live-Planung speichern",
+    "empty": "Keine Maskenvorlagen",
+    "emptyDesc": "Maskenvorlage erstellen, um sie in Regeln wiederzuverwenden",
+    "custom": "Eigene Maske {index}",
+    "summary": "Maske {mask} · CPU Sets: {sets}",
+    "deleteTitle": "Maskenvorlage löschen?",
+    "deleteBody": "Maskenvorlage „{name}“ löschen?",
+    "editTitle": "Maskenvorlage bearbeiten",
+    "selectHint": "Logische Prozessoren für diese Vorlage auswählen",
+    "cpus": "Prozessorkerne",
+    "current": "Aktuelle Maske: {mask}",
+    "name": "Vorlagenname"
+  },
+  "dialog": {
+    "close": "Schließen",
+    "apply": "Anwenden",
+    "process": "{name} (PID {pid})"
+  },
+  "topology": {
+    "all": "Alle",
+    "pCores": "P-Kerne (P)",
+    "eCores": "E-Kerne (E)",
+    "lpECores": "LP-E-Kerne (LP E)",
+    "withoutSmt": "Ohne SMT",
+    "cluster": "Cache-Cluster {index}",
+    "noPresets": "Keine Vorlagen",
+    "unavailable": "CPU-Topologie nicht verfügbar"
+  },
+  "scheduling": {
+    "priorities": "I/O- und Speicherpriorität",
+    "affinity": {
+      "label": "Prozessoraffinität",
+      "placeholder": "Hex-Maske eingeben, z. B. 0xFF",
+      "invalid": "Ungültige Maske; 64-Bit-Hex-Wert ungleich 0 eingeben"
+    },
+    "cpuSets": {
+      "label": "CPU Sets",
+      "all": "Alle Kerne",
+      "placeholder": "CPU Sets kommagetrennt eingeben",
+      "invalid": "Ungültiges Format für CPU Sets",
+      "unknown": "Unbekannte Prozessor-ID: {id}"
+    },
+    "ideal": {
+      "label": "Idealer Prozessor",
+      "any": "Beliebig",
+      "placeholder": "Prozessor-ID eingeben",
+      "cpuSet": "Kern {id}",
+      "invalid": "Ungültige Prozessor-ID",
+      "unknown": "Unbekannte Prozessor-ID: {id}"
+    },
+    "ioPriority": {
+      "label": "I/O-Priorität",
+      "veryLow": "Sehr niedrig",
+      "low": "Niedrig",
+      "normal": "Normal",
+      "high": "Hoch",
+      "critical": "Kritisch (Kernel)"
+    },
+    "memoryPriority": {
+      "label": "Speicherpriorität",
+      "veryLow": "Sehr niedrig",
+      "low": "Niedrig",
+      "medium": "Mittel",
+      "belowNormal": "Niedriger als normal",
+      "normal": "Normal"
+    },
+    "priorityBoost": {
+      "label": "Dynamischer Prioritäts-Boost"
+    },
+    "xlstBoundTitle": "Verwaltet durch XLST-ACE",
+    "xlstBoundBody": "Aktive Regel: {summary}. Automatische Regeln haben Vorrang gewährt; manuelle Änderungen können im nächsten Zyklus von XLST-ACE überschrieben werden.",
+    "jobQuota": {
+      "label": "Hartes Job-Ressourcenlimit",
+      "none": "Kein hartes Limit",
+      "cpuReadout": "CPU-Limit {value}%",
+      "memReadout": "Commit-Limit {value} MB",
+      "cpuCap": "Hartes CPU-Limit (%)",
+      "cpuPlaceholder": "0.5–100, leer für keins",
+      "memoryCap": "Commit-Limit (MB)",
+      "memoryPlaceholder": "Min. 16 MB, leer für keins",
+      "clear": "Limit aufheben",
+      "hint": "Erzwingt harte Prozessor- und Commit-Speicherlimits über ein Kernel-Job-Objekt und erlaubt Kindprozessen das Herauslösen.",
+      "invalidCpu": "Ungültiges CPU-Limit; Wert zwischen 0.5 und 100 eingeben",
+      "invalidMemory": "Ungültiges Commit-Limit; Ganzzahl zwischen 16 und 1048576 MB eingeben"
+    },
+    "timeSlice": {
+      "label": "Zeitscheibe (Job-Zeitplanungsklasse)",
+      "hint": "Legt über die Job-Object-SchedulingClass die Thread-Zeitscheibe des Prozesses fest (Klassen 0–9, Standard 5). Ändert die Laufzeit pro Planungsrunde, nicht die Priorität. Klassen über „Standard“ erfordern Administratorrechte.",
+      "longest": "Am längsten",
+      "veryLong": "Sehr lang",
+      "mediumLong": "Mittellang",
+      "slightlyLong": "Etwas lang",
+      "standard": "Standard",
+      "slightlyShort": "Etwas kurz",
+      "mediumShort": "Mittelkurz",
+      "shorter": "Kürzer",
+      "veryShort": "Sehr kurz",
+      "shortest": "Am kürzesten"
+    }
+  },
+  "threads": {
+    "searchPlaceholder": "Nach TID, Modul oder Beschreibung filtern",
+    "refresh": "Aktualisieren",
+    "empty": "Keine Threads",
+    "noMatch": "Keine passenden Threads",
+    "noDescription": "Keine Beschreibung",
+    "select": "Oben einen Thread anklicken, um Priorität, Idealkern und CPU Sets anzupassen",
+    "gone": "Der ausgewählte Thread wurde beendet",
+    "columns": {
+      "tid": "TID",
+      "module": "Modul / Startadresse",
+      "description": "Beschreibung",
+      "state": "Status",
+      "priority": "Priorität",
+      "switches": "Kontextwechsel"
+    },
+    "priority": "Thread-Priorität",
+    "priorityLevels": {
+      "idle": "Leerlauf (-15)",
+      "lowest": "Niedrigste (-2)",
+      "belowNormal": "Niedriger als normal (-1)",
+      "normal": "Normal (0)",
+      "aboveNormal": "Höher als normal (+1)",
+      "highest": "Höchste (+2)",
+      "timeCritical": "Zeitkritisch (+15)"
+    },
+    "boost": "Dynamischer Prioritäts-Boost",
+    "controls": "Thread-Steuerung",
+    "resume": "Fortsetzen",
+    "suspend": "Anhalten",
+    "selected": "Ausgewählter Thread {tid} (dynamisch {dynamic} · Basis {base})",
+    "state": {
+      "suspended": "Angehalten",
+      "initialized": "Initialisiert",
+      "ready": "Bereit",
+      "running": "Aktiv",
+      "standby": "Bereitschaft",
+      "waiting": "Wartend",
+      "terminated": "Beendet",
+      "transition": "Übergang",
+      "deferredReady": "Verzögert bereit",
+      "unknown": "Unbekannt"
+    },
+    "terminate": {
+      "action": "Beenden",
+      "title": "Thread beenden?",
+      "confirm": "Thread beenden",
+      "body": "Thread {tid} von {name} (PID {pid}) beenden? Das Beenden einzelner Threads kann zu Abstürzen oder Deadlocks führen."
+    }
+  },
+  "dryRun": {
+    "toggle": "Trockenlaufmodus",
+    "bannerTitle": "Trockenlaufmodus ist aktiv",
+    "bannerDesc": "Regeln, Speicherschutz und IFEO-Programmblockierung werden nur simuliert und protokolliert, ohne Prozesse oder die Registrierung zu ändern."
+  },
+  "xlst": {
+    "title": "XLST-ACE-Synergie & Konfliktschutz",
+    "desc": "Wenn XLST-ACE läuft oder Regeln greifen, überlässt ArgusX automatisch XLST-ACE den Vorrang, um doppelte Kernbindung, Spielmodus-Konflikte und doppelte Speicherbereinigung zu vermeiden",
+    "stateNotInstalled": "Nicht erkannt",
+    "notInstalledDesc": "XLST-ACE wurde nicht erkannt. Konfliktschutz und Direktverknüpfung werden automatisch aktiv, sobald XLST-ACE installiert ist oder läuft.",
+    "stateRunningDeluxe": "Aktiv · Deluxe",
+    "stateRunningStd": "Aktiv · Standard",
+    "stateInstalledIdle": "Installiert · Bereit",
+    "yieldedPill": "Vorrang gewährt",
+    "rulesCount": "{count} Kernregeln",
+    "rulesBound": "{count} Kernregeln · Aktiv: {targets}",
+    "coreIsolationMask": "Kernisolierung: Ein (Maske {mask})",
+    "coreIsolationOn": "Kernisolierung: Ein",
+    "coreIsolationOff": "Kernisolierung: Aus",
+    "gamemodeActive": "Spielmodus: Steuert {target}",
+    "gamemodeWatch": "Spielmodus: Überwacht",
+    "gamemodeIdle": "Spielmodus: Bereit",
+    "autoCleanOn": "Auto-Speicherbereinigung: Ein ({threshold}%)",
+    "autoCleanOff": "Auto-Speicherbereinigung: Aus",
+    "openMain": "XLST-ACE öffnen",
+    "openGamemode": "Spielmodus-Panel",
+    "cleanMemory": "Tiefe Speicherbereinigung",
+    "cleanTriggered": "Tiefe Speicherbereinigung über XLST-ACE angefordert."
+  },
+  "block": {
+    "title": "IFEO-Programmblockierung ohne Overhead",
+    "desc": "Beendet gelistete Programme direkt beim Start ohne Hintergrund-Polling; verwaltet nur eigene ArgusX-Einträge und überschreibt niemals fremde Debugger",
+    "placeholder": "Programmname, z. B. updater.exe",
+    "add": "Blockieren",
+    "empty": "Keine blockierten Programme",
+    "count": "{count} blockiert",
+    "errorInvalid": "Geben Sie einen gültigen .exe-Dateinamen ohne Pfad oder Platzhalter ein.",
+    "errorProtected": "{name} ist eine kritische Systemkomponente, ein Task-Manager oder ein Partnerwerkzeug und kann nicht blockiert werden."
+  },
+  "events": {
+    "title": "Governance-Ereignisprotokoll",
+    "desc": "Ringpuffer der letzten 500 Regeltreffer, Speicherkürzungen und XLST-ACE-Vorrangereignisse",
+    "count": "{count} Einträge",
+    "searchPlaceholder": "Nach Prozess, PID, Aktion oder Detail filtern…",
+    "clear": "Protokoll leeren",
+    "dryRunTag": "Simulation",
+    "empty": "Noch keine Governance-Ereignisse protokolliert",
+    "noMatch": "Keine passenden Ereignisse",
+    "kind": {
+      "ruleApplied": "Regel aktiv",
+      "ruleRestored": "Wiederhergestellt",
+      "ruleLaunch": "Begleitstart",
+      "memoryGuardTrim": "Speicherkürzung",
+      "yieldedToXlst": "XLST-Vorrang"
+    }
+  },
+  "inspector": {
+    "title": "Prozess-Tiefeninspektor",
+    "tab": {
+      "threads": "Threads",
+      "modules": "Module",
+      "memoryMap": "Speicherkarte",
+      "waitChain": "Wartekette",
+      "handles": "Handles",
+      "files": "Dateien"
+    },
+    "modules": {
+      "searchPlaceholder": "Modulname, Basis, Version, Herausgeber oder Pfad suchen…",
+      "revealHint": "Zeile anklicken, um die Datei im Explorer anzuzeigen",
+      "count": "{shown} von {total} geladenen Modulen",
+      "empty": "Module nicht lesbar oder keine Benutzermodus-Module vorhanden",
+      "noMatch": "Keine passenden Module",
+      "col": {
+        "name": "Modul",
+        "base": "Basis",
+        "size": "Größe",
+        "version": "Version",
+        "publisher": "Herausgeber",
+        "path": "Pfad"
+      }
+    },
+    "memoryMap": {
+      "searchPlaceholder": "Basisadresse, Typ, Schutz oder zugeordnete Datei suchen…",
+      "privateCommitted": "Privat zugesichert",
+      "imageCommitted": "Abbild zugesichert",
+      "mappedCommitted": "Zugeordnet zugesichert",
+      "shareableCommitted": "Teilbar zugesichert",
+      "totalReserved": "Gesamt reserviert",
+      "executable": "Ausführbar",
+      "incomplete": "Großer Adressraum; Scan am Sicherheitslimit beendet, zeigt Teilbereiche.",
+      "truncated": "Zeigt die ersten {shown} von {total} Treffern; bitte per Suche eingrenzen.",
+      "empty": "Keine lesbaren virtuellen Speicherbereiche",
+      "noMatch": "Keine passenden Speicherbereiche",
+      "kind": {
+        "image": "Abbild",
+        "mapped": "Zugeordnet",
+        "shareable": "Teilbar",
+        "private": "Privat"
+      },
+      "col": {
+        "base": "Basis",
+        "kind": "Typ",
+        "committed": "Zugesichert",
+        "reserved": "Reserviert",
+        "protection": "Schutz",
+        "mappedFile": "Zugeordnete Datei / Detail"
+      }
+    },
+    "waitChain": {
+      "searchPlaceholder": "Threadnummer, Warteobjekt, Name oder Besitzer suchen…",
+      "selfRefused": "Wartekettenanalyse auf ArgusX selbst wird zur Vermeidung von Selbstblockaden übersprungen.",
+      "summary": "{total} Threads · {analyzed} analysiert · {skipped} übersprungen",
+      "deadlockDetected": "Deadlock-Zyklus erkannt",
+      "deadlockBadge": "Deadlock",
+      "busyBadge": "Sonde ausgelastet",
+      "normalBadge": "Keine Blockaden",
+      "untitledWindow": "Unbenanntes Fenster",
+      "hungBannerTitle": "Nicht reagierendes Fenster erkannt",
+      "hungWindowItem": "Thread {tid}: {title}",
+      "threadHead": "Thread {tid}",
+      "busyNotice": "Warteketten-Sonde ist ausgelastet; bitte gleich auf Aktualisieren klicken.",
+      "healthy": "Alle geprüften Threads laufen normal ohne Sperr-Warteketten oder Prozessblockaden.",
+      "noMatch": "Keine passenden Warteketten",
+      "object": {
+        "criticalSection": "Kritischer Abschnitt",
+        "sendMessage": "Fensternachricht",
+        "mutex": "Mutex",
+        "alpc": "Lokaler Prozeduraufruf",
+        "com": "Komponentenaufruf",
+        "threadWait": "Thread-Warten",
+        "processWait": "Prozess-Warten",
+        "comActivation": "Komponentenaktivierung",
+        "socketIo": "Netzwerk-Socket",
+        "smbIo": "Netzwerkdatei",
+        "unknown": "Synchronisationsobjekt"
+      }
+    },
+    "handles": {
+      "searchPlaceholder": "Handle-Wert, Typ, Name oder Zugriff suchen…",
+      "count": "{shown} von {total} Handles werden angezeigt",
+      "incomplete": "Die Handle-Tabelle ist groß; der Scan wurde am Sicherheitslimit gestoppt und zeigt nur einen Teil.",
+      "empty": "Keine lesbaren Handles",
+      "noMatch": "Keine passenden Handles",
+      "col": {
+        "handle": "Handle",
+        "type": "Typ",
+        "name": "Name / Pfad",
+        "access": "Zugriff"
+      }
+    },
+    "files": {
+      "searchPlaceholder": "Handle-Wert, Zugriff oder Dateipfad suchen…",
+      "revealHint": "Klicken Sie auf eine Zeile, um die Datei im Datei-Explorer anzuzeigen",
+      "count": "{shown} von {total} geöffneten Dateien werden angezeigt",
+      "incomplete": "Der Scan der Datei-Handles wurde am Sicherheitslimit gestoppt und zeigt nur einen Teil.",
+      "empty": "Keine geöffneten Datenträgerdateien",
+      "noMatch": "Keine passenden Dateien",
+      "col": {
+        "handle": "Handle",
+        "path": "Pfad",
+        "access": "Zugriff"
+      }
+    }
+  },
+  "coreRule": {
+    "foreground": "Vordergrund",
+    "background": "Hintergrund"
+  },
+  "coreIsolation": {
+    "title": "Kernisolierung",
+    "off": "Keine Isolationskerne gewählt: Kernregeln wirken nicht. Kerne bearbeiten und wählen, damit Vordergrund-Prozesse die Vordergrundzone nutzen und andere normale Prozesse in die Isolationszone verschoben werden.",
+    "summary": "Isolationskerne: CPU {cpus} (Maske {mask}); die übrigen Kerne bilden die Vordergrundzone. Gilt nur für Regeln mit Kernregel „Vordergrund“ oder „Hintergrund“.",
+    "summaryNoCpus": "Isolationsmaske {mask} (CPU-Topologie noch nicht geladen, Kerne lassen sich nicht auflisten)",
+    "editTitle": "Isolationskerne wählen",
+    "hint": "Logische Prozessoren als Isolationszone wählen; die übrigen Gruppe-0-Kerne bilden die Vordergrundzone. Beide Zonen müssen nicht leer sein.",
+    "clear": "Ausschalten"
+  }
+}

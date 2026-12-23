@@ -9,23 +9,20 @@ mod discovery;
 #[cfg(all(test, windows))]
 mod tests;
 #[cfg(windows)]
-mod volume_probe;
-#[cfg(windows)]
 mod volumes;
-#[cfg(windows)]
-mod worker;
 
 use std::sync::Arc;
 #[cfg(windows)]
 use std::{
-    collections::{HashMap, HashSet},
-    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    collections::{BTreeSet, HashMap},
     time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
 #[cfg(windows)]
 use windows::Win32::Foundation::HANDLE;
+#[cfg(windows)]
+use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
 #[cfg(windows)]
 use windows::Win32::System::IO::DeviceIoControl;
 #[cfg(windows)]
@@ -38,9 +35,11 @@ use windows::Win32::System::Ioctl::{
 };
 #[cfg(windows)]
 use windows::Win32::System::Power::GetDevicePowerState;
+#[cfg(windows)]
+use windows::core::PCWSTR;
 
 #[cfg(windows)]
-use crate::util::AlignedBuf;
+use crate::util::{AlignedBuf, wide};
 #[cfg(windows)]
 use access::DeviceHandle;
 
@@ -54,7 +53,6 @@ pub(super) fn bus_name(code: u32) -> &'static str {
         3 => "ata",
         7 => "usb",
         8 => "raid",
-        9 => "iscsi",
         10 => "sas",
         11 => "sata",
         12 => "sd",
@@ -82,173 +80,17 @@ pub(super) fn bus_name(code: u32) -> &'static str {
 pub(super) fn temperature_query_allowed(bus: &str, controller: Option<&str>) -> bool {
     matches!(bus, "nvme" | "sata" | "ata") && controller::answers_temperature(controller)
 }
-
-/// Whether a disk that declines the temperature property is read from its
-/// NVMe SMART / Health log instead: a native NVMe disk on Microsoft's NVMe
-/// driver, the only one the NVMe protocol queries are sent to.
-#[cfg(windows)]
-fn health_log_allowed(bus: &str, controller: Option<&str>) -> bool {
-    bus == "nvme" && controller::answers_nvme(controller)
-}
-
-/// Where a disk's temperature is read from.
-#[cfg(windows)]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum Thermometer {
-    /// `StorageDeviceTemperatureProperty`.
-    #[default]
-    Property,
-    /// The SMART / Health log of an NVMe disk that declined the property,
-    /// until its handle is reopened.
-    HealthLog(super::disk_details::HealthLog),
-}
-
-/// (°C, warning °C), or the Win32 error, if any, of a declined query.
-#[cfg(windows)]
-type Reading = Result<(f32, Option<f32>), Option<u32>>;
-
-/// Whole degrees as a reading; unreported values come back as 0 or wildly
-/// out of range.
-#[cfg(windows)]
-fn plausible(celsius: i32, warning: Option<i32>) -> Reading {
-    if celsius > 0 && celsius < 120 {
-        Ok((celsius as f32, warning.filter(|w| *w > 0).map(|w| w as f32)))
-    } else {
-        Err(None)
-    }
-}
-
-/// Asks the disk's thermometer. A drive that declines the property is asked
-/// for its health log at once where that is allowed, and only for the log
-/// once that has answered: some NVMe drives fail the property with
-/// `ERROR_IO_DEVICE` yet answer the log, and add an entry to their error log
-/// for every declined property query (GitHub issues 593 and 738). A log that
-/// has never answered leaves the next query to the property again.
-#[cfg(windows)]
-fn read_temperature(
-    thermometer: &mut Thermometer,
-    health_log: bool,
-    index: u32,
-    raw: HANDLE,
-    query: &mut impl FnMut(HANDLE, &mut Thermometer) -> Reading,
-) -> Option<(f32, Option<f32>)> {
-    let reading = query(raw, thermometer);
-    let declined = match reading {
-        Err(code) if health_log && *thermometer == Thermometer::Property => code,
-        reading => return reading.ok(),
-    };
-    *thermometer = Thermometer::HealthLog(Default::default());
-    let reading = query(raw, thermometer);
-    let describe =
-        |code: Option<u32>| code.map_or_else(|| "no reading".into(), crate::diagnostics::code);
-    match reading {
-        Ok(_) => log::info!(
-            target: "argus_diagnostics",
-            "disk temperature read from the NVMe health log; disk={index}; property: {}",
-            describe(declined)
-        ),
-        Err(code) => {
-            if !matches!(thermometer, Thermometer::HealthLog(log) if log.answered()) {
-                *thermometer = Thermometer::Property;
-            }
-            crate::diagnostics::warn(
-                "disk.temperature",
-                format!(
-                    "disk={index}; property: {}; health log: {}",
-                    describe(declined),
-                    describe(code)
-                ),
-            );
-        }
-    }
-    reading.ok()
-}
-
 #[cfg(windows)]
 const DRIVE_REMOVABLE: u32 = 2;
 #[cfg(windows)]
 const DRIVE_FIXED: u32 = 3;
-/// Zero-I/O fallback reconciliation interval when no PnP notification arrives.
 #[cfg(windows)]
-const TOPOLOGY_RECONCILE_EVERY: Duration = Duration::from_secs(15);
-/// How often a drive that previously declined temperature queries is re-armed
-/// in memory (no handles reopened, no geometry IOCTLs sent).
-#[cfg(windows)]
-const TEMPERATURE_REARM_EVERY: Duration = Duration::from_secs(60);
-/// How many times a drive that has never answered a temperature query is
-/// asked while its handle stays open. Some NVMe drives add an entry to their
-/// error log for every query they refuse (GitHub issue 593).
-#[cfg(windows)]
-const TEMPERATURE_REFUSALS: u8 = 3;
-/// Startup budget for disk and volume discovery (overlaps GPU/battery init).
-#[cfg(windows)]
-const INIT_WAIT_BUDGET: Duration = Duration::from_millis(400);
-/// Per-sample wait budget across all active disk workers.
-#[cfg(windows)]
-const SAMPLE_WAIT_BUDGET: Duration = Duration::from_millis(50);
+const RESCAN_EVERY: Duration = Duration::from_secs(15);
 /// The drive reads its sensor for every query; temperature moves slowly anyway.
 #[cfg(windows)]
 const TEMPERATURE_EVERY: Duration = Duration::from_secs(5);
 #[cfg(windows)]
 const LEGACY_PROBE_DISKS: u32 = 32;
-#[cfg(windows)]
-const ERROR_SEM_TIMEOUT: u32 = 121;
-#[cfg(windows)]
-const SLOW_STALL_THRESHOLD: Duration = Duration::from_secs(2);
-#[cfg(windows)]
-const BACKOFF_STEPS: [Duration; 3] = [
-    Duration::from_secs(30),
-    Duration::from_secs(60),
-    Duration::from_secs(120),
-];
-
-/// Exponential cooldown for a stalled disk or drive letter (`30s -> 60s -> 120s`).
-#[cfg(windows)]
-#[derive(Default, Clone, Copy)]
-pub(super) struct Backoff {
-    stalls: u8,
-    until: Option<Instant>,
-}
-
-#[cfg(windows)]
-impl Backoff {
-    pub(super) fn active(&self, now: Instant) -> bool {
-        self.until.is_some_and(|until| now < until)
-    }
-
-    pub(super) fn reset(&mut self) {
-        self.stalls = 0;
-        self.until = None;
-    }
-
-    /// Arms exponential backoff on timeouts, slow failures (`>= 2s`), or severe
-    /// stalls (`>= STALE_AFTER`). A slow-but-successful drive spin-up under
-    /// `STALE_AFTER` resets backoff instead of locking out a healthy disk.
-    pub(super) fn observe(
-        &mut self,
-        now: Instant,
-        elapsed: Duration,
-        error: Option<u32>,
-    ) -> Option<Duration> {
-        let should_backoff = error == Some(ERROR_SEM_TIMEOUT)
-            || (error.is_some() && elapsed >= SLOW_STALL_THRESHOLD)
-            || elapsed >= worker::STALE_AFTER;
-        if should_backoff {
-            let step = BACKOFF_STEPS
-                .get(usize::from(self.stalls))
-                .copied()
-                .unwrap_or(*BACKOFF_STEPS.last().unwrap());
-            self.stalls = self.stalls.saturating_add(1);
-            self.until = Some(now + step);
-            Some(step)
-        } else if error.is_none() {
-            self.reset();
-            None
-        } else {
-            None
-        }
-    }
-}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -259,7 +101,7 @@ pub struct DiskInfo {
     /// Empty when the drive does not report one.
     pub model: String,
     pub size: u64,
-    /// `nvme` | `iscsi` | `sata` | `usb` | `sd` | `other`
+    /// `nvme` | `sata` | `usb` | `sd` | `other`
     pub bus: &'static str,
     /// False for spinning disks; None when the drive does not say.
     pub ssd: Option<bool>,
@@ -336,12 +178,8 @@ struct Disk {
     temperature: Option<(f32, Option<f32>)>,
     temperature_at: Option<Instant>,
     temperature_supported: bool,
-    /// Queries declined since the handle opened, until the first answer; None
-    /// once the drive has answered.
-    temperature_refusals: Option<u8>,
     /// Read and write counts at the last temperature query; None before one.
     temperature_transfers: Option<(u32, u32)>,
-    thermometer: Thermometer,
 }
 
 #[cfg(windows)]
@@ -358,21 +196,16 @@ impl Disk {
             fallback_reported: false,
             temperature: None,
             temperature_at: None,
-            temperature_refusals: Some(0),
             temperature_transfers: None,
-            thermometer: Thermometer::Property,
         }
     }
 
     fn temperature_allowed(&self) -> bool {
         temperature_query_allowed(self.info.bus, self.controller.as_deref())
-            && self
-                .temperature_refusals
-                .is_none_or(|refusals| refusals < TEMPERATURE_REFUSALS)
     }
 
     /// Lets a drive that declined the temperature query be asked again, only
-    /// where the query is sent at all and has not been refused for good.
+    /// where the query is sent at all.
     fn arm_temperature(&mut self) {
         self.temperature_supported = self.temperature_allowed();
         if !self.temperature_supported {
@@ -380,19 +213,17 @@ impl Disk {
         }
     }
 
-    #[cfg(test)]
     fn sample_with(
         &mut self,
         read: impl FnOnce(HANDLE) -> Result<DISK_PERFORMANCE, u32>,
     ) -> Option<DISK_PERFORMANCE> {
-        self.sample_with_queries(read, thermometer)
+        self.sample_with_queries(read, temperature)
     }
 
-    #[cfg(test)]
     fn sample_with_queries(
         &mut self,
         read: impl FnOnce(HANDLE) -> Result<DISK_PERFORMANCE, u32>,
-        temperature: impl FnMut(HANDLE, &mut Thermometer) -> Reading,
+        temperature: impl FnOnce(HANDLE) -> Option<(f32, Option<f32>)>,
     ) -> Option<DISK_PERFORMANCE> {
         self.sample_with_power(read, temperature, working)
     }
@@ -404,27 +235,13 @@ impl Disk {
     /// not in its working state is therefore not asked, and a hard disk is
     /// asked only after transfers that others caused: an idle one keeps its
     /// last reading and can spin down.
-    #[cfg(test)]
     fn sample_with_power(
         &mut self,
         read: impl FnOnce(HANDLE) -> Result<DISK_PERFORMANCE, u32>,
-        temperature: impl FnMut(HANDLE, &mut Thermometer) -> Reading,
+        temperature: impl FnOnce(HANDLE) -> Option<(f32, Option<f32>)>,
         working: impl FnOnce(HANDLE) -> bool,
     ) -> Option<DISK_PERFORMANCE> {
-        self.sample_with_power_result(read, temperature, working, true)
-            .ok()
-    }
-
-    fn sample_with_power_result(
-        &mut self,
-        read: impl FnOnce(HANDLE) -> Result<DISK_PERFORMANCE, u32>,
-        mut temperature: impl FnMut(HANDLE, &mut Thermometer) -> Reading,
-        working: impl FnOnce(HANDLE) -> bool,
-        log_failure: bool,
-    ) -> Result<DISK_PERFORMANCE, Option<u32>> {
-        let Some(handle) = self.handle.as_ref() else {
-            return Err(None);
-        };
+        let handle = self.handle.as_ref()?;
         let result = handle.read(|raw, generation| {
             if self.generation != generation {
                 self.generation = generation;
@@ -432,8 +249,6 @@ impl Disk {
                 self.fallback.clear();
                 self.temperature_at = None;
                 self.temperature_transfers = None;
-                self.temperature_refusals = Some(0);
-                self.thermometer = Thermometer::Property;
                 // Field by field: the closure must not borrow all of `self`.
                 self.temperature_supported =
                     temperature_query_allowed(self.info.bus, self.controller.as_deref());
@@ -456,730 +271,209 @@ impl Disk {
                     || transfers != self.temperature_transfers
                 {
                     // Leave a durable record before it when startup is traced.
-                    let health_log =
-                        health_log_allowed(self.info.bus, self.controller.as_deref());
                     self.temperature = crate::diagnostics::startup_query(
                         "hardware.disk-temperature",
                         u64::from(self.info.index),
                         0,
-                        || {
-                            read_temperature(
-                                &mut self.thermometer,
-                                health_log,
-                                self.info.index,
-                                raw,
-                                &mut temperature,
-                            )
-                        },
+                        || temperature(raw),
                     );
                     self.temperature_supported = self.temperature.is_some();
                     self.temperature_transfers = transfers;
-                    if self.temperature_supported {
-                        self.temperature_refusals = None;
-                    } else if let Some(refusals) = &mut self.temperature_refusals {
-                        *refusals = refusals.saturating_add(1);
-                        if *refusals == TEMPERATURE_REFUSALS {
-                            log::info!(
-                                target: "argus_diagnostics",
-                                "disk temperature query refused, not asked again until reopened; disk={}",
-                                self.info.index
-                            );
-                        }
-                    }
                 }
             }
             now
         });
         match result {
-            Ok(now) => Ok(now),
+            Ok(now) => Some(now),
             Err(code) => {
                 if handle.suspended() || handle.removed() {
                     self.temperature = None;
                     self.temperature_at = None;
-                    Err(None)
                 } else {
-                    if log_failure {
-                        failure("disk.performance", self.info.index, code);
-                    }
-                    Err(Some(code))
+                    failure("disk.performance", self.info.index, code);
                 }
+                None
             }
         }
     }
-
-    /// Samples one disk's physical counters, falling back to volume counters
-    /// inside the physical device's read guard when the storage stack rejects
-    /// `IOCTL_DISK_PERFORMANCE`.
-    pub(super) fn sample_one(
-        &mut self,
-        mut primary: impl FnMut(HANDLE) -> Result<DISK_PERFORMANCE, u32>,
-        mut volume: impl FnMut(u32, &str) -> Result<volumes::Reading, u32>,
-        fallback_volumes: Option<&[String]>,
-        before_temperature: Option<&dyn Fn()>,
-    ) -> worker::SampleOutput {
-        let index = self.info.index;
-        let mut fallback_result = None;
-        let mut before_temperature = before_temperature;
-        let result = self.sample_with_power_result(
-            |handle| {
-                let res = primary(handle);
-                if matches!(res, Err(1 | 5 | 13 | 50 | 87))
-                    && let Some(paths) = fallback_volumes
-                {
-                    // The physical read guard covers every child volume query.
-                    // Removal waits until these scoped handles have all closed.
-                    fallback_result = Some(volumes::read_set(index, paths, &mut volume));
-                }
-                res
-            },
-            |raw, source: &mut Thermometer| {
-                // Physical and fallback counters have already been read.
-                // Keep the same guard and device-power checks for the sensor.
-                if let Some(ready) = before_temperature.take() {
-                    ready();
-                }
-                thermometer(raw, source)
-            },
-            working,
-            false,
-        );
-        let mut output = worker::SampleOutput {
-            capacity: None,
-            active: None,
-            read: None,
-            write: None,
-            response_ms: None,
-            temperature: self.temperature.map(|t| t.0),
-            temperature_warning: self.temperature.and_then(|t| t.1),
-            performance_volumes: None,
-            error: None,
-        };
-        match result {
-            Ok(now) => {
-                self.fallback.clear();
-                if let Some(prev) = self.prev
-                    && let Some(r) = rates(&prev, &now)
-                {
-                    output.apply(r);
-                }
-                self.prev = Some(now);
-            }
-            Err(primary_err) => {
-                // Failure resets the baseline, so recovery never averages across
-                // a missing interval or reports an old sample as current activity.
-                self.prev = None;
-                match fallback_result {
-                    Some(Ok(readings)) => {
-                        let reading = self.fallback.update(readings);
-                        if !self.fallback_reported {
-                            log::info!(target: "argus::disk", "disk performance compatibility path active; disk={}; volume_counters={}", index, reading.volumes.is_some());
-                            self.fallback_reported = true;
-                        }
-                        output.performance_volumes = reading.volumes;
-                        if let Some(r) = reading.rates {
-                            output.apply(r);
-                        }
-                    }
-                    Some(Err(code)) => {
-                        self.fallback.clear();
-                        failure("disk.performance.volume", index, code);
-                        output.error = Some(code);
-                    }
-                    None => {
-                        self.fallback.clear();
-                        if let Some(code) = primary_err {
-                            failure("disk.performance", index, code);
-                            output.error = Some(code);
-                        }
-                    }
-                }
-            }
-        }
-        output
-    }
 }
 
-#[cfg(windows)]
-enum DiskEvent {
-    Volume(volume_probe::VolumeReply),
-    Worker {
-        slot_id: u64,
-        message: worker::WorkerMessage,
-    },
-}
-
-#[cfg(windows)]
-trait TopologySource: Send {
-    fn interfaces(&mut self) -> Option<Vec<discovery::InterfaceEntry>>;
-    fn dos_physical_drives(&mut self) -> Vec<(u32, String)>;
-    fn make_worker(&mut self, target: &worker::DiskTarget) -> Box<dyn worker::DiskWorkerOps>;
-}
-
-#[cfg(windows)]
-struct NativeTopology;
-
-#[cfg(windows)]
-impl TopologySource for NativeTopology {
-    fn interfaces(&mut self) -> Option<Vec<discovery::InterfaceEntry>> {
-        discovery::enumerate_interfaces()
-    }
-
-    fn dos_physical_drives(&mut self) -> Vec<(u32, String)> {
-        discovery::dos_physical_drives()
-    }
-
-    fn make_worker(&mut self, target: &worker::DiskTarget) -> Box<dyn worker::DiskWorkerOps> {
-        Box::new(worker::NativeDiskOps::new(target.clone()))
-    }
-}
-
-/// Non-blocking coordinator for physical disks and drive-letter mappings.
-///
-/// Discovery and sampling run on isolated per-disk workers and per-letter
-/// volume probes so a stalled USB or SATA drive never stalls the sampler,
-/// startup readiness, or healthy disks.
 #[cfg(windows)]
 pub(crate) struct DiskTracker {
-    event_tx: Sender<DiskEvent>,
-    event_rx: Receiver<DiskEvent>,
-    slots: Vec<worker::DiskSlot>,
-    next_slot_id: u64,
-    volumes: volume_probe::VolumeMapper,
-    watcher: Option<discovery::InterfaceWatcher>,
-    topology: Box<dyn TopologySource>,
-    created_at: Instant,
-    reconciled_at: Instant,
-    recheck_topology: bool,
-    priming: bool,
-    temperature_deadline: Option<Instant>,
-    init_budget: Duration,
-    sample_budget: Duration,
+    disks: Vec<Disk>,
+    scanned_at: Instant,
 }
 
 #[cfg(windows)]
 impl DiskTracker {
     pub fn new() -> Self {
-        Self::with_sources(
-            Box::new(NativeTopology),
-            volume_probe::VolumeMapper::new(),
-            Some(discovery::InterfaceWatcher::new()),
-            INIT_WAIT_BUDGET,
-            SAMPLE_WAIT_BUDGET,
-        )
-    }
-
-    fn with_sources(
-        topology: Box<dyn TopologySource>,
-        volumes: volume_probe::VolumeMapper,
-        watcher: Option<discovery::InterfaceWatcher>,
-        init_budget: Duration,
-        sample_budget: Duration,
-    ) -> Self {
-        let (event_tx, event_rx) = mpsc::channel();
-        let now = Instant::now();
-        let mut tracker = Self {
-            event_tx,
-            event_rx,
-            slots: Vec::new(),
-            next_slot_id: 1,
-            volumes,
-            watcher,
-            topology,
-            created_at: now,
-            reconciled_at: now,
-            recheck_topology: false,
-            priming: true,
-            temperature_deadline: None,
-            init_budget,
-            sample_budget,
+        let mut t = Self {
+            disks: Vec::new(),
+            scanned_at: Instant::now(),
         };
-        tracker.reconcile_interfaces(now, false);
-        tracker
-            .volumes
-            .sync(now, false, false, &tracker.event_tx, DiskEvent::Volume);
-        tracker
+        t.rescan();
+        t
     }
 
-    fn spawn_slot(&mut self, target: worker::DiskTarget) {
-        let id = self.next_slot_id;
-        self.next_slot_id = self.next_slot_id.wrapping_add(1);
-        let ops = self.topology.make_worker(&target);
-        match worker::DiskSlot::spawn(
-            id,
-            target,
-            ops,
-            self.event_tx.clone(),
-            |slot_id, message| DiskEvent::Worker { slot_id, message },
-        ) {
-            Ok(slot) => self.slots.push(slot),
-            Err(error) => {
-                crate::diagnostics::warn("disk.worker", crate::diagnostics::io(&error));
-            }
-        }
-    }
-
-    fn drain_events(&mut self) {
-        while let Ok(event) = self.event_rx.try_recv() {
-            self.apply_event(event);
-        }
-    }
-
-    fn apply_event(&mut self, event: DiskEvent) -> Option<u64> {
-        match event {
-            DiskEvent::Volume(reply) => {
-                self.volumes.apply(reply);
-                None
-            }
-            DiskEvent::Worker { slot_id, message } => {
-                let slot = self.slots.iter_mut().find(|s| s.id == slot_id)?;
-                match message {
-                    worker::WorkerMessage::Init(reply) => slot.apply_init(reply),
-                    worker::WorkerMessage::Describe(reply) => slot.apply_describe(reply),
-                    // End only the prime wait. The slot remains in flight until
-                    // its ordinary Sample reply delivers the temperature.
-                    worker::WorkerMessage::PrimingTemperature => {}
-                    worker::WorkerMessage::Sample(reply) => slot.apply_sample(reply),
-                }
-                Some(slot_id)
-            }
-        }
-    }
-
-    fn retire_removed(&mut self, now: Instant) {
-        let before = self.slots.len();
-        let mut recheck = false;
-        self.slots.retain(|slot| {
-            if slot.removed() {
-                if slot.pnp_seen_while_delayed {
-                    recheck = true;
-                }
-                false
-            } else {
-                true
-            }
-        });
-        if self.slots.len() != before {
-            // Finish removal before the next regular zero-I/O reconciliation,
-            // unless a PnP event arrived while this slot was blocked in I/O.
-            self.reconciled_at = now;
-            if recheck {
-                self.recheck_topology = true;
-            }
-        }
-    }
-
-    /// Zero-I/O SetupDi + `QueryDosDeviceW` reconciliation: spawns workers only
-    /// for newly arrived interfaces or genuine non-PnP legacy drives.
-    fn reconcile_interfaces(&mut self, now: Instant, pnp_changed: bool) {
-        if let Some(entries) = self.topology.interfaces() {
-            let live_keys: HashSet<&str> = entries.iter().map(|e| e.key.as_str()).collect();
-            self.slots.retain(|slot| match &slot.target {
-                worker::DiskTarget::Interface { key, .. } => {
-                    live_keys.contains(key.as_str()) || slot.suspended()
-                }
-                worker::DiskTarget::Legacy { .. } => true,
-            });
-            for entry in entries {
-                if let Some(existing) = self.slots.iter_mut().find(|s| s.key == entry.key) {
-                    if pnp_changed {
-                        existing.reset_cooldown();
-                        if matches!(
-                            existing.state,
-                            worker::SlotPhase::InitDelayed | worker::SlotPhase::Delayed
-                        ) {
-                            existing.pnp_seen_while_delayed = true;
-                        }
-                    }
-                    continue;
-                }
-                self.spawn_slot(worker::DiskTarget::Interface {
-                    key: entry.key,
-                    path: entry.path,
-                    controller: entry.controller,
-                });
-            }
-        }
-        // During cold-start priming, defer legacy probing until SetupDi workers
-        // resolve their indices (or init_budget expires) so pigeonhole matching
-        // does not double-probe SetupDi disks when a legacy drive also exists.
-        if !self.priming {
-            self.reconcile_legacy(pnp_changed);
-        }
-        self.reconciled_at = now;
-    }
-
-    /// Spawns legacy `PhysicalDriveN` workers only when `\GLOBAL??` exposes
-    /// more unclaimed drives than SetupDi interfaces still awaiting an index
-    /// (pigeonhole rule: prevents double-probing a stalled SetupDi disk when no
-    /// legacy drive is present; if a legacy drive does coexist with a hung
-    /// SetupDi disk, all unclaimed drives are probed and the SetupDi entry
-    /// replaces any duplicate once resolved).
-    fn reconcile_legacy(&mut self, pnp_changed: bool) {
-        let dos_drives = self.topology.dos_physical_drives();
-        let dos_map: HashMap<u32, String> = dos_drives.iter().cloned().collect();
-        let setupdi_indices: HashSet<u32> = self
-            .slots
+    fn rescan(&mut self) {
+        // A query-remove is a pause, not permission to reopen the same device
+        // through a fresh interface or volume handle during enumeration.
+        if self
+            .disks
             .iter()
-            .filter(|s| matches!(s.target, worker::DiskTarget::Interface { .. }))
-            .filter_map(|s| s.index)
+            .any(|d| d.handle.as_ref().is_some_and(DeviceHandle::suspended))
+        {
+            return;
+        }
+        let volumes = volume_map();
+        let mut discovered = discovery::disks();
+        let mut old: HashMap<u32, Disk> = self.disks.drain(..).map(|d| (d.info.index, d)).collect();
+        let indices: BTreeSet<_> = (0..LEGACY_PROBE_DISKS)
+            .chain(discovered.keys().copied())
+            .chain(volumes.keys().copied())
+            .filter(|index| *index <= 4095)
             .collect();
-        let mut replaced_legacy = Vec::new();
-        self.slots.retain(|slot| match &slot.target {
-            worker::DiskTarget::Legacy { index, dos_target } => {
-                if setupdi_indices.contains(index) {
-                    return false;
-                }
-                if slot.suspended() {
-                    return true;
-                }
-                match dos_map.get(index) {
-                    Some(current) if current == dos_target => true,
-                    Some(current) => {
-                        replaced_legacy.push((*index, current.clone()));
-                        false
+        for index in indices {
+            // The interface names the driver that serves the disk even when
+            // its handle is not the one kept.
+            let (interface, controller, path) = match discovered.remove(&index) {
+                Some(found) => (Some(found.handle), found.controller, found.path),
+                None => (None, None, String::new()),
+            };
+            let opened = DeviceHandle::open(&format!(r"\\.\PhysicalDrive{index}"))
+                .or_else(|code| interface.ok_or(code));
+            let handle = match opened {
+                Ok(handle) => Some(handle),
+                Err(code) => {
+                    if !matches!(code, 2 | 3 | 21 | 1112) {
+                        failure("disk.open", index, code);
                     }
-                    None => false,
+                    if let Some(disk) = old.remove(&index).filter(|_| !matches!(code, 2 | 3)) {
+                        self.disks.push(disk);
+                        continue;
+                    }
+                    if !volumes.contains_key(&index) {
+                        continue;
+                    }
+                    None
                 }
+            };
+            let vols = volumes.get(&index).cloned().unwrap_or_default();
+            let (mut info, geometry_error) = match &handle {
+                Some(handle) => handle
+                    .read(|raw, _| Ok(describe(raw, index, vols.clone())))
+                    .unwrap_or_else(|_| (unknown_disk(index, vols), None)),
+                None => (
+                    DiskInfo {
+                        index,
+                        model: String::new(),
+                        history_id: String::new(),
+                        size: 0,
+                        bus: "other",
+                        ssd: None,
+                        removable: false,
+                        volumes: vols,
+                    },
+                    None,
+                ),
+            };
+            if !path.is_empty() {
+                info.history_id = path;
             }
-            worker::DiskTarget::Interface { .. } => true,
-        });
-        for slot in &mut self.slots {
-            if pnp_changed && matches!(slot.target, worker::DiskTarget::Legacy { .. }) {
-                slot.reset_cooldown();
-                if matches!(
-                    slot.state,
-                    worker::SlotPhase::InitDelayed | worker::SlotPhase::Delayed
-                ) {
-                    slot.pnp_seen_while_delayed = true;
+            if no_media(&info, geometry_error) {
+                continue;
+            }
+            // Refresh handles and metadata on hotplug without resetting a
+            // healthy counter stream for a disk whose identity is unchanged.
+            if let Some(mut d) = old.remove(&index) {
+                let identity_changed = d.info.model != info.model
+                    || d.info.size != info.size
+                    || d.info.bus != info.bus;
+                if identity_changed || d.prev.is_none() || d.handle.is_none() {
+                    d.handle = handle;
+                    d.generation = 0;
+                    d.prev = None;
+                    if identity_changed {
+                        d.fallback.clear();
+                        d.fallback_reported = false;
+                    }
                 }
+                if *d.info != info {
+                    d.info = Arc::new(info);
+                }
+                d.controller = controller;
+                d.arm_temperature();
+                self.disks.push(d);
+                continue;
             }
-        }
-        for (index, dos_target) in replaced_legacy {
-            self.spawn_slot(worker::DiskTarget::Legacy { index, dos_target });
-        }
-        let claimed: HashSet<u32> = self.slots.iter().filter_map(|s| s.index).collect();
-        let unresolved_interfaces = self
-            .slots
-            .iter()
-            .filter(|s| matches!(s.target, worker::DiskTarget::Interface { .. }) && s.unresolved())
-            .count();
-        let unclaimed: Vec<(u32, String)> = dos_drives
-            .into_iter()
-            .filter(|(index, _)| !claimed.contains(index))
-            .collect();
-        if unclaimed.len() > unresolved_interfaces {
-            for (index, dos_target) in unclaimed {
-                self.spawn_slot(worker::DiskTarget::Legacy { index, dos_target });
-            }
-        }
-    }
-
-    fn sync_volumes_and_log(&mut self) {
-        let vol_map = self.volumes.volumes().clone();
-        for slot in &mut self.slots {
-            if let Some(index) = slot.index {
-                let vols = vol_map.get(&index).map_or(&[][..], Vec::as_slice);
-                slot.sync_volumes(vols);
-            }
-            if !slot.logged
-                && let Some(info) = slot.info.as_deref()
-                && !no_media(info, slot.geometry_error)
-            {
+            let disk = Disk::new(handle, info, controller);
+            if disk.handle.is_some() {
                 // Names the storage driver in a report, and answers "why is
                 // there no temperature" for an internal drive.
-                log::info!(
-                    target: "argus::disk",
-                    "disk: {}; bus={}; storage driver={}; temperature query: {}",
-                    info.index,
-                    info.bus,
-                    controller::label(slot.controller.as_deref()),
-                    if slot.temperature_supported { "yes" } else { "no" }
-                );
-                slot.logged = true;
+                log::info!(target: "argus::disk", "disk: {}; bus={}; storage driver={}; temperature query: {}", disk.info.index, disk.info.bus, controller::label(disk.controller.as_deref()), if disk.temperature_supported { "yes" } else { "no" });
             }
+            self.disks.push(disk);
         }
+        self.scanned_at = Instant::now();
     }
 
     pub fn sample(&mut self) -> Vec<DiskStats> {
-        let poll_started = Instant::now();
-        self.drain_events();
-        if let Some(deadline) = self.temperature_deadline.take() {
-            // Usually already done during the first rate interval. For slow
-            // drives keep exactly the original prime deadline, never renew it.
-            while self
-                .slots
-                .iter()
-                .any(|s| s.state == worker::SlotPhase::InFlight)
-            {
-                let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
-                    break;
-                };
-                let Ok(event) = self.event_rx.recv_timeout(rem) else {
-                    break;
-                };
-                self.apply_event(event);
-            }
-            for slot in &mut self.slots {
-                if slot.state == worker::SlotPhase::InFlight {
-                    slot.state = worker::SlotPhase::Delayed;
-                    slot.delay_logged = true;
-                    let disk = diagnostic_index(slot.index);
-                    crate::diagnostics::warn(
-                        "disk.temperature",
-                        format!("disk={disk}; temperature continuing asynchronously"),
-                    );
-                }
-            }
+        let count = self.disks.len();
+        self.disks
+            .retain(|d| !d.handle.as_ref().is_some_and(DeviceHandle::removed));
+        if self.disks.len() != count {
+            // Finish removal before the next regular inventory scan. Dropping
+            // the notifications here is outside the PnP callback.
+            self.scanned_at = Instant::now();
         }
-        self.retire_removed(poll_started);
-        let paused = self.slots.iter().any(worker::DiskSlot::suspended);
-        let pnp_changed = !paused
-            && self
-                .watcher
-                .as_ref()
-                .is_some_and(discovery::InterfaceWatcher::take_changed);
-        if !paused {
-            self.volumes.sync(
-                poll_started,
-                false,
-                pnp_changed,
-                &self.event_tx,
-                DiskEvent::Volume,
-            );
-            let reconcile_due = pnp_changed
-                || std::mem::take(&mut self.recheck_topology)
-                || poll_started.saturating_duration_since(self.reconciled_at)
-                    >= TOPOLOGY_RECONCILE_EVERY;
-            if reconcile_due {
-                self.reconcile_interfaces(poll_started, pnp_changed);
-            }
+        if self.scanned_at.elapsed() > RESCAN_EVERY {
+            self.rescan();
         }
-
-        let was_priming = self.priming;
-        let init_deadline =
-            (self.created_at + self.init_budget).max(poll_started + self.sample_budget);
-        if self.priming {
-            let mut legacy_checked = false;
-            loop {
-                let init_pending = self
-                    .slots
-                    .iter()
-                    .filter(|s| s.state == worker::SlotPhase::InitInFlight)
-                    .count();
-                if init_pending == 0 && !legacy_checked && !paused {
-                    legacy_checked = true;
-                    self.reconcile_legacy(false);
-                    if self
-                        .slots
-                        .iter()
-                        .any(|s| s.state == worker::SlotPhase::InitInFlight)
-                    {
-                        continue;
-                    }
-                }
-                let vol_pending = self.volumes.pending_initial();
-                if init_pending == 0 && vol_pending == 0 {
-                    break;
-                }
-                let Some(rem) = init_deadline.checked_duration_since(Instant::now()) else {
-                    break;
-                };
-                match self.event_rx.recv_timeout(rem) {
-                    Ok(event) => {
-                        self.apply_event(event);
-                    }
-                    Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
-                }
-            }
-            let mut delayed_disks = 0usize;
-            for slot in &mut self.slots {
-                if slot.state == worker::SlotPhase::InitInFlight {
-                    slot.state = worker::SlotPhase::InitDelayed;
-                    delayed_disks += 1;
-                }
-            }
-            if delayed_disks > 0 {
-                crate::diagnostics::warn_with_detail(
-                    "disk.probe",
-                    format!("pending={delayed_disks}; continuing asynchronously"),
-                    format!("; budget_ms={}", self.init_budget.as_millis()),
-                );
-            }
-            if !legacy_checked && !paused {
-                self.reconcile_legacy(false);
-            }
-            let delayed_vols = self.volumes.pending_initial();
-            if delayed_vols > 0 {
-                crate::diagnostics::warn_with_detail(
-                    "disk.volume",
-                    format!("pending={delayed_vols}; continuing asynchronously"),
-                    format!("; budget_ms={}", self.init_budget.as_millis()),
-                );
-            }
-            self.priming = false;
-        }
-
-        self.retire_removed(Instant::now());
-        let paused = self.slots.iter().any(worker::DiskSlot::suspended);
-        self.sync_volumes_and_log();
-
-        let exclusive =
-            volumes::exclusive_paths(self.slots.iter().filter_map(|s| s.info.as_deref()));
-        let dispatch_at = Instant::now();
-        let mut waiting: HashMap<u64, &'static str> = HashMap::new();
-        for slot in &mut self.slots {
-            if slot.suspended() || slot.removed() || slot.backoff.active(dispatch_at) {
-                continue;
-            }
-            match slot.state {
-                worker::SlotPhase::InitFailed => {
-                    if !paused
-                        && slot.next_retry.is_none_or(|t| dispatch_at >= t)
-                        && slot.dispatch(worker::WorkerCommand::RefreshDescribe)
-                    {
-                        waiting.insert(slot.id, "disk.describe");
-                    }
-                }
-                worker::SlotPhase::Idle => {
-                    if slot.needs_describe {
-                        if !paused
-                            && slot.next_retry.is_none_or(|t| dispatch_at >= t)
-                            && slot.dispatch(worker::WorkerCommand::RefreshDescribe)
-                        {
-                            waiting.insert(slot.id, "disk.describe");
-                        }
-                    } else if !slot
-                        .info
-                        .as_deref()
-                        .is_some_and(|i| no_media(i, slot.geometry_error))
-                    {
-                        let arm = dispatch_at.saturating_duration_since(slot.last_armed_at)
-                            >= TEMPERATURE_REARM_EVERY;
-                        if arm {
-                            slot.last_armed_at = dispatch_at;
-                        }
-                        let fallback_volumes =
-                            slot.index.and_then(|index| exclusive.get(&index).cloned());
-                        if slot.dispatch(worker::WorkerCommand::Sample {
-                            fallback_volumes,
-                            arm_temperature: arm,
-                            priming: was_priming,
-                        }) {
-                            waiting.insert(slot.id, "disk.sample");
-                        }
-                    }
-                }
-                worker::SlotPhase::InitInFlight
-                | worker::SlotPhase::InitDelayed
-                | worker::SlotPhase::InFlight
-                | worker::SlotPhase::Delayed
-                | worker::SlotPhase::Stopped => {}
-            }
-        }
-
-        if !waiting.is_empty() {
-            let sample_deadline = if was_priming {
-                let deadline = init_deadline.max(dispatch_at + self.sample_budget);
-                self.temperature_deadline = Some(deadline);
-                deadline
-            } else {
-                dispatch_at + self.sample_budget
-            };
-            let wait_budget = sample_deadline.saturating_duration_since(dispatch_at);
-            while !waiting.is_empty() {
-                let Some(rem) = sample_deadline.checked_duration_since(Instant::now()) else {
-                    break;
-                };
-                match self.event_rx.recv_timeout(rem) {
-                    Ok(event) => {
-                        if let Some(done) = self.apply_event(event) {
-                            waiting.remove(&done);
-                        }
-                    }
-                    Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
-                }
-            }
-            for slot in &mut self.slots {
-                if let Some(&event) = waiting.get(&slot.id) {
-                    slot.state = match slot.state {
-                        worker::SlotPhase::InitInFlight => worker::SlotPhase::InitDelayed,
-                        worker::SlotPhase::InFlight => worker::SlotPhase::Delayed,
-                        other => other,
-                    };
-                    if !slot.delay_logged {
-                        let disk = diagnostic_index(slot.index);
-                        crate::diagnostics::warn_with_detail(
-                            event,
-                            format!("disk={disk}; continuing asynchronously"),
-                            format!("; budget_ms={}", wait_budget.as_millis()),
-                        );
-                        slot.delay_logged = true;
-                    }
-                }
-            }
-        }
-
-        self.sync_volumes_and_log();
-        let now = Instant::now();
-        let mut by_index: HashMap<u32, (bool, DiskStats)> = HashMap::new();
-        for slot in &self.slots {
-            let Some(stats) = slot.snapshot(now) else {
-                continue;
-            };
-            let index = stats.info.index;
-            let preferred = matches!(slot.target, worker::DiskTarget::Interface { .. });
-            match by_index.get(&index) {
-                Some((true, _)) if !preferred => {}
-                _ => {
-                    by_index.insert(index, (preferred, stats));
-                }
-            }
-        }
-        // Preserve volume-only disks when opening the physical device fails.
-        for (&index, vols) in self.volumes.volumes() {
-            if by_index.contains_key(&index) || index > 4095 || vols.is_empty() {
-                continue;
-            }
-            let info = Arc::new(DiskInfo {
-                index,
-                model: String::new(),
-                history_id: String::new(),
-                size: 0,
-                bus: "other",
-                ssd: None,
-                removable: false,
-                volumes: vols.clone(),
-            });
-            by_index.insert(index, (false, worker::empty_stats(info)));
-        }
-        let mut out: Vec<DiskStats> = by_index.into_values().map(|(_, s)| s).collect();
-        out.sort_by_key(|d| d.info.index);
-        out
+        self.collect_with_fallback(performance, volumes::read)
     }
-}
 
-#[cfg(all(test, windows))]
-struct SyncDisks {
-    disks: Vec<Disk>,
-}
-
-#[cfg(all(test, windows))]
-impl SyncDisks {
     fn collect_with_fallback(
         &mut self,
         mut primary: impl FnMut(HANDLE) -> Result<DISK_PERFORMANCE, u32>,
         mut volume: impl FnMut(u32, &str) -> Result<volumes::Reading, u32>,
     ) -> Vec<DiskStats> {
         let paths = volumes::exclusive_paths(self.disks.iter().map(|disk| &*disk.info));
-        self.disks
-            .iter_mut()
-            .map(|d| {
-                let index = d.info.index;
-                let fallback_volumes = paths.get(&index).map(Vec::as_slice);
-                d.sample_one(&mut primary, &mut volume, fallback_volumes, None)
-                    .into_stats(d.info.clone())
+        let mut fallback = HashMap::new();
+        let mut out = self.collect(|disk| {
+            let index = disk.info.index;
+            disk.sample_with(|handle| {
+                let result = primary(handle);
+                if matches!(result, Err(1 | 5 | 13 | 50 | 87))
+                    && let Some(paths) = paths.get(&index)
+                {
+                    // The physical read guard covers every child volume query.
+                    // Removal waits until these scoped handles have all closed.
+                    fallback.insert(index, volumes::read_set(index, paths, &mut volume));
+                }
+                result
             })
-            .collect()
+        });
+        for (disk, stats) in self.disks.iter_mut().zip(&mut out) {
+            match fallback.remove(&disk.info.index) {
+                Some(Ok(readings)) => {
+                    let reading = disk.fallback.update(readings);
+                    if !disk.fallback_reported {
+                        log::info!(target: "argus::disk", "disk performance compatibility path active; disk={}; volume_counters={}", disk.info.index, reading.volumes.is_some());
+                        disk.fallback_reported = true;
+                    }
+                    stats.performance_volumes = reading.volumes;
+                    if let Some(rates) = reading.rates {
+                        stats.apply(rates);
+                    }
+                }
+                Some(Err(code)) => {
+                    disk.fallback.clear();
+                    failure("disk.performance.volume", disk.info.index, code);
+                }
+                None => disk.fallback.clear(),
+            }
+        }
+        out
     }
 
     fn collect(
@@ -1205,6 +499,8 @@ impl SyncDisks {
                 {
                     stats.apply(rates);
                 }
+                // Failure resets the baseline, so recovery never averages across
+                // a missing interval or reports an old sample as current activity.
                 d.prev = now;
                 stats
             })
@@ -1222,7 +518,7 @@ struct Rates {
     transfers: u64,
 }
 
-#[cfg(all(test, windows))]
+#[cfg(windows)]
 impl DiskStats {
     fn apply(&mut self, rates: Rates) {
         self.active = rates.active;
@@ -1237,16 +533,12 @@ impl DiskStats {
 }
 
 #[cfg(windows)]
-const MAX_RATE_INTERVAL_TICKS: i64 = 35 * 10_000_000;
-
-#[cfg(windows)]
 fn rates(previous: &DISK_PERFORMANCE, now: &DISK_PERFORMANCE) -> Option<Rates> {
     if !valid_performance(previous)
         || !valid_performance(now)
         || previous.StorageDeviceNumber != now.StorageDeviceNumber
         || previous.StorageManagerName != now.StorageManagerName
         || now.QueryTime <= previous.QueryTime
-        || now.QueryTime.saturating_sub(previous.QueryTime) > MAX_RATE_INTERVAL_TICKS
         || now.BytesRead < previous.BytesRead
         || now.BytesWritten < previous.BytesWritten
         || now.IdleTime < previous.IdleTime
@@ -1303,11 +595,6 @@ fn native_code(error: windows::core::Error) -> u32 {
     } else {
         code
     }
-}
-
-#[cfg(windows)]
-fn diagnostic_index(index: Option<u32>) -> String {
-    index.map_or_else(|| "unknown".into(), |i| i.to_string())
 }
 
 #[cfg(windows)]
@@ -1392,51 +679,39 @@ mod ops {
         Ok((buf, returned))
     }
 
-    /// The power manager answers without sending a request to the drive.
-    pub(super) fn power_state(handle: HANDLE) -> Option<bool> {
-        let mut on = windows::core::BOOL(0);
-        unsafe { GetDevicePowerState(handle, &mut on) }
-            .as_bool()
-            .then(|| on.as_bool())
-    }
-
+    /// Whether the drive is in its working state (D0), as the power manager
+    /// records it; no request is sent to the drive. An unknown state counts as
+    /// working.
     pub(super) fn working(handle: HANDLE) -> bool {
-        power_state(handle).unwrap_or(true)
+        let mut on = windows::core::BOOL(1);
+        !unsafe { GetDevicePowerState(handle, &mut on) }.as_bool() || on.as_bool()
     }
 
     /// The drive's composite temperature and warning threshold (°C).
-    pub(super) fn temperature(handle: HANDLE) -> Reading {
-        let (buf, returned) =
-            query_property(handle, StorageDeviceTemperatureProperty).map_err(Some)?;
+    pub(super) fn temperature(handle: HANDLE) -> Option<(f32, Option<f32>)> {
+        let (buf, returned) = query_property(handle, StorageDeviceTemperatureProperty).ok()?;
         if returned < std::mem::size_of::<STORAGE_TEMPERATURE_DATA_DESCRIPTOR>() {
-            return Err(None);
+            return None;
         }
         // SAFETY: the buffer holds the descriptor the IOCTL wrote (1 KB, aligned).
         let d = unsafe { &*(buf.as_ptr() as *const STORAGE_TEMPERATURE_DATA_DESCRIPTOR) };
         if d.InfoCount == 0 {
-            return Err(None);
+            return None;
         }
-        plausible(
-            i32::from(d.TemperatureInfo[0].Temperature),
-            Some(i32::from(d.WarningTemperature)),
-        )
-    }
-
-    /// The reading of a disk's thermometer.
-    pub(super) fn thermometer(handle: HANDLE, thermometer: &mut Thermometer) -> Reading {
-        match thermometer {
-            Thermometer::Property => temperature(handle),
-            Thermometer::HealthLog(log) => log
-                .read(handle)
-                .and_then(|(celsius, warning)| plausible(celsius, warning)),
-        }
+        let t = d.TemperatureInfo[0].Temperature;
+        // Unreported values come back as 0 or wildly out of range.
+        (t > 0 && t < 120).then(|| {
+            (
+                t as f32,
+                (d.WarningTemperature > 0).then_some(d.WarningTemperature as f32),
+            )
+        })
     }
 
     pub(super) fn describe(
         handle: HANDLE,
         index: u32,
         mut volumes: Vec<String>,
-        capacity: &mut worker::Capacity,
     ) -> (DiskInfo, Option<u32>) {
         volumes.sort();
         let mut info = DiskInfo {
@@ -1485,7 +760,7 @@ mod ops {
             if !model.is_empty() {
                 info.model = model;
             }
-            info.removable = desc.RemovableMedia != 0;
+            info.removable = desc.RemovableMedia;
             info.bus = bus_name(desc.BusType.0 as u32);
         }
 
@@ -1493,43 +768,60 @@ mod ops {
             && returned >= std::mem::size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>()
         {
             let desc = unsafe { &*(buf.as_ptr() as *const DEVICE_SEEK_PENALTY_DESCRIPTOR) };
-            info.ssd = Some(desc.IncursSeekPenalty == 0);
+            info.ssd = Some(!desc.IncursSeekPenalty);
         }
         if info.bus == "nvme" {
             info.ssd = Some(true);
         }
 
-        let error = match capacity.query(power_state(handle), || geometry(handle)) {
-            Some(Ok(size)) => {
-                info.size = size;
-                None
-            }
-            Some(Err(code)) => {
-                if !no_media(&info, Some(code)) {
-                    failure("disk.geometry", index, code);
-                }
-                Some(code)
-            }
-            None => None,
-        };
-        (info, error)
-    }
-
-    pub(super) fn geometry(handle: HANDLE) -> Result<u64, u32> {
         let mut geo = AlignedBuf::with_capacity(256);
-        let returned = ioctl(handle, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, None, &mut geo)?;
-        if (returned as usize) < std::mem::offset_of!(DISK_GEOMETRY_EX, DiskSize) + 8 {
-            return Err(13);
+        let geometry =
+            ioctl(handle, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, None, &mut geo).and_then(|returned| {
+                if (returned as usize) < std::mem::offset_of!(DISK_GEOMETRY_EX, DiskSize) + 8 {
+                    return Err(13);
+                }
+                Ok(())
+            });
+        if geometry.is_ok() {
+            let g = unsafe { &*(geo.as_ptr() as *const DISK_GEOMETRY_EX) };
+            info.size = g.DiskSize.max(0) as u64;
+        } else if let Err(code) = geometry
+            && !no_media(&info, Some(code))
+        {
+            failure("disk.geometry", index, code);
         }
-        let g = unsafe { &*(geo.as_ptr() as *const DISK_GEOMETRY_EX) };
-        Ok(g.DiskSize.max(0) as u64)
+        (info, geometry.err())
     }
 
-    /// Maps physical disk number to the drive letters that live on it, with a
-    /// bounded wait so a stalled drive letter cannot hang callers indefinitely.
-    #[cfg(test)]
+    /// Maps physical disk number to the drive letters that live on it.
     pub(crate) fn volume_map() -> HashMap<u32, Vec<String>> {
-        volume_probe::volume_map_bounded(Duration::from_secs(2))
+        let mut map: HashMap<u32, Vec<String>> = HashMap::new();
+        let mask = unsafe { GetLogicalDrives() };
+        for i in 0..26u8 {
+            if mask & (1 << i) == 0 {
+                continue;
+            }
+            let letter = format!("{}:", (b'A' + i) as char);
+            // Only local disks: probing optical or network drives can block.
+            let root = wide(&format!(r"{letter}\"));
+            let kind = unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) };
+            if kind != DRIVE_FIXED && kind != DRIVE_REMOVABLE {
+                continue;
+            }
+            let Ok(h) = DeviceHandle::open(&format!(r"\\.\{letter}")) else {
+                continue;
+            };
+            let Ok(indices) = h.read(|raw, _| volume_disks(raw)) else {
+                continue;
+            };
+            for index in indices {
+                let list = map.entry(index).or_default();
+                if !list.contains(&letter) {
+                    list.push(letter.clone());
+                }
+            }
+        }
+        map
     }
 
     pub(super) fn volume_disks(handle: HANDLE) -> Result<Vec<u32>, u32> {
@@ -1569,11 +861,7 @@ mod ops {
 
 #[cfg(all(test, windows))]
 use ops::extent_disks;
-#[cfg(all(test, windows))]
-use ops::temperature;
-#[cfg(all(test, windows))]
-use ops::volume_map;
 #[cfg(windows)]
-use ops::{describe, performance, thermometer, valid_performance, volume_disks, working};
+pub(crate) use ops::volume_map;
 #[cfg(windows)]
-pub(crate) use volume_probe::volume_map_bounded;
+use ops::{describe, performance, temperature, valid_performance, volume_disks, working};

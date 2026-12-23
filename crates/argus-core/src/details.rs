@@ -1,97 +1,24 @@
 //! On-demand details for a single process (too costly to collect for all).
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::meta::VersionInfo;
 
-/// The integrity level of a process's token.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Integrity {
-    Untrusted,
-    Low,
-    Medium,
-    MediumPlus,
-    High,
-    System,
-    Protected,
-}
-
-impl Integrity {
-    /// The name the level is told by.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Untrusted => "untrusted",
-            Self::Low => "low",
-            Self::Medium => "medium",
-            Self::MediumPlus => "mediumPlus",
-            Self::High => "high",
-            Self::System => "system",
-            Self::Protected => "protected",
-        }
-    }
-}
-
-/// The machine a process's code runs as.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Architecture {
-    X64,
-    X86,
-    Arm64,
-    Arm,
-}
-
-impl Architecture {
-    /// The name the architecture is told by.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::X64 => "x64",
-            Self::X86 => "x86",
-            Self::Arm64 => "arm64",
-            Self::Arm => "arm",
-        }
-    }
-}
-
-/// A process's priority class.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum PriorityClass {
-    Idle,
-    BelowNormal,
-    Normal,
-    AboveNormal,
-    High,
-    Realtime,
-}
-
-impl PriorityClass {
-    /// The name the class is told by.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Idle => "idle",
-            Self::BelowNormal => "belowNormal",
-            Self::Normal => "normal",
-            Self::AboveNormal => "aboveNormal",
-            Self::High => "high",
-            Self::Realtime => "realtime",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
 pub struct ProcessDetails {
     pub pid: u32,
     /// False when the process could not be opened (usually needs admin).
     pub accessible: bool,
     pub command_line: Option<String>,
     pub user: Option<String>,
-    pub integrity: Option<Integrity>,
+    /// `untrusted` | `low` | `medium` | `mediumPlus` | `high` | `system` | `protected`
+    pub integrity: Option<&'static str>,
     pub elevated: Option<bool>,
-    pub architecture: Option<Architecture>,
-    pub priority_class: Option<PriorityClass>,
+    /// `x64` | `x86` | `arm64` | `arm`
+    pub architecture: Option<&'static str>,
+    /// `idle` | `belowNormal` | `normal` | `aboveNormal` | `high` | `realtime`
+    pub priority_class: Option<&'static str>,
     pub version: VersionInfo,
 }
 
@@ -100,7 +27,7 @@ mod native {
     use windows::Wdk::System::Threading::{
         NtQueryInformationProcess, ProcessCommandLineInformation,
     };
-    use windows::Win32::Foundation::{FILETIME, HANDLE};
+    use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Security::{
         GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, LookupAccountSidW, PSID,
         SID_NAME_USE, TOKEN_ELEVATION, TOKEN_INFORMATION_CLASS, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
@@ -111,67 +38,29 @@ mod native {
         IMAGE_FILE_MACHINE_ARMNT, IMAGE_FILE_MACHINE_I386, IMAGE_FILE_MACHINE_UNKNOWN,
     };
     use windows::Win32::System::Threading::{
-        GetPriorityClass, GetProcessTimes, IsWow64Process2, OpenProcess, OpenProcessToken,
-        PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+        GetPriorityClass, IsWow64Process2, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
     use windows::core::{PCWSTR, PWSTR};
 
-    use super::{Architecture, Integrity, PriorityClass, ProcessDetails};
-    use crate::identity::{NtBirthTicks, ProcessBirthMs};
+    use super::ProcessDetails;
     use crate::meta::version_info;
     use crate::nt::{
         STATUS_BUFFER_OVERFLOW, STATUS_BUFFER_TOO_SMALL, STATUS_INFO_LENGTH_MISMATCH, UnicodeString,
     };
-    use crate::util::{AlignedBuf, OwnedHandle, filetime_ticks, from_wide};
+    use crate::util::{AlignedBuf, OwnedHandle, from_wide};
 
     pub fn query(pid: u32, path: Option<&str>) -> ProcessDetails {
-        query_handle(
-            pid,
-            path,
-            unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
-                .ok()
-                .map(OwnedHandle),
-        )
-    }
-
-    /// Queries on-demand details for a specific `(pid, create_time)` instance,
-    /// closing the PID-reuse window when `create_time` is known.
-    pub fn query_instance(
-        pid: u32,
-        create_time: ProcessBirthMs,
-        path: Option<&str>,
-    ) -> ProcessDetails {
-        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
-            .ok()
-            .map(OwnedHandle)
-            .filter(|handle| {
-                if !create_time.is_known() {
-                    return true;
-                }
-                let (mut created, mut exited, mut kernel, mut user) = (
-                    FILETIME::default(),
-                    FILETIME::default(),
-                    FILETIME::default(),
-                    FILETIME::default(),
-                );
-                unsafe {
-                    GetProcessTimes(handle.0, &mut created, &mut exited, &mut kernel, &mut user)
-                }
-                .is_ok()
-                    && NtBirthTicks(filetime_ticks(created)).to_birth_ms() == create_time
-            });
-        query_handle(pid, path, handle)
-    }
-
-    fn query_handle(pid: u32, path: Option<&str>, handle: Option<OwnedHandle>) -> ProcessDetails {
         let mut d = ProcessDetails {
             pid,
             version: path.map(version_info).unwrap_or_default(),
             ..Default::default()
         };
-        let Some(handle) = handle else {
+        let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
+        else {
             return d;
         };
+        let handle = OwnedHandle(handle);
         d.accessible = true;
         d.command_line = command_line(handle.0);
         d.architecture = architecture(handle.0);
@@ -237,7 +126,7 @@ mod native {
         None
     }
 
-    pub(crate) fn architecture(process: HANDLE) -> Option<Architecture> {
+    pub(crate) fn architecture(process: HANDLE) -> Option<&'static str> {
         let mut proc_machine = IMAGE_FILE_MACHINE::default();
         let mut native_machine = IMAGE_FILE_MACHINE::default();
         unsafe { IsWow64Process2(process, &mut proc_machine, Some(&mut native_machine)) }.ok()?;
@@ -247,10 +136,10 @@ mod native {
             proc_machine
         };
         Some(match machine {
-            IMAGE_FILE_MACHINE_AMD64 => Architecture::X64,
-            IMAGE_FILE_MACHINE_I386 => Architecture::X86,
-            IMAGE_FILE_MACHINE_ARM64 => Architecture::Arm64,
-            IMAGE_FILE_MACHINE_ARMNT => Architecture::Arm,
+            IMAGE_FILE_MACHINE_AMD64 => "x64",
+            IMAGE_FILE_MACHINE_I386 => "x86",
+            IMAGE_FILE_MACHINE_ARM64 => "arm64",
+            IMAGE_FILE_MACHINE_ARMNT => "arm",
             _ => return None,
         })
     }
@@ -263,14 +152,14 @@ mod native {
         token_elevated(token.0)
     }
 
-    fn priority_class(process: HANDLE) -> Option<PriorityClass> {
+    fn priority_class(process: HANDLE) -> Option<&'static str> {
         Some(match unsafe { GetPriorityClass(process) } {
-            0x40 => PriorityClass::Idle,
-            0x4000 => PriorityClass::BelowNormal,
-            0x20 => PriorityClass::Normal,
-            0x8000 => PriorityClass::AboveNormal,
-            0x80 => PriorityClass::High,
-            0x100 => PriorityClass::Realtime,
+            0x40 => "idle",
+            0x4000 => "belowNormal",
+            0x20 => "normal",
+            0x8000 => "aboveNormal",
+            0x80 => "high",
+            0x100 => "realtime",
             _ => return None,
         })
     }
@@ -317,7 +206,7 @@ mod native {
         })
     }
 
-    fn token_integrity(token: HANDLE) -> Option<Integrity> {
+    fn token_integrity(token: HANDLE) -> Option<&'static str> {
         let buf = token_info(token, TokenIntegrityLevel)?;
         let label = unsafe { &*(buf.as_ptr() as *const TOKEN_MANDATORY_LABEL) };
         let sid = label.Label.Sid;
@@ -329,13 +218,13 @@ mod native {
             *GetSidSubAuthority(sid, count as u32 - 1)
         };
         Some(match rid {
-            r if r < 0x1000 => Integrity::Untrusted,
-            r if r < 0x2000 => Integrity::Low,
-            r if r < 0x2100 => Integrity::Medium,
-            r if r < 0x3000 => Integrity::MediumPlus,
-            r if r < 0x4000 => Integrity::High,
-            r if r < 0x5000 => Integrity::System,
-            _ => Integrity::Protected,
+            r if r < 0x1000 => "untrusted",
+            r if r < 0x2000 => "low",
+            r if r < 0x2100 => "medium",
+            r if r < 0x3000 => "mediumPlus",
+            r if r < 0x4000 => "high",
+            r if r < 0x5000 => "system",
+            _ => "protected",
         })
     }
 
@@ -348,68 +237,3 @@ mod native {
 
 #[cfg(windows)]
 pub use native::*;
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::{Architecture, Integrity, PriorityClass, ProcessDetails};
-
-    #[test]
-    fn a_level_is_told_by_the_name_it_goes_by() {
-        for level in [
-            Integrity::Untrusted,
-            Integrity::Low,
-            Integrity::Medium,
-            Integrity::MediumPlus,
-            Integrity::High,
-            Integrity::System,
-            Integrity::Protected,
-        ] {
-            assert_eq!(json!(level), level.as_str());
-        }
-        for architecture in [
-            Architecture::X64,
-            Architecture::X86,
-            Architecture::Arm64,
-            Architecture::Arm,
-        ] {
-            assert_eq!(json!(architecture), architecture.as_str());
-        }
-        for class in [
-            PriorityClass::Idle,
-            PriorityClass::BelowNormal,
-            PriorityClass::Normal,
-            PriorityClass::AboveNormal,
-            PriorityClass::High,
-            PriorityClass::Realtime,
-        ] {
-            assert_eq!(json!(class), class.as_str());
-        }
-    }
-
-    #[test]
-    fn details_are_read_back_as_they_were_told() {
-        let details = ProcessDetails {
-            pid: 7,
-            accessible: true,
-            integrity: Some(Integrity::MediumPlus),
-            architecture: Some(Architecture::Arm64),
-            priority_class: Some(PriorityClass::BelowNormal),
-            ..ProcessDetails::default()
-        };
-        let told = json!(details);
-        assert_eq!(told["integrity"], "mediumPlus");
-        assert_eq!(told["architecture"], "arm64");
-        assert_eq!(told["priorityClass"], "belowNormal");
-        let read: ProcessDetails = serde_json::from_value(told.clone()).unwrap();
-        assert_eq!(json!(read), told);
-        // What is left out is unknown.
-        let read: ProcessDetails = serde_json::from_value(json!({"pid": 7})).unwrap();
-        assert_eq!(read.pid, 7);
-        assert!(!read.accessible);
-        assert!(read.integrity.is_none() && read.version.file_version.is_none());
-        // A name no level goes by is not read as one.
-        assert!(serde_json::from_value::<ProcessDetails>(json!({"integrity": "trusted"})).is_err());
-    }
-}

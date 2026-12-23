@@ -1,7 +1,6 @@
 /** @jsxImportSource @/components/replica/i18n */
 "use client";
 import {
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -17,7 +16,7 @@ import CpuDetails, { logicalTemperatures } from "./CpuDetails";
 import {graphSnapshot,animateGraphSwitch} from "./graphSwitch";
 import DiskDetails from "./DiskDetails";
 import { isSmart, planGrid, shownEngines, withCount, withEngine, withSmart, type EngineChoice } from "./engineGrid";
-import type { AnchorMenu, MenuEntry } from "./Pages";
+import type { MenuEntry } from "./Pages";
 import { Chart, percentOf, seriesOf, SteadyCurve, wattsText } from "./perfParts";
 import { cpuPower, cpuTemperature, useSystemHistory, type Device } from "./Processes";
 import {
@@ -48,7 +47,6 @@ import { Button, localRect, scaleOf, Segments, Select, slideIn, useIsoLayoutEffe
 export { spanLabel } from "./perfParts";
 
 interface Props {
-  active?: boolean;
   tick: number;
   interval: number;
   running: boolean;
@@ -61,9 +59,6 @@ interface Props {
   threads: number;
   handles: number;
   onDevice: (device: Device) => void;
-  onCompactChange: (compact: boolean) => void;
-  onCompactDeviceMenu: (handler: ((event: ReactMouseEvent<HTMLButtonElement>) => void) | null) => void;
-  onAnchorMenu: AnchorMenu;
   /** A context menu at the pointer (Replica's). */
   onMenu: (event: ReactMouseEvent, items: MenuEntry[]) => void;
 }
@@ -120,28 +115,19 @@ function statsLayout(width: number, cpu: boolean, text: number, figures: number,
   const specColumns = stacked ? Math.min(fit(width, SPECS_MIN), Math.max(1, Math.ceil(specs / 2))) : 1;
   return { stacked, columns, specColumns };
 }
-const lastStatsSize = { width: 1264, text: 1 };
-function textScaleOf(el: HTMLElement) {
-  const raw = el.closest<HTMLElement>(".argus-app")?.style.getPropertyValue("--a-text");
-  const parsed = raw ? parseFloat(raw) : NaN;
-  return parsed > 0 ? parsed : parseFloat(getComputedStyle(el).fontSize) / 13 || 1;
-}
 /** A figure: label, value, unit, a note under it, and an explanation on hover. */
 type Figure = [string, ReactNode, string?, string?, string?];
 function Stats({ figures, specs, cpu }: { figures: Figure[]; specs: [string, ReactNode][]; cpu?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
-  // Reuse the last measured card content width and text scale so re-mounting avoids a second layout pass.
-  const [size, setSize] = useState(() => ({ ...lastStatsSize }));
+  // The card's content width (1600 × 900 window until measured) and the text scale.
+  const [size, setSize] = useState({ width: 1264, text: 1 });
   useIsoLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
     const measure = () => {
       const width = el.offsetWidth;
-      if (!width) return;
-      const text = textScaleOf(el);
-      lastStatsSize.width = width;
-      lastStatsSize.text = text;
-      setSize((s) => (s.width === width && s.text === text ? s : { width, text }));
+      const text = parseFloat(getComputedStyle(el).fontSize) / 13 || 1;
+      if (width) setSize((s) => (s.width === width && s.text === text ? s : { width, text }));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -370,10 +356,7 @@ const ROW_HEIGHT = 58;
 const SIDE_DEFAULT = 248;
 const SIDE_MIN = 200;
 const SIDE_MAX = 440;
-const PERFORMANCE_CHART_MIN_WIDTH = 160;
-const PERFORMANCE_SPLITTER_WIDTH = 12;
 export default function Performance(p: Props) {
-  const active = p.active !== false;
   const { graph, filter, cpuPage, diskPage, hidden, kernel } = p.pages;
   // A device the saved order does not name yet takes its place from the default order.
   const order = useMemo(() => {
@@ -390,39 +373,10 @@ export default function Performance(p: Props) {
   const graphs=useRef<HTMLDivElement>(null);
   const leaving=useRef<HTMLElement|null>(null);
   const previousCards=useRef<Map<string,DOMRect>|null>(null);
-  const coreCount = logical.filter((c) => filter === "all" || c.kind === filter).length;
-  const highestCore = logical.filter((c) => filter === "all" || c.kind === filter).at(-1)?.index ?? 0;
-  // The processors' grid: the arrangement it was given for that many
-  // processors, and its size when last laid out (kept out of state, so that
-  // resizing renders again only when the arrangement changes). Another count
-  // starts afresh in the area the grid last had, as in the app.
-  const coreGrid = useRef<HTMLDivElement>(null);
-  const coreArea = useRef<{ width: number; height: number; full: number; short: number; floor: number } | null>(null);
-  const [coreLayout, setCoreLayout] = useState<(CoreArrangement & { floor: number }) | null>(null);
   const animates=()=>!!graphs.current&&!graphs.current.closest("[data-motion-off]")&&!matchMedia("(prefers-reduced-motion: reduce)").matches;
   const setGraph=(next:PerformancePages["graph"])=>{
     if(next===graph)return;
-    const host=graphs.current;
-    const current=host?.firstElementChild as HTMLElement|undefined;
-    // Measure the live graph box BEFORE switching to logical cores so the very
-    // first render of `.a-cores-grid` uses the real width/height instead of
-    // width=0 (1 column x 20 rows = 1,314px) which violently jumped the window.
-    if (next === "logical" && host && host.offsetWidth) {
-      const main = host.closest<HTMLElement>(".a-perf-main");
-      const overflow = main ? Math.max(0, main.scrollHeight - main.clientHeight) : 0;
-      const top = main ? localRect(host).top - localRect(main).top + main.scrollTop : 0;
-      const floor = Math.max(120, Math.min(300, main ? Math.floor(main.clientHeight - top - 23) : 300));
-      const width = host.offsetWidth;
-      const room = Math.floor(Math.max(0, host.offsetHeight - overflow));
-      const height = Math.max(room, floor);
-      const text = textScaleOf(host);
-      const { full, short } = captionWidths(host, highestCore, text);
-      coreArea.current = { width, height, full, short, floor };
-      setCoreLayout({
-        ...coreGridColumns({ count: coreCount, width, height, full, short }, 0),
-        floor,
-      });
-    }
+    const current=graphs.current?.firstElementChild as HTMLElement|undefined;
     if(current&&animates())leaving.current=graphSnapshot(current);
     p.onPages({graph:next});
   };
@@ -443,20 +397,16 @@ export default function Performance(p: Props) {
   const [engineShare, setEngineShare] = useState(SHARE_DEFAULT);
   const [side, setSide] = useState(SIDE_DEFAULT);
   const previousDevice=useRef(p.device);
-  const wasActive=useRef(active);
   const view=useRef<HTMLDivElement>(null);
   useIsoLayoutEffect(()=>{
     const previous=previousDevice.current;
-    const stayedActive=wasActive.current&&active;
     previousDevice.current=p.device;
-    wasActive.current=active;
     if(previous===p.device)return;
     const page=view.current?.closest(".a-perf-main");
     if(page)page.scrollTop=0;
-    if(!stayedActive)return;
     const dir=Math.sign(devices.indexOf(p.device)-devices.indexOf(previous));
     slideIn(view.current,{y:dir*16,duration:250});
-  },[p.device,devices,active]);
+  },[p.device,devices]);
   // The disk's details are read as their page opens (another device and
   // back, or the overview and back), not with every sample.
   useIsoLayoutEffect(() => {
@@ -525,11 +475,20 @@ export default function Performance(p: Props) {
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [p.tick, h]);
+  const coreCount = logical.filter((c) => filter === "all" || c.kind === filter).length;
+  // The processors' grid: the arrangement it was given for that many
+  // processors, and its size when last laid out (kept out of state, so that
+  // resizing renders again only when the arrangement changes). Another count
+  // starts afresh in the area the grid last had, as in the app.
+  const coreGrid = useRef<HTMLDivElement>(null);
+  const coreArea = useRef<{ width: number; height: number; full: number; short: number; floor: number } | null>(null);
+  const [coreLayout, setCoreLayout] = useState<(CoreArrangement & { floor: number }) | null>(null);
+  const highestCore = logical.filter((c) => filter === "all" || c.kind === filter).at(-1)?.index ?? 0;
   const area = coreArea.current;
   const cores_ =
     coreLayout && coreLayout.count === coreCount
       ? coreLayout
-      : { ...coreGridColumns({ count: coreCount, width: area?.width ?? 1224, height: area?.height ?? 360, full: area?.full ?? 133, short: area?.short ?? 79 }, 0), floor: area?.floor ?? 120 };
+      : { ...coreGridColumns({ count: coreCount, width: area?.width ?? 0, height: area?.height ?? 120, full: area?.full ?? 133, short: area?.short ?? 79 }, 0), floor: area?.floor ?? 120 };
   useIsoLayoutEffect(() => {
     const el = coreGrid.current;
     if (!el) return;
@@ -537,17 +496,18 @@ export default function Performance(p: Props) {
     // the rows reach their least height: the room the grid has is its height
     // less what the view overflows by. Where the figures leave it little, it
     // takes up to 300 px of what shows of the view below its top (less the
-    // legend), and they move below it.
+    // legend), and they move below it. Laid out for the first time, it knows
+    // only its width, as the app's first layout does; another arrangement is
+    // measured again at the size it gives the grid.
     const measure = () => {
-      const width = el.offsetWidth;
-      if (!width) return;
       const main = el.closest<HTMLElement>(".a-perf-main");
       const overflow = main ? Math.max(0, main.scrollHeight - main.clientHeight) : 0;
       const top = main ? localRect(el).top - localRect(main).top + main.scrollTop : 0;
       const floor = Math.max(120, Math.min(300, main ? Math.floor(main.clientHeight - top - 23) : 300));
+      const width = el.offsetWidth;
       const room = Math.floor(Math.max(0, el.offsetHeight - overflow));
-      const height = Math.max(room, floor);
-      const text = textScaleOf(el);
+      const height = Math.max(coreArea.current ? room : 0, floor);
+      const text = parseFloat(getComputedStyle(el).fontSize) / 13 || 1;
       const { full, short } = captionWidths(el, highestCore, text);
       coreArea.current = { width, height, full, short, floor };
       setCoreLayout((last) => {
@@ -560,7 +520,7 @@ export default function Performance(p: Props) {
     observer.observe(el);
     return () => observer.disconnect();
   }, [p.device, cpuPage, graph, filter, coreCount, cores_.columns, cores_.caption]);
-  // The processors' curves, made only where the grid shows them; kernel series only when enabled.
+  // The processors' curves, made only where the grid shows them.
   const showsCores = p.device === "cpu" && cpuPage === "overview" && graph === "logical";
   const cores = useMemo(
     () =>
@@ -570,12 +530,11 @@ export default function Performance(p: Props) {
             .map((c) => ({
               ...c,
               values: seriesOf(samples, (t) => coreLoad(c.index, t), p.tick),
-              kernel: kernel
-                ? seriesOf(samples, (t) => coreLoad(c.index, t) * (0.24 + noise(c.index * 13 + 5, t) * 0.14), p.tick)
-                : [],
+              // The processor's kernel time, a share of its load.
+              kernel: seriesOf(samples, (t) => coreLoad(c.index, t) * (0.24 + noise(c.index * 13 + 5, t) * 0.14), p.tick),
             }))
         : [],
-    [filter, p.tick, showsCores, kernel],
+    [filter, p.tick, showsCores],
   );
   useIsoLayoutEffect(()=>{
     const previous=previousCards.current;previousCards.current=null;
@@ -604,10 +563,7 @@ export default function Performance(p: Props) {
   useIsoLayoutEffect(() => {
     const el = engineGrid.current;
     if (!el) return;
-    const measure = () => {
-      if (!el.offsetWidth || !el.offsetHeight) return;
-      setEngineArea((a) => (a.width === el.offsetWidth && a.height === el.offsetHeight ? a : { width: el.offsetWidth, height: el.offsetHeight }));
-    };
+    const measure = () => setEngineArea((a) => (a.width === el.offsetWidth && a.height === el.offsetHeight ? a : { width: el.offsetWidth, height: el.offsetHeight }));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -946,14 +902,6 @@ export default function Performance(p: Props) {
     const [rxValue, rxUnit] = split(byteRate(r.rx));
     const [txValue, txUnit] = split(byteRate(r.tx));
     const wifi = a.kind === "wifi";
-    // Wi-Fi, and any link whose directions differ, reads per direction (units.rs `link_speed_per_direction`).
-    const linkSpecs: [string, ReactNode][] =
-      wifi || a.receive !== a.transmit
-        ? [
-            ["接收链路速度", linkText(a.receive)],
-            ["发送链路速度", linkText(a.transmit)],
-          ]
-        : [["链路速度", linkText(a.link)]];
     body = (
       <>
         <Head title={a.name} model={a.model} />
@@ -984,7 +932,7 @@ export default function Performance(p: Props) {
           ]}
           specs={[
             ["连接类型", wifi ? "Wi-Fi" : "虚拟适配器"],
-            ...linkSpecs,
+            ["链路速度", linkText(a.link)],
             ["IPv4 地址", wifi ? "192.0.2.24" : "198.51.100.1"],
             [
               "IPv6 地址",
@@ -1021,12 +969,12 @@ export default function Performance(p: Props) {
     const figures: Figure[] = g.integrated
       ? [
           ["GPU 温度", Math.round(r.temperature), "°C"],
-          ["核心频率", thousands(r.clock), "MHz", undefined, "内核读数按倍率和标称步进换算，核心休眠时可显示 0 MHz。"],
-          ["共享内存频率", "2,800", "MHz", undefined, "按内存控制器配置换算的频率，DDR 传输率约为其两倍。"],
-          ["共享逻辑频率", thousands(Math.round((r.clock * 0.8 + 150) / 50) * 50), "MHz", undefined, "核显非切片部分（Unslice）的时钟频率。"],
+          ["核心频率", thousands(r.clock), "MHz", undefined, "内核读数按倍率和标称步进换算。核心休眠或关闭时可显示 0 MHz。最低工作频率为硬件规格。"],
+          ["共享内存频率", "2,800", "MHz", undefined, "内核读数按内存控制器配置和标称基准时钟换算。DDR 传输率约为此频率的两倍。"],
+          ["共享逻辑频率", thousands(Math.round((r.clock * 0.8 + 150) / 50) * 50), "MHz", undefined, "核显非切片部分（Unslice）的时钟，与图形计算切片可分别停钟。"],
           ["核心 VID", (0.58 + r.clock / 5000 + noise(291, p.tick) * 0.01).toFixed(3), "V", undefined, "核显请求的目标供电电压（VID）。"],
-          ["GT 活动率", r.engines[0].toFixed(1), "%", undefined, "统计口径与 Windows 引擎利用率不同。"],
-          ["媒体活动率", (r.engines[2] + r.engines[3] * 0.5).toFixed(1), "%", undefined, "统计口径与 Windows 引擎利用率不同。"],
+          ["GT 活动率", r.engines[0].toFixed(1), "%", undefined, "硬件活动率与 Windows 引擎利用率的统计范围不同。"],
+          ["媒体活动率", (r.engines[2] + r.engines[3] * 0.5).toFixed(1), "%", undefined, "硬件活动率与 Windows 引擎利用率的统计范围不同。"],
           ["功耗", wattsText(r.power), "W"],
         ]
       : [
@@ -1169,7 +1117,7 @@ export default function Performance(p: Props) {
         </div>
         <Stats
           figures={[
-            ["利用率", Math.round(r.util), "%", "Windows 引擎", "取最忙引擎并结合进程与驱动读数。"],
+            ["利用率", Math.round(r.util), "%", "Windows 引擎", "整体占用取最忙引擎，并参考进程和驱动读数。各来源的统计范围和时段可能不同。"],
             ["专用 GPU 内存", `${gb(r.dedicated)} / ${gb(g.dedicated)}`, "GB"],
             ["共享 GPU 内存", `${gb(r.shared)} / ${gb(g.shared)}`, "GB"],
             ...figures,
@@ -1217,47 +1165,25 @@ export default function Performance(p: Props) {
   const moving = markMoves.current;
   markMoves.current = true;
   // Hiding the device shown shows the one after it, or before it at the end.
-  const hide = (
-    id: Device,
-    on: boolean,
-    hiddenDevices = hidden,
-    selectedDevice = p.device,
-  ): { hiddenDevices: Device[]; selectedDevice: Device; selectionChanged: boolean } => {
-    const visibleDevices = order.map((deviceId) => rail.find((railDevice) => railDevice.id === deviceId)!).filter((railDevice) => !hiddenDevices.includes(railDevice.id));
-    if (on && visibleDevices.length <= 1) return { hiddenDevices, selectedDevice, selectionChanged: false };
-    const nextHidden = on ? [...hiddenDevices, id] : hiddenDevices.filter((deviceId) => deviceId !== id);
-    const selectionChanged = on && id === selectedDevice;
-    let nextSelectedDevice = selectedDevice;
-    if (selectionChanged) {
-      const at = visibleDevices.findIndex((railDevice) => railDevice.id === id);
-      nextSelectedDevice = (visibleDevices[at + 1] ?? visibleDevices[at - 1]).id;
+  const hide = (id: Device, on: boolean) => {
+    if (on && listed.length <= 1) return;
+    p.onPages({ hidden: on ? [...hidden, id] : hidden.filter((d) => d !== id) });
+    if (on && id === p.device) {
+      const at = listed.findIndex((r) => r.id === id);
+      p.onDevice((listed[at + 1] ?? listed[at - 1]).id);
     }
-    return { hiddenDevices: nextHidden, selectedDevice: nextSelectedDevice, selectionChanged };
   };
-  const applyVisibility = (nextVisibility: ReturnType<typeof hide>) => {
-    p.onPages({ hidden: nextVisibility.hiddenDevices });
-    if (nextVisibility.selectionChanged) p.onDevice(nextVisibility.selectedDevice);
-  };
-  const deviceMenuItems = (target: Device | null, picker = false, hiddenDevices = hidden, selectedDevice = p.device): MenuEntry[] => {
+  const deviceMenu = (event: ReactMouseEvent, target: Device | null) => {
+    event.preventDefault();
     const item = target ? rail.find((r) => r.id === target) : undefined;
-    const visibleDevices = order.map((deviceId) => rail.find((railDevice) => railDevice.id === deviceId)!).filter((railDevice) => !hiddenDevices.includes(railDevice.id));
-    const items: MenuEntry[] = picker ? visibleDevices.map((device) => ({
-      label: device.name,
-      checked: device.id === selectedDevice,
-      run: () => p.onDevice(device.id),
-    })) : [];
-    if (picker) items.push("-");
-    return [
-      ...items,
+    p.onMenu(event, [
       ...(item
         ? ([
             {
               label: `隐藏“${item.name}”`,
               icon: "eyeOff",
-              disabled: visibleDevices.length <= 1,
-              run: () => {
-                applyVisibility(hide(item.id, true, hiddenDevices, selectedDevice));
-              },
+              disabled: listed.length <= 1,
+              run: () => hide(item.id, true),
             },
             "-",
           ] satisfies MenuEntry[])
@@ -1265,18 +1191,15 @@ export default function Performance(p: Props) {
       {
         label: "显示的设备",
         icon: "eye",
-        detail: `${visibleDevices.length}/${rail.length}`,
+        detail: `${listed.length}/${rail.length}`,
         children: order.map((id) => {
-          const shown = !hiddenDevices.includes(id);
+          const shown = !hidden.includes(id);
           return {
             label: rail.find((r) => r.id === id)!.name,
             checked: shown,
-            disabled: shown && visibleDevices.length <= 1,
-            updateOnToggle: () => {
-              const nextVisibility = hide(id, shown, hiddenDevices, selectedDevice);
-              applyVisibility(nextVisibility);
-              return deviceMenuItems(target, picker, nextVisibility.hiddenDevices, nextVisibility.selectedDevice);
-            },
+            disabled: shown && listed.length <= 1,
+            stay: true,
+            run: () => hide(id, shown),
           };
         }),
       },
@@ -1292,36 +1215,15 @@ export default function Performance(p: Props) {
         ],
       },
       "-",
-      { label: "恢复默认显示", icon: "reset", disabled: !hiddenDevices.length, run: () => p.onPages({ hidden: [] }) },
+      { label: "恢复默认显示", icon: "reset", disabled: !hidden.length, run: () => p.onPages({ hidden: [] }) },
       {
         label: "恢复默认顺序",
         icon: "reset",
         disabled: order.join() === defaultDevices.join(),
         run: () => p.onPages({ order: defaultDevices }),
       },
-    ];
+    ]);
   };
-  const deviceMenu = (event: ReactMouseEvent, target: Device | null) => {
-    event.preventDefault();
-    p.onMenu(event, deviceMenuItems(target));
-  };
-  const compactDeviceMenu = useRef<(event: ReactMouseEvent<HTMLButtonElement>) => void>(() => {});
-  compactDeviceMenu.current = (event) => {
-    event.preventDefault();
-    const bounds = event.currentTarget.getBoundingClientRect();
-    p.onAnchorMenu(
-      "performance-device-picker",
-      { x: bounds.left, y: bounds.bottom + 4 * scaleOf(event.currentTarget) },
-      deviceMenuItems(null, true),
-      event.detail === 0,
-    );
-  };
-  useIsoLayoutEffect(() => {
-    if (!active) return;
-    const openMenu = (event: ReactMouseEvent<HTMLButtonElement>) => compactDeviceMenu.current(event);
-    p.onCompactDeviceMenu(openMenu);
-    return () => p.onCompactDeviceMenu(null);
-  }, [active, p.onCompactDeviceMenu]);
   // Dragging an entry up or down: it rises over the list under the pointer
   // and its place stays as a tinted slot, the others make way, and it settles
   // into its new place when let go.
@@ -1389,42 +1291,6 @@ export default function Performance(p: Props) {
   // (double-click restores it), at most half the page.
   const perf = useRef<HTMLDivElement>(null);
   const railBox = useRef<HTMLElement>(null);
-  const lastCompact = useRef<{ width: number; side: number; compact: boolean } | null>(null);
-  const measureCompact = useCallback(() => {
-    const panel = perf.current;
-    const main = panel?.querySelector<HTMLElement>(".a-perf-main");
-    const body = panel?.querySelector<HTMLElement>(".a-perf-body");
-    if (!panel || !panel.clientWidth || !main || !body) return;
-    const width = panel.clientWidth;
-    if (lastCompact.current && lastCompact.current.width === width && lastCompact.current.side === side) {
-      p.onCompactChange(lastCompact.current.compact);
-      return;
-    }
-    const panelStyle = getComputedStyle(panel);
-    const bodyStyle = getComputedStyle(body);
-    const numberOfPixels = (value: string) => parseFloat(value) || 0;
-    const availableWidth =
-      width - numberOfPixels(panelStyle.paddingLeft) - numberOfPixels(panelStyle.paddingRight);
-    const railWidth = Math.max(SIDE_MIN, Math.min(side, SIDE_MAX, availableWidth / 2));
-    const mainChrome = main.offsetWidth - main.clientWidth;
-    const bodyPadding = numberOfPixels(bodyStyle.paddingLeft) + numberOfPixels(bodyStyle.paddingRight);
-    const chartWidth = availableWidth - railWidth - PERFORMANCE_SPLITTER_WIDTH - mainChrome - bodyPadding;
-    const compact = chartWidth < PERFORMANCE_CHART_MIN_WIDTH;
-    lastCompact.current = { width, side, compact };
-    p.onCompactChange(compact);
-  }, [p.onCompactChange, side]);
-  useIsoLayoutEffect(() => {
-    if (!active) return;
-    const panel = perf.current;
-    if (!panel) return;
-    measureCompact();
-    const observer = new ResizeObserver(measureCompact);
-    observer.observe(panel);
-    return () => {
-      observer.disconnect();
-      p.onCompactChange(false);
-    };
-  }, [active, p.onCompactChange, measureCompact]);
   const pressSplitter = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || !railBox.current || !perf.current) return;
     const handle = event.currentTarget;

@@ -11,8 +11,6 @@ use super::*;
 
 mod column;
 mod curves;
-mod gaps;
-mod gestures;
 mod header;
 mod lane;
 

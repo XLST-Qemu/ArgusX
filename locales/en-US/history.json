@@ -17,7 +17,7 @@
     "start": "Watch process",
     "stop": "Stop recording",
     "delete": "Delete recording",
-    "note": "Records are kept for up to 7 days; watching must be restarted after Argus restarts.",
+    "note": "Each launch from the same path is recorded separately. Data is kept for up to 7 days. Older data is cleared sooner if storage fills up. Stopping keeps the data. Deleting ends observation and erases the recording. Start observation again after restarting ArgusX.",
     "metric": {
       "memory": "Private working set",
       "commit": "Private commit"
@@ -70,7 +70,6 @@
     "customMenu": "Custom…"
   },
   "now": "Now",
-  "withOffset": "{time} ({offset})",
   "live": {
     "on": "Live",
     "onTitle": "Pause following the latest readings",
@@ -122,13 +121,13 @@
       "memCompressed": "Compressed memory",
       "pagedPool": "Paged pool",
       "nonpagedPool": "Non-paged pool",
-      "memoryTemp": "Memory temperature",
       "batteryRate": "Battery charge and discharge power",
       "batteryVoltage": "Battery voltage",
       "batteryTemp": "Battery temperature",
       "processes": "Processes",
       "threads": "Threads",
-      "handles": "Handles"
+      "handles": "Handles",
+      "vramUsed": "VRAM usage"
     },
     "short": {
       "cpuKernel": "Kernel time",
@@ -141,10 +140,10 @@
       "memCompressed": "Compressed",
       "pagedPool": "Paged pool",
       "nonpagedPool": "Non-paged pool",
-      "memoryTemp": "Memory temp",
       "batteryRate": "Battery power",
       "batteryVoltage": "Battery voltage",
-      "batteryTemp": "Battery temp"
+      "batteryTemp": "Battery temp",
+      "vramUsed": "VRAM"
     }
   },
   "device": {
@@ -159,8 +158,6 @@
     "gpuShared": "{name} shared GPU memory",
     "gpuPower": "{name} power",
     "gpuClock": "{name} speed",
-    "gpuHotspot": "{name} hotspot temperature",
-    "gpuMemoryTemp": "{name} VRAM temperature",
     "gpuFan": "{name} fan"
   },
   "part": {
@@ -172,7 +169,7 @@
   "gap": {
     "sleep": "Sleep",
     "shutdown": "Shut down or restarted",
-    "notRunning": "Argus not running",
+    "notRunning": "ArgusX not running",
     "off": "Recording off",
     "unknown": "No records",
     "tip": "No records: {reason}",
@@ -216,15 +213,14 @@
     "serviceHint": "Recording starts with the next sample after the service is enabled. Earlier intervals stay blank.",
     "install": "Install the privileged service…",
     "sensorsState": "Kernel sensors: {state}",
-    "sensorsOff": "Kernel sensors are off"
+    "sensorsOff": "Kernel sensors are off",
+    "permissions": "Go to Permissions"
   },
   "tip": {
     "second": "Per-second reading",
     "every": "Reading every {seconds} s",
     "frame": "5-second record",
     "average": "Average",
-    "allGpus": "Use across all GPUs (not recorded per GPU)",
-    "gpuMemoryPeaks": "All GPU adapters · Sum of process VRAM peaks",
     "hint": "Click to pin · Right-click for the latest · Esc to clear",
     "otherPrograms": {
       "one": "{count} other program",
@@ -241,7 +237,6 @@
     "moment": "Processes at {time}",
     "range": "Processes from {range}",
     "pid": "PID {pid}",
-    "lastSeen": "When Argus last saw it running: {mark}",
     "loading": "Reading…",
     "modeMoment": "Moment",
     "modeRange": "Range",
@@ -311,7 +306,6 @@
   },
   "error": {
     "directory": "Choose a writable folder given by its full path; the new and the current location cannot contain each other.",
-    "standardRights": "Argus running with standard permissions cannot write to this folder, so history would not be saved after a start with standard permissions. Choose another folder.",
     "move": "Could not move the history. Check whether the destination has files with the same names, and the access rights of both folders.",
     "save": "Could not save the history settings.",
     "open": "Could not open the history folder in File Explorer.",
@@ -399,17 +393,9 @@
     "gpuShared": "Shared GPU memory",
     "gpuPower": "Power",
     "gpuClock": "Speed",
-    "gpuHotspot": "Hotspot temperature",
-    "gpuMemoryTemp": "VRAM temperature",
     "gpuFan": "Fan"
   },
   "page": {
     "system": "System history"
-  },
-  "notSaved": {
-    "denied": "History is not being saved: Argus cannot write to the history folder.",
-    "full": "History is not being saved: the drive of the history folder is full.",
-    "other": "History is not being saved: writing to the history folder failed. See the diagnostic log for details.",
-    "locate": "Change location"
   }
 }

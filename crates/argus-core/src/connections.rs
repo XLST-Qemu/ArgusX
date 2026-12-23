@@ -84,54 +84,17 @@ mod native {
         u16::from_be(raw as u16)
     }
 
-    const MAX_TABLE_BYTES: usize = 64 * 1024 * 1024;
-
-    fn table(
-        label: &'static str,
-        fill: impl Fn(Option<*mut core::ffi::c_void>, &mut u32) -> u32,
-    ) -> Option<AlignedBuf> {
-        let mut buf = AlignedBuf::try_with_capacity(64 * 1024)?;
-        for _ in 0..6 {
-            let mut size = buf.len() as u32;
+    fn table(fill: impl Fn(Option<*mut core::ffi::c_void>, &mut u32) -> u32) -> Option<AlignedBuf> {
+        let mut size = 0u32;
+        let mut buf = AlignedBuf::with_capacity(64 * 1024);
+        for _ in 0..4 {
+            size = size.max(buf.len() as u32);
             match fill(Some(buf.as_mut_ptr()), &mut size) {
                 r if r == NO_ERROR.0 => return Some(buf),
-                r if r == ERROR_INSUFFICIENT_BUFFER.0 => {
-                    let needed = (size as usize).max(buf.len());
-                    if needed > MAX_TABLE_BYTES || buf.len() >= MAX_TABLE_BYTES {
-                        crate::diagnostics::warn(
-                            "connections table",
-                            format!(
-                                "{label}; exceeded {} MiB cap",
-                                MAX_TABLE_BYTES / (1024 * 1024)
-                            ),
-                        );
-                        return None;
-                    }
-                    let next = needed
-                        .saturating_add((needed / 4).max(16 * 1024))
-                        .min(MAX_TABLE_BYTES);
-                    if next <= buf.len() || !buf.try_grow_to(next) {
-                        crate::diagnostics::warn_with_detail(
-                            "connections table",
-                            format!("{label}; allocation failed"),
-                            format!("; bytes={next}"),
-                        );
-                        return None;
-                    }
-                }
-                code => {
-                    crate::diagnostics::warn(
-                        "connections table",
-                        format!("{label}; {}", crate::diagnostics::code(code)),
-                    );
-                    return None;
-                }
+                r if r == ERROR_INSUFFICIENT_BUFFER.0 => buf.grow_to(size as usize + 4096),
+                _ => return None,
             }
         }
-        crate::diagnostics::warn(
-            "connections table",
-            format!("{label}; buffer kept growing across retries"),
-        );
         None
     }
 
@@ -162,16 +125,12 @@ mod native {
     }
 
     fn tcp4(out: &mut Vec<Connection>) {
-        let Some(buf) = table("tcp4", |p, size| unsafe {
+        let Some(buf) = table(|p, size| unsafe {
             GetExtendedTcpTable(p, size, false, AF_INET.0 as u32, TCP_TABLE_OWNER_PID_ALL, 0)
         }) else {
             return;
         };
-        let list = rows::<MIB_TCPROW_OWNER_PID>(&buf);
-        if out.try_reserve(list.len()).is_err() {
-            return;
-        }
-        for r in list {
+        for r in rows::<MIB_TCPROW_OWNER_PID>(&buf) {
             let listening = r.dwState == 2;
             out.push(Connection {
                 protocol: "tcp",
@@ -188,7 +147,7 @@ mod native {
     }
 
     fn tcp6(out: &mut Vec<Connection>) {
-        let Some(buf) = table("tcp6", |p, size| unsafe {
+        let Some(buf) = table(|p, size| unsafe {
             GetExtendedTcpTable(
                 p,
                 size,
@@ -200,11 +159,7 @@ mod native {
         }) else {
             return;
         };
-        let list = rows::<MIB_TCP6ROW_OWNER_PID>(&buf);
-        if out.try_reserve(list.len()).is_err() {
-            return;
-        }
-        for r in list {
+        for r in rows::<MIB_TCP6ROW_OWNER_PID>(&buf) {
             let listening = r.dwState == 2;
             out.push(Connection {
                 protocol: "tcp",
@@ -220,16 +175,12 @@ mod native {
     }
 
     fn udp4(out: &mut Vec<Connection>) {
-        let Some(buf) = table("udp4", |p, size| unsafe {
+        let Some(buf) = table(|p, size| unsafe {
             GetExtendedUdpTable(p, size, false, AF_INET.0 as u32, UDP_TABLE_OWNER_PID, 0)
         }) else {
             return;
         };
-        let list = rows::<MIB_UDPROW_OWNER_PID>(&buf);
-        if out.try_reserve(list.len()).is_err() {
-            return;
-        }
-        for r in list {
+        for r in rows::<MIB_UDPROW_OWNER_PID>(&buf) {
             out.push(Connection {
                 protocol: "udp",
                 ipv6: false,
@@ -244,16 +195,12 @@ mod native {
     }
 
     fn udp6(out: &mut Vec<Connection>) {
-        let Some(buf) = table("udp6", |p, size| unsafe {
+        let Some(buf) = table(|p, size| unsafe {
             GetExtendedUdpTable(p, size, false, AF_INET6.0 as u32, UDP_TABLE_OWNER_PID, 0)
         }) else {
             return;
         };
-        let list = rows::<MIB_UDP6ROW_OWNER_PID>(&buf);
-        if out.try_reserve(list.len()).is_err() {
-            return;
-        }
-        for r in list {
+        for r in rows::<MIB_UDP6ROW_OWNER_PID>(&buf) {
             out.push(Connection {
                 protocol: "udp",
                 ipv6: true,
@@ -289,9 +236,9 @@ mod native {
             0 => Ok(()),
             // 317 is what SetTcpEntry returns without elevation.
             5 | 317 => Err(ActionError::AccessDenied),
-            code => Err(
-                windows::core::Error::from(windows::core::WIN32_ERROR(code).to_hresult()).into(),
-            ),
+            code => {
+                Err(windows::core::Error::from(windows::core::HRESULT::from_win32(code)).into())
+            }
         }
     }
 }

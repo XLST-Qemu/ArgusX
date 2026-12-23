@@ -6,10 +6,8 @@ mod cpu_motion;
 mod disk;
 mod disk_details;
 mod engines;
-mod gpu_details;
 mod kernel_fade;
 mod memory;
-mod memory_details;
 mod network;
 pub(in crate::frontend) mod rail;
 mod rail_view;
@@ -133,15 +131,9 @@ fn split(value: String) -> (String, Option<String>) {
     }
 }
 fn duration(seconds: f64) -> String {
-    let seconds = if seconds.is_finite() {
-        seconds.max(0.)
-    } else {
-        0.
-    };
-    let total_minutes = (seconds / 60.).round() as u64;
-    let hours = total_minutes / 60;
-    let minutes = total_minutes % 60;
-    if hours > 0 {
+    let hours = (seconds / 3600.).floor();
+    let minutes = ((seconds % 3600.) / 60.).round();
+    if hours > 0. {
         tr!(
             "performance.battery.hoursMinutes",
             hours = hours,
@@ -205,14 +197,6 @@ impl Desktop {
         let selected = rail_view::selected_device(&devices, &shown, &self.perf.device);
         let mut hidden = self.hidden_devices().into_iter().collect::<Vec<_>>();
         hidden.sort();
-        // The listed devices whose rows show their names.
-        let nameless = self.nameless_devices();
-        let named = devices
-            .iter()
-            .zip(&shown)
-            .filter(|(device, shown)| **shown && Self::shown_model(device, &nameless).is_some())
-            .map(|(device, _)| device.id.as_str())
-            .collect::<Vec<_>>();
         let (room, shows) = self.perf.core_grid_size.get();
         let kinds = self
             .snapshot
@@ -227,7 +211,6 @@ impl Desktop {
                 .map(|(device, _)| device.id.as_str())
                 .collect::<Vec<_>>(),
             "hidden": hidden,
-            "named": named,
             "diskOrder": self.disk_order().key(),
             "arranged": self.prefs.get::<Vec<String>>(rail::ORDER, Vec::new()),
             "selected": devices.get(selected).map(|device| device.id.as_str()),
@@ -254,15 +237,14 @@ impl Desktop {
     // ---- Shared building blocks ------------------------------------------------
 
     /// A view's title, the controls that follow it, and the model on the right.
-    fn perf_head(
+    pub(in crate::frontend::pages) fn perf_head(
         &self,
         title: String,
         model: Option<String>,
         controls: Option<AnyElement>,
+        cx: &App,
     ) -> AnyElement {
-        // `.perf-head`: the model on the title's baseline. Short of room, the
-        // model gives way first, then the controls go on under the title,
-        // and a title too long for the row alone ends in an ellipsis.
+        // `.perf-head`: the model on the title's baseline.
         div()
             .flex()
             .flex_shrink_0()
@@ -273,31 +255,23 @@ impl Desktop {
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
-                    .min_w_0()
+                    .flex_none()
                     .items_center()
-                    .gap_x(px(14.))
-                    .gap_y(px(8.))
-                    // Cut across only: the large title's glyphs may reach
-                    // above and below its line.
+                    .gap(px(14.))
                     .child(
                         div()
-                            .min_w_0()
-                            .overflow_x_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .font_family(theme::display_font())
+                            .font_family(theme::display_font(cx))
                             .text_size(theme::font_dimension("pageTitleSize"))
                             .font_weight(theme::LABEL_WEIGHT)
+                            .whitespace_nowrap()
                             .child(title),
                     )
-                    .children(controls.map(|controls| div().flex_shrink_0().child(controls))),
+                    .children(controls),
             )
             .when_some(model.filter(|m| !m.is_empty()), |d, model| {
                 d.child(
                     div()
                         .min_w_0()
-                        .flex_shrink(1000.)
                         .truncate()
                         .text_size(theme::font(15.))
                         .text_color(self.nav.palette.muted)
@@ -314,10 +288,13 @@ impl Desktop {
         value: impl Into<SharedString>,
         unit: Option<String>,
         note: Option<String>,
+        cx: &App,
     ) -> AnyElement {
-        let value = left_to_right(div().flex().items_baseline().child(value.into()).when_some(
-            unit,
-            |d, unit| {
+        let value = div()
+            .flex()
+            .items_baseline()
+            .child(value.into())
+            .when_some(unit, |d, unit| {
                 d.child(
                     div()
                         .ml(px(2.))
@@ -325,16 +302,16 @@ impl Desktop {
                         .text_color(self.nav.palette.muted)
                         .child(unit),
                 )
-            },
-        ))
-        .into_any_element();
-        self.stat_element(title, value, note)
+            })
+            .into_any_element();
+        self.stat_element(title, value, note, cx)
     }
     fn stat_element(
         &self,
         title: impl Into<SharedString>,
         value: AnyElement,
         note: Option<String>,
+        cx: &App,
     ) -> AnyElement {
         // A long label (often a translation) wraps to a second line instead of
         // being cut off. Tiles stay top-aligned: some carry a note under the
@@ -353,7 +330,7 @@ impl Desktop {
             )
             .child(
                 div()
-                    .font_family(theme::display_font())
+                    .font_family(theme::display_font(cx))
                     .text_size(theme::font_dimension("metricSize"))
                     .whitespace_nowrap()
                     .child(value),
@@ -401,9 +378,9 @@ impl Desktop {
         }
     }
     /// A figure split into number and unit.
-    fn stat_parts(&self, title: String, value: String) -> AnyElement {
+    fn stat_parts(&self, title: String, value: String, cx: &App) -> AnyElement {
         let (number, unit) = split(value);
-        self.stat(title, number, unit, None)
+        self.stat(title, number, unit, None, cx)
     }
     /// Uptime to the second: days, then hh:mm:ss, which keeps its width as it ticks.
     fn uptime_value(&self, milliseconds: f64) -> AnyElement {
@@ -564,7 +541,7 @@ impl Desktop {
             .bg(p.layer)
     }
     /// A details card's title (with an optional note), a one-line summary on the right, and its body.
-    fn card(
+    pub(in crate::frontend::pages) fn card(
         &self,
         title: String,
         note: Option<String>,
@@ -663,28 +640,6 @@ impl Desktop {
 
     // ---- Detail views ------------------------------------------------------------
 
-    fn hardware_page(&self, key: &str) -> DevicePage {
-        DevicePage::saved(&self.prefs.get::<String>(key, String::new()))
-    }
-
-    fn hardware_tabs(&self, key: &'static str, page: DevicePage, cx: &Context<Self>) -> AnyElement {
-        self.segments(
-            key,
-            DevicePage::ALL
-                .iter()
-                .map(|&choice| {
-                    (
-                        label(&format!("performance.cpu.page.{choice}")),
-                        None,
-                        FrontendAction::Preference(key.into(), json!(choice)),
-                        page == choice,
-                    )
-                })
-                .collect(),
-            cx,
-        )
-    }
-
     fn device_view(
         &self,
         device: &Device,
@@ -692,10 +647,8 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let details = match device.kind {
-            "cpu" => self.perf.cpu_page == DevicePage::Details,
-            "disk" => self.perf.disk_page == DevicePage::Details,
-            "memory" => self.hardware_page("memoryPage") == DevicePage::Details,
-            "gpu" => self.hardware_page("gpuPage") == DevicePage::Details,
+            "cpu" => self.perf.cpu_page == "details",
+            "disk" => self.perf.disk_page == "details",
             _ => false,
         };
         let body = div()

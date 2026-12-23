@@ -4,12 +4,6 @@ import { useCallback, useRef, useState, type ReactNode } from "react";
 import { Icon, type UiIcon } from "./icons";
 import { scaleOf, useIsoLayoutEffect } from "./widgets";
 
-/** The rail's least width (section_rail.rs `MIN_RAIL`), and the window's width
- *  at most that hides a rail that narrow (the `@container argus` rule in
- *  replica.css). */
-const RAIL = 180;
-const NARROW = 930;
-
 export default function SectionPage({
   title,
   entries,
@@ -33,34 +27,8 @@ export default function SectionPage({
     const top = el.scrollTop + (node.getBoundingClientRect().top - el.getBoundingClientRect().top) / scaleOf(el) - 4;
     el.scrollTo({
       top,
-      behavior: animate && !el.closest("[data-motion-off]") && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant",
+      behavior: animate && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant",
     });
-  }, []);
-  // The rail is as wide as its longest name, 180 px at least, and the column of
-  // rail and cards widens by as much, so that it moves left and stays centred;
-  // the window hides the rail that much sooner (section_rail.rs `rail_width`).
-  // Hidden this way the rail keeps its width, so a change of the font size is
-  // still seen; only the container rule takes it out of the layout.
-  useIsoLayoutEffect(() => {
-    const el = root.current;
-    const inner = el?.firstElementChild as HTMLElement | null;
-    const rail = inner?.firstElementChild as HTMLElement | null;
-    const app = el?.closest<HTMLElement>(".argus-app") ?? el;
-    if (!el || !inner || !rail || !app) return;
-    let width = RAIL;
-    const update = () => {
-      // Out of the layout, it keeps the width it last had.
-      if (rail.offsetWidth > 0) width = rail.offsetWidth;
-      inner.style.setProperty("--rail", width + "px");
-      const style = getComputedStyle(app);
-      const room = app.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      el.toggleAttribute("data-narrow", width > RAIL && room <= NARROW + width - RAIL);
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(app);
-    observer.observe(rail);
-    return () => observer.disconnect();
   }, []);
   useIsoLayoutEffect(() => {
     const i = entries.findIndex(([id]) => id === target);
@@ -94,7 +62,6 @@ export default function SectionPage({
           {entries.map(([id, name, icon], i) => (
             <button
               key={id}
-              data-i18n={id === "阈值" ? "limit" : undefined}
               type="button"
               role="tab"
               aria-selected={i === current}

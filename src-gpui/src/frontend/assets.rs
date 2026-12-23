@@ -10,7 +10,17 @@ use std::{borrow::Cow, cell::RefCell, collections::HashMap, sync::Arc};
 /// an icon named here cannot be missing from the binary.
 macro_rules! product_icons {
     ($($($name:literal)|+ => $icon:ident,)*) => {
-        gpui_kit::assets::icon_assets!(ProductIcons, [$($icon,)* Circle]);
+        gpui_kit::assets::icon_assets!(
+            ProductIcons,
+            [
+                $($icon,)*
+                Circle,
+                WindowMinimize,
+                WindowMaximize,
+                WindowRestore,
+                WindowClose,
+            ]
+        );
 
         /// The Lucide icon for a product icon name; unknown names show a circle.
         pub fn icon_name(name: &str) -> IconName {
@@ -31,12 +41,10 @@ product_icons! {
     "PowerIcon" => Power,
     "DownloadIcon" | "UpdateIcon" => Download,
     "UploadIcon" => Upload,
-    "ArchiveIcon" => Archive,
+    "SlidersIcon" => Settings2,
     "GlobeIcon" | "LanguageIcon" => Globe,
     "HistoryIcon" | "DataIcon" => RotateCcwClock,
     "SettingsIcon" => Settings,
-    "AdvancedIcon" => Settings2,
-    "AddRuleIcon" => ListPlus,
     "MenuIcon" => Menu,
     "CrosshairIcon" => Crosshair,
     "MoreIcon" => Ellipsis,
@@ -45,16 +53,12 @@ product_icons! {
     "ExpandAllIcon" => ChevronsUpDown,
     "CollapseAllIcon" => ChevronsDownUp,
     "ListIcon" => List,
-    "TreemapIcon" => LayoutDashboard,
     "PauseIcon" => Pause,
     "PlayIcon" => Play,
     "LockIcon" => Lock,
     "PanelIcon" => PanelRight,
     "PanelAutoIcon" => PanelRightDashed,
-    "PanelAutoLeftIcon" => PanelLeftDashed,
-    "ArrowLeftIcon" => ArrowLeft,
     "RunTaskIcon" => SquareTerminal,
-    "BotIcon" => Bot,
     "ChevronDown" => ChevronDown,
     "ChevronRight" => ChevronRight,
     "ChevronUp" => ChevronUp,
@@ -101,9 +105,6 @@ product_icons! {
     "UnpinIcon" => PinOff,
     "TrashIcon" => Trash,
     "GoToIcon" | "ArrowRightIcon" => ArrowRight,
-    // Toward the newest reading: the history timeline runs left to right in
-    // every language, so `theme::glyph` does not mirror it.
-    "LatestIcon" => ArrowRight,
     "EndIcon" => CircleX,
     "BranchEndIcon" => ListX,
     "GaugeIcon" => Gauge,
@@ -112,7 +113,7 @@ product_icons! {
     "DashboardIcon" => LayoutDashboard,
     "TimerIcon" => Timer,
     "BellIcon" => Bell,
-    "TransferIcon" | "SwapIcon" => ArrowUpDown,
+    "TransferIcon" => ArrowUpDown,
     "ByteUnitIcon" => Binary,
     // The filled one is the same outline, filled as it is loaded (`icon_path`).
     "StarIcon" | "StarFilledIcon" => Star,
@@ -130,15 +131,10 @@ product_icons! {
     "HandleLeakIcon" => TrendingUp,
     "ChildLeakIcon" => GitFork,
     "OrphanIcon" => Ghost,
-    // The setting of the marks after process names (`name_marks`).
-    "NameMarksIcon" => Tag,
     "CheckIcon" => Check,
     "PointerIcon" => MousePointer2,
     "ColumnsIcon" => Columns3,
     "FontSizeIcon" => ALargeSmall,
-    "FontFamilyIcon" => Type,
-    "MonoFontIcon" => Code,
-    "NumberFormatIcon" => DecimalsArrowRight,
     "InterfaceScaleIcon" => ZoomIn,
     "GripIcon" => GripVertical,
     "MapPinIcon" => MapPin,
@@ -321,6 +317,23 @@ mod tests {
         assert!(listed.contains(&icon_path("ProcessesIcon")));
         for path in listed {
             assert!(Assets.load(&path).expect("asset source").is_some());
+        }
+    }
+
+    #[test]
+    fn window_caption_icons_load_from_assets() {
+        use gpui_kit::component::IconNamed;
+        for icon in [
+            gpui_kit::component::IconName::WindowMinimize,
+            gpui_kit::component::IconName::WindowMaximize,
+            gpui_kit::component::IconName::WindowRestore,
+            gpui_kit::component::IconName::WindowClose,
+        ] {
+            let path = icon.path();
+            let loaded = Assets.load(&path).expect("asset source");
+            assert!(loaded.is_some(), "{path}");
+            let content = String::from_utf8_lossy(loaded.as_deref().unwrap());
+            assert!(content.contains("<svg"), "{path}");
         }
     }
 }

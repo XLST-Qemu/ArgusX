@@ -1,0 +1,473 @@
+{
+  "common": {
+    "unavailable": "利用不可",
+    "loading": "読み込み中…",
+    "enabled": "オン",
+    "disabled": "オフ"
+  },
+  "page": {
+    "loading": "プロセススケジューリングを読み込み中…"
+  },
+  "profile": {
+    "slot": "プロファイル {index}",
+    "renamePlaceholder": "プロファイル名（空欄で既定名）",
+    "saveName": "名前を保存",
+    "import": "インポート",
+    "export": "エクスポート",
+    "importConfirmTitle": "現在のプロファイルを上書きしますか？",
+    "importConfirmBody": "現在のプロファイルには既にルールまたはマスクがあります。インポートするとすべての内容が置き換わります。",
+    "importConfirm": "インポートして上書き",
+    "imported": "プロファイルをインポートしました。",
+    "exported": "プロファイルをエクスポートしました。",
+    "jsonFilter": "プロファイルファイル"
+  },
+  "gamemode": {
+    "on": "シナリオモード：オン",
+    "off": "シナリオモード：オフ",
+    "statusOn": "シナリオモード実行中",
+    "statusOff": "通常ルール有効",
+    "hotkey": "シナリオモードのショートカット",
+    "hotkeyDesc": "キーの組み合わせを入力して保存をクリック（例：Ctrl+Alt+G）。右のスイッチで有効化",
+    "saveHotkey": "保存",
+    "title": "シナリオモード",
+    "desc": "オンでシナリオモードルールへ切り替え起動時プログラムを実行し、オフで通常ルールと元の状態に戻します",
+    "enabled": "シナリオモード オン：シナリオモードルールが有効です",
+    "enabledWithPrograms": "シナリオモード オン：{count} 個のプログラムを起動しました",
+    "disabled": "シナリオモード オフ：通常ルールに戻しました",
+    "disabledWithPrograms": "シナリオモード オフ：通常ルールに戻し、{count} 個のプログラムを起動しました",
+    "launchFailed": "プログラム起動エラー：{error}",
+    "launches": "起動アクション",
+    "launchesSummary": "オン時に {on_enable} 件、オフ時に {on_disable} 件を実行",
+    "launchesTitle": "シナリオモード起動アクションの編集",
+    "onEnable": "オンにした時に実行",
+    "onDisable": "オフにした時に実行",
+    "addAction": "プログラムを追加"
+  },
+  "rules": {
+    "ordinary": "通常ルール",
+    "ordinaryDesc": "通常時に自動適用されるプロセス・スレッドのスケジューリングルール",
+    "game": "シナリオモードルール",
+    "gameDesc": "シナリオモードがオンの間だけ適用される専用ルール",
+    "add": "新規ルール",
+    "empty": "ルールがありません",
+    "emptyDesc": "一致するプロセスに自動適用するルールを作成します",
+    "unnamed": "無題のルール",
+    "serviceMatch": "サービス：{service}",
+    "edit": "編集",
+    "delete": "削除",
+    "deleteTitle": "ルールを削除しますか？",
+    "deleteBody": "ルール「{name}」を削除しますか？対象プロセスは元の状態に戻ります。",
+    "enabled": "有効",
+    "noActions": "アクションなし",
+    "affinitySet": "アフィニティ {mask}",
+    "cpuSetsSet": "CPU Sets 設定済",
+    "ioPrioritySet": "I/O：{priority}",
+    "memoryPrioritySet": "メモリ：{priority}",
+    "boostOn": "ブースト：オン",
+    "boostOff": "ブースト：オフ",
+    "idealSet": "理想コア設定済",
+    "threadsCount": "{count} 件のスレッドルール",
+    "launchSet": "連動起動",
+    "efficiencyOn": "効率モード：オン",
+    "efficiencyOff": "効率モード：オフ",
+    "statsApplied": "適用 {count}",
+    "statsLaunched": "起動 {count}",
+    "statsDenied": "権限不足 {count}",
+    "configurePrivilege": "権限を設定",
+    "namePlaceholder": "実行ファイル名（例：chrome.exe や msedge*）",
+    "servicePlaceholder": "サービス名（任意、例：Audiosrv）",
+    "affinityPlaceholder": "16進マスク（例：0xFF）",
+    "cpuSetsPlaceholder": "プロセッサ番号（カンマ区切り）",
+    "idealCustomPlaceholder": "コア番号",
+    "launchProgram": "プログラムのパス",
+    "launchArgs": "コマンドライン引数",
+    "launchCommand": "コマンドライン",
+    "nameHint": "実行ファイル名で一致（* と ? に対応）。サービス名を入力するとサービス一致を優先",
+    "serviceHint": "svchost.exe などの共有ホスト向け。サービス名で一致（* と ? に対応）",
+    "affinityHint": "グループ 0 の 16進マスク。プリセット選択またはコア選択が可能。すべて外すと未設定に戻ります",
+    "cpuSetsHint": "カンマ区切りの CPU Sets ID。すべて選択または空欄ですべてのコアを許可",
+    "launchProgramHint": "一致プロセスの起動時に実行するパス（例：C:\\Tools\\helper.exe）",
+    "launchArgsHint": "起動プログラムに渡す引数（任意）",
+    "launchCommandHint": "プログラムのパスが空欄のときに実行するコマンド",
+    "priorityLabel": "プロセス優先度",
+    "efficiency": "効率モード",
+    "ioPriority": "I/O 優先度",
+    "memoryPriority": "メモリ優先度",
+    "unset": "未設定",
+    "boostEnabled": "オン",
+    "boostDisabled": "オフ",
+    "editTitle": "スケジューリングルールの編集",
+    "name": "プロセス名",
+    "service": "ホストサービス",
+    "launch": "連動起動プログラム",
+    "threadRules": "スレッドサブルール",
+    "threadRulesHint": "スレッドの説明や開始モジュール名（* と ? 対応）で一致スレッドを自動調整",
+    "addThreadRule": "スレッドルールを追加",
+    "threadDescPlaceholder": "スレッド説明のパターン（空欄ですべて一致）",
+    "threadModulePlaceholder": "モジュール名のパターン（例：*render.dll）",
+    "priority": {
+      "realtime": "リアルタイム",
+      "high": "高",
+      "aboveNormal": "通常以上",
+      "normal": "通常",
+      "belowNormal": "通常以下",
+      "idle": "アイドル"
+    },
+    "ideal": {
+      "pCore": "P コア (P)",
+      "eCore": "E コア (E)",
+      "lpECore": "LP E コア (LP E)",
+      "custom": "指定コア"
+    },
+    "cpuCapSet": "CPU 上限 {value}%",
+    "memoryCapSet": "メモリ上限 {value} MB",
+    "whenCpuSummary": "CPU > {value}%",
+    "whenMemSummary": "メモリ > {value} MB",
+    "whenForSecsSummary": "条件：{cond} が {secs}s 継続",
+    "whenInstantSummary": "条件：{cond}",
+    "when": {
+      "label": "条件トリガー（空欄で即時適用）",
+      "cpuAbove": "CPU 超過 (%)",
+      "memoryAbove": "ワーキング セット超過 (MB)",
+      "forSecs": "継続時間 (秒)",
+      "invalid": "条件が無効です：CPU は 0.1–100、メモリは 1–1048576 MB、継続時間は 86400 秒以下にしてください。"
+    },
+    "jobQuota": {
+      "label": "Job ハード リソース上限（空欄で無制限）"
+    },
+    "coreRule": "コア ルール",
+    "coreRuleHint": "フォアグラウンド：このプロセスの実行中、他の通常プロセスを隔離ゾーンに集めます。バックグラウンド：このプロセスのみを隔離ゾーンに配置します。先に下の「コア隔離」で隔離コアを選択してください。明示的なアフィニティや CPU Sets が優先されます。",
+    "timeSliceSet": "タイム スライス：{value}",
+    "coreRuleSet": "コア ルール：{rule}"
+  },
+  "masks": {
+    "add": "新規マスク",
+    "title": "マスクプリセット",
+    "desc": "よく使うコアの組み合わせを保存し、ルールや対話画面で再利用します",
+    "empty": "マスクプリセットがありません",
+    "emptyDesc": "ルールやスケジュール画面で再利用するマスクを作成します",
+    "custom": "カスタムマスク {index}",
+    "summary": "マスク {mask} · CPU Sets：{sets}",
+    "deleteTitle": "マスクプリセットを削除しますか？",
+    "deleteBody": "マスクプリセット「{name}」を削除しますか？",
+    "editTitle": "マスクプリセットの編集",
+    "selectHint": "このプリセットに含める論理プロセッサを選択してください",
+    "cpus": "プロセッサコア",
+    "current": "現在のマスク：{mask}",
+    "name": "プリセット名"
+  },
+  "dialog": {
+    "close": "閉じる",
+    "apply": "適用",
+    "process": "{name}（PID {pid}）"
+  },
+  "topology": {
+    "all": "すべて",
+    "pCores": "P コア (P)",
+    "eCores": "E コア (E)",
+    "lpECores": "LP E コア (LP E)",
+    "withoutSmt": "SMT なし",
+    "cluster": "キャッシュクラスタ {index}",
+    "noPresets": "プリセットなし",
+    "unavailable": "CPU トポロジを利用できません"
+  },
+  "scheduling": {
+    "priorities": "I/O とメモリの優先度",
+    "affinity": {
+      "label": "プロセッサアフィニティ",
+      "placeholder": "16進マスクを入力（例：0xFF）",
+      "invalid": "マスクが無効です。0 以外の 64 ビット 16進整数を入力してください"
+    },
+    "cpuSets": {
+      "label": "CPU Sets",
+      "all": "すべてのコア",
+      "placeholder": "CPU Sets ID をカンマ区切りで入力",
+      "invalid": "CPU Sets の形式が無効です",
+      "unknown": "不明なプロセッサ ID：{id}"
+    },
+    "ideal": {
+      "label": "理想プロセッサ",
+      "any": "任意",
+      "placeholder": "プロセッサ ID を入力",
+      "cpuSet": "コア {id}",
+      "invalid": "理想プロセッサ番号が無効です",
+      "unknown": "不明なプロセッサ ID：{id}"
+    },
+    "ioPriority": {
+      "label": "I/O 優先度",
+      "veryLow": "非常に低い",
+      "low": "低い",
+      "normal": "通常",
+      "high": "高い",
+      "critical": "クリティカル（カーネル）"
+    },
+    "memoryPriority": {
+      "label": "メモリ優先度",
+      "veryLow": "非常に低い",
+      "low": "低い",
+      "medium": "中",
+      "belowNormal": "通常以下",
+      "normal": "通常"
+    },
+    "priorityBoost": {
+      "label": "動的優先度ブースト"
+    },
+    "xlstBoundTitle": "XLST-ACE がこのプロセスを管理中",
+    "xlstBoundBody": "一致ルール：{summary}。自動ルールは委譲されており、手動変更は次の周期で XLST-ACE に上書きされる場合があります。",
+    "jobQuota": {
+      "label": "Job ハード リソース上限",
+      "none": "上限なし",
+      "cpuReadout": "CPU 上限 {value}%",
+      "memReadout": "コミット上限 {value} MB",
+      "cpuCap": "CPU ハード上限 (%)",
+      "cpuPlaceholder": "0.5–100、空欄で解除",
+      "memoryCap": "コミット上限 (MB)",
+      "memoryPlaceholder": "16 MB 以上、空欄で解除",
+      "clear": "上限を解除",
+      "hint": "カーネル Job Object によりプロセッサ レートとプライベート コミット上限を強制し、子プロセスの分離を許可します。",
+      "invalidCpu": "CPU ハード上限が無効です（0.5–100 の数値を入力）",
+      "invalidMemory": "コミット上限が無効です（16–1048576 MB の整数を入力）"
+    },
+    "timeSlice": {
+      "label": "タイム スライス（Job スケジュール クラス）",
+      "hint": "Job Object の SchedulingClass でプロセスのスレッド タイム スライスを調整します（クラス 0～9、標準は 5）。優先度ではなく、1 回のスケジュールで連続実行できる時間を変更します。「標準」より長いクラスには管理者権限が必要です。",
+      "longest": "最長",
+      "veryLong": "とても長い",
+      "mediumLong": "中長",
+      "slightlyLong": "やや長い",
+      "standard": "標準",
+      "slightlyShort": "やや短い",
+      "mediumShort": "中短",
+      "shorter": "短め",
+      "veryShort": "とても短い",
+      "shortest": "最短"
+    }
+  },
+  "threads": {
+    "searchPlaceholder": "TID・モジュール・説明で検索",
+    "refresh": "更新",
+    "empty": "スレッドがありません",
+    "noMatch": "一致するスレッドがありません",
+    "noDescription": "説明なし",
+    "select": "上のスレッドをクリックすると優先度・理想コア・CPU Sets を調整できます",
+    "gone": "選択したスレッドは終了しました",
+    "columns": {
+      "tid": "TID",
+      "module": "モジュール / 開始アドレス",
+      "description": "説明",
+      "state": "状態",
+      "priority": "優先度",
+      "switches": "コンテキストスイッチ"
+    },
+    "priority": "スレッド優先度",
+    "priorityLevels": {
+      "idle": "アイドル (-15)",
+      "lowest": "最低 (-2)",
+      "belowNormal": "通常以下 (-1)",
+      "normal": "通常 (0)",
+      "aboveNormal": "通常以上 (+1)",
+      "highest": "最高 (+2)",
+      "timeCritical": "タイムクリティカル (+15)"
+    },
+    "boost": "動的優先度ブースト",
+    "controls": "スレッド制御",
+    "resume": "再開",
+    "suspend": "中断",
+    "selected": "選択中スレッド {tid}（動的 {dynamic} · 基本 {base}）",
+    "state": {
+      "suspended": "中断",
+      "initialized": "初期化済",
+      "ready": "準備完了",
+      "running": "実行中",
+      "standby": "スタンバイ",
+      "waiting": "待機中",
+      "terminated": "終了",
+      "transition": "遷移中",
+      "deferredReady": "遅延準備完了",
+      "unknown": "不明"
+    },
+    "terminate": {
+      "action": "終了",
+      "title": "スレッドを終了しますか？",
+      "confirm": "スレッドを終了",
+      "body": "{name}（PID {pid}）のスレッド {tid} を強制終了しますか？プロセスが応答停止やクラッシュする恐れがあります。"
+    }
+  },
+  "dryRun": {
+    "toggle": "ドライラン モード",
+    "bannerTitle": "ドライラン モードが有効です",
+    "bannerDesc": "ルール、メモリ ガード、IFEO プログラム ブロックはシミュレーションとログ記録のみ行い、プロセスやレジストリは変更しません。"
+  },
+  "xlst": {
+    "title": "XLST-ACE 連携と競合回避",
+    "desc": "XLST-ACE の実行中またはルール一致時は XLST-ACE を優先し、コア割り当てやゲーム モード、メモリ解放の競合を自動的に回避します",
+    "stateNotInstalled": "未検出",
+    "notInstalledDesc": "XLST-ACE が検出されませんでした。インストールまたは起動すると競合回避とワンクリック連携が自動的に有効になります。",
+    "stateRunningDeluxe": "実行中 · Deluxe",
+    "stateRunningStd": "実行中 · Standard",
+    "stateInstalledIdle": "導入済み · 待機中",
+    "yieldedPill": "自動委譲中",
+    "rulesCount": "コア規則 {count} 件",
+    "rulesBound": "コア規則 {count} 件 · 管理中：{targets}",
+    "coreIsolationMask": "コア分離：オン（予約マスク {mask}）",
+    "coreIsolationOn": "コア分離：オン",
+    "coreIsolationOff": "コア分離：オフ",
+    "gamemodeActive": "ゲーム モード：{target} を管理中",
+    "gamemodeWatch": "ゲーム モード：監視中",
+    "gamemodeIdle": "ゲーム モード：待機中",
+    "autoCleanOn": "自動メモリ解放：オン（しきい値 {threshold}%）",
+    "autoCleanOff": "自動メモリ解放：オフ",
+    "openMain": "XLST-ACE を開く",
+    "openGamemode": "ゲーム モード画面",
+    "cleanMemory": "連携ディープ メモリ解放",
+    "cleanTriggered": "XLST-ACE にディープ メモリ解放を要求しました。"
+  },
+  "block": {
+    "title": "IFEO ゼロ負荷プログラム ブロック",
+    "desc": "起動初期に即座に終了させ、バックグラウンド監視負荷ゼロで実行を阻止します。ArgusX が作成した項目のみを管理し、他社デバッガーは上書きしません",
+    "placeholder": "実行ファイル名（例：updater.exe）",
+    "add": "ブロック追加",
+    "empty": "ブロック中のプログラムはありません",
+    "count": "{count} 件をブロック中",
+    "errorInvalid": "パスやワイルドカードを含まない有効な .exe 名を入力してください。",
+    "errorProtected": "{name} はシステム重要コンポーネント、タスク マネージャー、または連携ツールのためブロックできません。"
+  },
+  "events": {
+    "title": "ガバナンス動作ログ",
+    "desc": "最新 500 件のルール適用、メモリ トリム、XLST-ACE 委譲イベントを記録します",
+    "count": "{count} 件",
+    "searchPlaceholder": "プロセス名、PID、種別、詳細で絞り込み…",
+    "clear": "ログを消去",
+    "dryRunTag": "試運転",
+    "empty": "ガバナンス記録はまだありません",
+    "noMatch": "一致する記録がありません",
+    "kind": {
+      "ruleApplied": "ルール適用",
+      "ruleRestored": "ルール復元",
+      "ruleLaunch": "連動起動",
+      "memoryGuardTrim": "メモリ解放",
+      "yieldedToXlst": "XLST 委譲"
+    }
+  },
+  "inspector": {
+    "title": "プロセス詳細インスペクター",
+    "tab": {
+      "threads": "スレッド",
+      "modules": "モジュール",
+      "memoryMap": "メモリ マップ",
+      "waitChain": "待機チェーン",
+      "handles": "ハンドル",
+      "files": "ファイル"
+    },
+    "modules": {
+      "searchPlaceholder": "モジュール名、ベース、バージョン、発行元、パスを検索…",
+      "revealHint": "行をクリックするとエクスプローラーでファイルを表示します",
+      "count": "{total} 個中 {shown} 個のモジュールを表示",
+      "empty": "モジュールを読み取れないか、ユーザー モード モジュールがありません",
+      "noMatch": "一致するモジュールがありません",
+      "col": {
+        "name": "モジュール",
+        "base": "ベース",
+        "size": "サイズ",
+        "version": "バージョン",
+        "publisher": "発行元",
+        "path": "パス"
+      }
+    },
+    "memoryMap": {
+      "searchPlaceholder": "ベース アドレス、種類、保護属性、マップ ファイルを検索…",
+      "privateCommitted": "プライベート コミット",
+      "imageCommitted": "イメージ コミット",
+      "mappedCommitted": "マップ コミット",
+      "shareableCommitted": "共有可能コミット",
+      "totalReserved": "予約済み合計",
+      "executable": "実行可能",
+      "incomplete": "アドレス空間が大きいため上限で走査を打ち切り、一部の領域のみ表示しています。",
+      "truncated": "一致領域が多いため先頭 {shown} 件（全 {total} 件）のみ表示しています。検索で絞り込んでください。",
+      "empty": "読み取り可能な仮想メモリ領域がありません",
+      "noMatch": "一致するメモリ領域がありません",
+      "kind": {
+        "image": "イメージ",
+        "mapped": "マップ",
+        "shareable": "共有可能",
+        "private": "プライベート"
+      },
+      "col": {
+        "base": "ベース",
+        "kind": "種類",
+        "committed": "コミット",
+        "reserved": "予約済み",
+        "protection": "保護",
+        "mappedFile": "マップ ファイル / 詳細"
+      }
+    },
+    "waitChain": {
+      "searchPlaceholder": "スレッド番号、待機オブジェクト、名前、保持プロセスを検索…",
+      "selfRefused": "自己デッドロックを防ぐため、ArgusX 自身の待機チェーン走査は行いません。",
+      "summary": "全 {total} スレッド · 解析 {analyzed} · スキップ {skipped}",
+      "deadlockDetected": "デッドロック検出",
+      "deadlockBadge": "デッドロック",
+      "busyBadge": "プローブ混雑",
+      "normalBadge": "ブロック異常なし",
+      "untitledWindow": "無題のウィンドウ",
+      "hungBannerTitle": "応答しないトップレベル ウィンドウを検出",
+      "hungWindowItem": "スレッド {tid}：{title}",
+      "threadHead": "スレッド {tid}",
+      "busyNotice": "待機チェーン プローブが混雑しています。少し待ってから「更新」をクリックしてください。",
+      "healthy": "検査したすべてのスレッドは正常に動作しており、ロック待機やプロセス間ブロックはありません。",
+      "noMatch": "一致する待機チェーンがありません",
+      "object": {
+        "criticalSection": "クリティカル セクション",
+        "sendMessage": "ウィンドウ メッセージ",
+        "mutex": "ミューテックス",
+        "alpc": "ローカル プロシージャ コール",
+        "com": "コンポーネント呼び出し",
+        "threadWait": "スレッド待機",
+        "processWait": "プロセス待機",
+        "comActivation": "コンポーネント起動",
+        "socketIo": "ネットワーク ソケット",
+        "smbIo": "ネットワーク ファイル",
+        "unknown": "同期オブジェクト"
+      }
+    },
+    "handles": {
+      "searchPlaceholder": "ハンドル値、種類、名前、アクセス権を検索…",
+      "count": "{total} 個中 {shown} 個のハンドルを表示",
+      "incomplete": "ハンドル テーブルが大きいため、安全上限で走査を停止し、一部のみ表示しています。",
+      "empty": "読み取れるハンドルがありません",
+      "noMatch": "一致するハンドルがありません",
+      "col": {
+        "handle": "ハンドル",
+        "type": "種類",
+        "name": "名前 / パス",
+        "access": "アクセス"
+      }
+    },
+    "files": {
+      "searchPlaceholder": "ハンドル値、アクセス権、ファイル パスを検索…",
+      "revealHint": "行をクリックするとエクスプローラーでファイルを表示します",
+      "count": "{total} 個中 {shown} 個の開いているファイルを表示",
+      "incomplete": "ファイル ハンドルの走査が安全上限に達したため、一部のみ表示しています。",
+      "empty": "開いているディスク ファイルがありません",
+      "noMatch": "一致するファイルがありません",
+      "col": {
+        "handle": "ハンドル",
+        "path": "パス",
+        "access": "アクセス"
+      }
+    }
+  },
+  "coreRule": {
+    "foreground": "フォアグラウンド",
+    "background": "バックグラウンド"
+  },
+  "coreIsolation": {
+    "title": "コア隔離",
+    "off": "隔離コアが未選択のため、コア ルールは動作しません。隔離コアを編集して選択すると、フォアグラウンド ルールのプロセスがフォアグラウンド ゾーンを使い、他の通常プロセスが隔離ゾーンに集められます。",
+    "summary": "隔離コア：CPU {cpus}（マスク {mask}）。残りのコアがフォアグラウンド ゾーンです。「フォアグラウンド/バックグラウンド」のコア ルールがある場合のみ有効です。",
+    "summaryNoCpus": "隔離マスク {mask}（CPU トポロジが未読み込みのため、コアを列挙できません）",
+    "editTitle": "隔離コアを選択",
+    "hint": "隔離ゾーンにする論理プロセッサを選択します。残りの第 0 グループのコアがフォアグラウンド ゾーンになります。どちらのゾーンも空にできません。",
+    "clear": "オフにする"
+  }
+}

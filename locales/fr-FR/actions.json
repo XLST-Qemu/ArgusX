@@ -3,12 +3,7 @@
   "end": {
     "title": "Terminer {name} ?",
     "body": "PID {pid}. Les données non enregistrées seront perdues.",
-    "done": "{name} a été terminé.",
-    "failed": "Impossible de terminer {name}. {error}",
-    "error": {
-      "critical": "Il s’agit d’un processus système critique. Son arrêt ferait planter Windows ; l’opération a été bloquée.",
-      "criticalityUnknown": "Argus n’a pas pu vérifier s’il s’agit d’un processus système critique ; l’opération a été bloquée."
-    }
+    "done": "{name} a été terminé."
   },
   "endGroup": {
     "body": {
@@ -41,14 +36,22 @@
       "many": "Processus terminés : {count} ; échecs : {failed} (accès refusé ou processus déjà terminés).",
       "other": "Processus terminés : {count} ; échecs : {failed} (accès refusé ou processus déjà terminés)."
     },
-    "unchecked": "Processus arrêtés : {count} ; non arrêtés : {failed}, dont {unchecked} avec un état critique non vérifié.",
-    "failed": "Impossible de terminer l’arborescence des processus de {name}. {error}"
+    "unchecked": "Processus arrêtés : {count} ; non arrêtés : {failed}, dont {unchecked} avec un état critique non vérifié."
+  },
+  "error": {
+    "accessDenied": "Impossible de terminer {name} : accès refusé. Activez le service privilégié dans les paramètres ou exécutez ArgusX en tant qu’administrateur. Les processus protégés peuvent rester inaccessibles.",
+    "notFound": "{name} est déjà terminé.",
+    "critical": "{name} est un processus système critique. Son arrêt ferait planter Windows ; l’opération a été bloquée.",
+    "refused": "{name} ne peut pas être terminé.",
+    "serviceOutdated": "Impossible de terminer {name} : accès refusé. La version du service privilégié est incompatible. Mettez le service à jour et réessayez.",
+    "generic": "Impossible de terminer {name} : {error}",
+    "criticalityUnknown": "Impossible de vérifier si {name} est un processus système critique. L’arrêt a été bloqué."
   },
   "priority": {
     "confirmTitle": "Définir la priorité de {name} sur Temps réel ?",
     "confirmBody": "Les processus en temps réel passent avant les tâches système. S’ils occupent tout le temps processeur, la souris et le clavier peuvent cesser de répondre.",
     "confirm": "Définir sur Temps réel",
-    "failed": "Impossible de modifier la priorité de {name}. {error}",
+    "failed": "Impossible de modifier la priorité de {name}",
     "downgraded": "La priorité « Temps réel » nécessite des droits d’administrateur. La priorité a été définie sur « Haute ».",
     "partial": {
       "one": "Priorité modifiée pour {count} processus ; échecs : {failed} (accès refusé ou processus déjà terminés).",
@@ -59,6 +62,12 @@
   },
   "ioPriority": {
     "failed": "Impossible de modifier la priorité d’I/O de {name}. {error}",
+    "error": {
+      "accessDenied": "Accès refusé. Activez le service privilégié dans les paramètres ou exécutez ArgusX en tant qu’administrateur. La priorité d’I/O des processus protégés peut rester impossible à modifier.",
+      "refused": "La priorité d’I/O de {name} ne peut pas être modifiée.",
+      "serviceOutdated": "Accès refusé. La version du service privilégié est incompatible ; mettez le service à jour et réessayez.",
+      "notFound": "{name} est déjà terminé."
+    },
     "partial": {
       "one": "Priorité d’I/O modifiée pour {count} processus ; non modifiés : {failed}. {error}",
       "many": "Priorité d’I/O modifiée pour {count} processus ; non modifiés : {failed}. {error}",
@@ -68,6 +77,12 @@
   },
   "memoryPriority": {
     "failed": "Impossible de modifier la priorité mémoire de {name}. {error}",
+    "error": {
+      "accessDenied": "Accès refusé. Activez le service privilégié dans les paramètres ou exécutez ArgusX en tant qu’administrateur ; les processus protégés peuvent rester inaccessibles.",
+      "refused": "La priorité mémoire de {name} ne peut pas être modifiée.",
+      "serviceOutdated": "Accès refusé. La version du service privilégié est incompatible ; mettez le service à jour et réessayez.",
+      "notFound": "{name} est déjà terminé."
+    },
     "partial": {
       "one": "Priorité mémoire modifiée pour {count} processus ; non modifiés : {failed}. {error}",
       "many": "Priorité mémoire modifiée pour {count} processus ; non modifiés : {failed}. {error}",
@@ -75,18 +90,9 @@
     },
     "done": "La priorité mémoire de {name} est désormais « {priority} »."
   },
-  "cpuSets": {
-    "failed": "Impossible de modifier les cœurs utilisés par {name}. {error}",
-    "partial": {
-      "one": "Cœurs modifiés pour {count} processus ; non modifiés : {failed}. {error}",
-      "many": "Cœurs modifiés pour {count} processus ; non modifiés : {failed}. {error}",
-      "other": "Cœurs modifiés pour {count} processus ; non modifiés : {failed}. {error}"
-    },
-    "done": "Les cœurs par défaut de {name} sont désormais « {priority} »."
-  },
   "efficiency": {
     "on": {
-      "failed": "Impossible d’activer le mode d’efficacité pour {name}. {error}",
+      "failed": "Impossible d’activer le mode d’efficacité pour {name}",
       "partial": {
         "one": "Mode d’efficacité activé pour {count} processus ; échecs : {failed} (accès refusé ou processus déjà terminés).",
         "many": "Mode d’efficacité activé pour {count} processus ; échecs : {failed} (accès refusé ou processus déjà terminés).",
@@ -95,7 +101,7 @@
       "done": "Mode d’efficacité activé pour {name}."
     },
     "off": {
-      "failed": "Impossible de désactiver le mode d’efficacité pour {name}. {error}",
+      "failed": "Impossible de désactiver le mode d’efficacité pour {name}",
       "partial": {
         "one": "Mode d’efficacité désactivé pour {count} processus ; échecs : {failed} (accès refusé ou processus déjà terminés).",
         "many": "Mode d’efficacité désactivé pour {count} processus ; échecs : {failed} (accès refusé ou processus déjà terminés).",
@@ -106,20 +112,22 @@
   },
   "suspend": {
     "title": "Suspendre {name} ?",
-    "body": "Le PID {pid} cessera de s’exécuter jusqu’à sa reprise ; ses fenêtres ne répondront plus et ses connexions réseau peuvent être coupées.",
+    "body": "Tous les threads du PID {pid} seront arrêtés jusqu’à sa reprise. Ses fenêtres ne répondront plus et les connexions réseau peuvent expirer ; certains programmes (jeux, applications avec anti-triche ou autoprotection) peuvent échouer.",
     "bodyGroup": {
-      "one": "{count} processus de {name} sera suspendu jusqu’à sa reprise ; ses fenêtres ne répondront plus et ses connexions réseau peuvent être coupées.",
-      "many": "Les {count} processus de {name} seront suspendus jusqu’à leur reprise ; leurs fenêtres ne répondront plus et leurs connexions réseau peuvent être coupées.",
-      "other": "Les {count} processus de {name} seront suspendus jusqu’à leur reprise ; leurs fenêtres ne répondront plus et leurs connexions réseau peuvent être coupées."
+      "one": "{count} processus de {name} sera suspendu jusqu’à sa reprise. Ses fenêtres ne répondront plus et les connexions réseau peuvent expirer ; certains programmes (jeux, applications avec anti-triche ou autoprotection) peuvent échouer.",
+      "many": "Les {count} processus de {name} seront suspendus jusqu’à leur reprise. Leurs fenêtres ne répondront plus et les connexions réseau peuvent expirer ; certains programmes (jeux, applications avec anti-triche ou autoprotection) peuvent échouer.",
+      "other": "Les {count} processus de {name} seront suspendus jusqu’à leur reprise. Leurs fenêtres ne répondront plus et les connexions réseau peuvent expirer ; certains programmes (jeux, applications avec anti-triche ou autoprotection) peuvent échouer."
     },
     "confirm": "Suspendre",
     "error": {
-      "refused": "Il s’agit d’un processus système, d’un processus gelé par Windows, ou d’un processus dont la suspension empêcherait l’écran ou Argus de répondre.",
+      "accessDenied": "Accès refusé. Activez le service privilégié dans les paramètres ou exécutez ArgusX en tant qu’administrateur ; les processus protégés peuvent rester inaccessibles.",
+      "refused": "{name} ne peut pas être suspendu ni repris.",
+      "serviceOutdated": "Accès refusé. La version du service privilégié est incompatible ; mettez le service à jour et réessayez.",
       "critical": "{name} est un processus système critique. Le suspendre bloquerait Windows ; l’opération a été bloquée.",
       "stillSuspended": "{name} est peut-être encore suspendu : certains threads n’ont pas pu être repris ou leur état n’a pas pu être lu. Réessayez."
     },
     "on": {
-      "failed": "Impossible de suspendre {name}. {error}",
+      "failed": "Impossible de suspendre {name}",
       "partial": {
         "one": "{count} processus suspendu ; non suspendus : {failed}. {error}",
         "many": "{count} processus suspendus ; non suspendus : {failed}. {error}",
@@ -128,7 +136,7 @@
       "done": "{name} suspendu."
     },
     "off": {
-      "failed": "Impossible de reprendre {name}. {error}",
+      "failed": "Impossible de reprendre {name}",
       "partial": {
         "one": "{count} processus repris ; non repris : {failed}. {error}",
         "many": "{count} processus repris ; non repris : {failed}. {error}",
@@ -147,7 +155,6 @@
   "copyWhat": {
     "path": "chemin",
     "name": "nom",
-    "windowTitle": "titre de la fenêtre",
     "imageName": "nom de l’image",
     "commandLine": "ligne de commande",
     "details": "détails",
@@ -158,8 +165,9 @@
     "done": "Fichier de vidage mémoire de {name} créé",
     "failed": "Impossible de créer le fichier de vidage mémoire de {name}. {error}",
     "error": {
-      "accessDenied": "L’accès à {name} a été refusé. Exécutez Argus en tant qu’administrateur pour créer son fichier de vidage mémoire.",
+      "accessDenied": "L’accès à {name} a été refusé. Exécutez ArgusX en tant qu’administrateur pour créer son fichier de vidage mémoire ; les processus protégés ne peuvent pas être vidés.",
       "accessDeniedPrivileged": "{name} est protégé par Windows ; son fichier de vidage mémoire ne peut pas être créé.",
+      "notFound": "{name} est déjà terminé.",
       "refused": "Impossible de créer un fichier de vidage mémoire de {name}."
     }
   },
@@ -169,9 +177,10 @@
     "started": "{debugger} lancé pour {name}.",
     "failed": "Impossible de déboguer {name}. {error}",
     "error": {
-      "accessDenied": "L’accès à {name} a été refusé. Exécutez Argus en tant qu’administrateur pour le déboguer.",
+      "accessDenied": "L’accès à {name} a été refusé. Exécutez ArgusX en tant qu’administrateur pour le déboguer ; les processus protégés ne peuvent pas être débogués.",
       "accessDeniedPrivileged": "{name} est protégé par Windows et ne peut pas être débogué.",
-      "refused": "{name} ne peut pas être débogué : tant qu’il est en pause, l’écran ou Argus ne répond plus.",
+      "notFound": "{name} est déjà terminé.",
+      "refused": "{name} ne peut pas être débogué : tant qu’il est en pause, l’écran ou ArgusX ne répond plus.",
       "critical": "{name} est un processus système critique. S’il se ferme à la fin du débogage, Windows plante ; l’opération a été bloquée.",
       "criticalityUnknown": "Impossible de vérifier si {name} est un processus système critique. Le débogage a été bloqué."
     }
@@ -196,9 +205,9 @@
         "many": "Suspendre les {count} processus sélectionnés ?",
         "other": "Suspendre les {count} processus sélectionnés ?"
       },
-      "body": "Y compris {names}. Ces processus seront suspendus jusqu’à leur reprise ; leurs fenêtres ne répondront plus et leurs connexions réseau peuvent être coupées.",
+      "body": "Comprend {names}. Ils seront suspendus jusqu’à leur reprise. Leurs fenêtres ne répondront plus et les connexions réseau peuvent expirer ; certains programmes (jeux, applications avec anti-triche ou autoprotection) peuvent échouer.",
       "on": {
-        "failed": "Impossible de suspendre les processus sélectionnés. {error}",
+        "failed": "Impossible de suspendre les processus sélectionnés",
         "done": {
           "one": "{count} processus suspendu.",
           "many": "{count} processus suspendus.",
@@ -206,7 +215,7 @@
         }
       },
       "off": {
-        "failed": "Impossible de reprendre les processus sélectionnés. {error}",
+        "failed": "Impossible de reprendre les processus sélectionnés",
         "done": {
           "one": "{count} processus repris.",
           "many": "{count} processus repris.",
@@ -220,7 +229,7 @@
         "many": "Définir la priorité des {count} processus sélectionnés sur Temps réel ?",
         "other": "Définir la priorité des {count} processus sélectionnés sur Temps réel ?"
       },
-      "failed": "Impossible de modifier la priorité des processus sélectionnés. {error}",
+      "failed": "Impossible de modifier la priorité des processus sélectionnés",
       "done": {
         "one": "La priorité de {count} processus a été définie sur {priority}.",
         "many": "La priorité de {count} processus a été définie sur {priority}.",
@@ -243,17 +252,9 @@
         "other": "La priorité mémoire de {count} processus est désormais « {priority} »."
       }
     },
-    "cpuSets": {
-      "failed": "Impossible de modifier les cœurs utilisés par les processus sélectionnés. {error}",
-      "done": {
-        "one": "Les cœurs par défaut de {count} processus sont désormais « {priority} ».",
-        "many": "Les cœurs par défaut de {count} processus sont désormais « {priority} ».",
-        "other": "Les cœurs par défaut de {count} processus sont désormais « {priority} »."
-      }
-    },
     "efficiency": {
       "on": {
-        "failed": "Impossible d’activer le mode d’efficacité pour les processus sélectionnés. {error}",
+        "failed": "Impossible d’activer le mode d’efficacité pour les processus sélectionnés",
         "done": {
           "one": "Mode d’efficacité activé pour {count} processus.",
           "many": "Mode d’efficacité activé pour {count} processus.",
@@ -261,7 +262,7 @@
         }
       },
       "off": {
-        "failed": "Impossible de désactiver le mode d’efficacité pour les processus sélectionnés. {error}",
+        "failed": "Impossible de désactiver le mode d’efficacité pour les processus sélectionnés",
         "done": {
           "one": "Mode d’efficacité désactivé pour {count} processus.",
           "many": "Mode d’efficacité désactivé pour {count} processus.",
@@ -271,21 +272,26 @@
     }
   },
   "window": {
-    "failed": "Impossible de contrôler la fenêtre de {name}. {error}",
     "error": {
-      "accessDenied": "Accès refusé. Exécutez Argus en tant qu’administrateur et réessayez.",
-      "accessDeniedPrivileged": "La fenêtre a refusé l’opération, même avec les droits d’administrateur.",
-      "windowRejected": "La fenêtre a refusé l’opération.",
-      "notFound": "La fenêtre a été fermée ou le processus est déjà terminé.",
-      "refused": "Argus n’autorise pas le contrôle de cette fenêtre."
+      "accessDenied": "L’accès à la fenêtre de {name} a été refusé. Exécutez ArgusX en tant qu’administrateur et réessayez.",
+      "accessDeniedPrivileged": "Impossible de contrôler la fenêtre de {name} : la fenêtre a refusé l’opération.",
+      "notFound": "La fenêtre de {name} a été fermée ou le processus est déjà terminé.",
+      "refused": "Impossible de contrôler la fenêtre de {name}."
+    },
+    "done": {
+      "topmost": "Le mode « toujours au premier plan » de la fenêtre de {name} a été basculé.",
+      "center": "La fenêtre de {name} a été centrée à l’écran."
     }
   },
-  "error": {
-    "accessDenied": "Accès refusé. Activez le service privilégié dans les paramètres ou exécutez Argus en tant qu’administrateur.",
-    "accessDeniedPrivileged": "Windows a refusé l’opération, même avec les droits d’administrateur. Ce processus est peut-être protégé par Windows ou par un logiciel de sécurité.",
-    "serviceOutdated": "Accès refusé. La version du service privilégié est incompatible ; mettez le service à jour et réessayez.",
-    "refused": "Argus n’autorise pas cette opération sur ce processus.",
-    "notFound": "Le processus est déjà terminé.",
-    "notFoundNamed": "{name} est déjà terminé."
+  "suspendTree": {
+    "title": "Suspendre l'arborescence de {name} ?",
+    "body": "Tous les threads du PID {pid} et de ses {count} processus enfant(s) seront suspendus jusqu'à la reprise.",
+    "bodyAlone": "Le PID {pid} n'a aucun processus enfant ; seul ce processus sera suspendu.",
+    "confirm": "Suspendre l'arborescence",
+    "done": "Arborescence de {name} suspendue.",
+    "resumed": "Arborescence de {name} reprise."
+  },
+  "trimMemory": {
+    "done": "Plage de travail de {name} réduite, {size} libérés."
   }
 }

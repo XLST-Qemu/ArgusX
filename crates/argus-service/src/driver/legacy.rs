@@ -9,7 +9,7 @@ use windows::Win32::System::Registry::*;
 use windows::core::{PCWSTR, PWSTR};
 
 use super::probe::Inspection;
-use super::{FOREIGN_DRIVER_IDENTITY, LEGACY_LAYOUT};
+use super::{FOREIGN_DRIVER, LEGACY_LAYOUT};
 use crate::security;
 use crate::util::{Result, io, wide};
 
@@ -49,7 +49,7 @@ pub(super) fn verify_image(path: &Path, trace: &mut Inspection) -> Result<()> {
     trace.legacy_image_bytes = Some(size);
     // Bound failure diagnostics too; known official images are below 1 MiB.
     if size > 1024 * 1024 {
-        return Err(FOREIGN_DRIVER_IDENTITY);
+        return Err(FOREIGN_DRIVER);
     }
     let mut bytes = Vec::with_capacity(size as usize);
     file.take(size + 1).read_to_end(&mut bytes).map_err(io)?;
@@ -63,7 +63,7 @@ pub(super) fn verify_image(path: &Path, trace: &mut Inspection) -> Result<()> {
             .iter()
             .any(|(length, expected)| *length == size && *expected == hash)
     {
-        return Err(FOREIGN_DRIVER_IDENTITY);
+        return Err(FOREIGN_DRIVER);
     }
     Ok(())
 }
@@ -373,35 +373,6 @@ pub(super) fn validate_installation(programs: &Path) -> Result<()> {
     if found { Ok(()) } else { Err(LEGACY_LAYOUT) }
 }
 
-pub(super) type Registration = Result<Option<(u32, u32, u32, u32)>>;
-
-/// Only a parsed version is safe to log or compare. An unreadable registration
-/// in either view must not grant permission to remove another version.
-pub(super) fn registration() -> Registration {
-    let mut newest = None;
-    for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
-        let mut key = HKEY::default();
-        let status = unsafe {
-            RegOpenKeyExW(
-                HKEY_LOCAL_MACHINE,
-                PCWSTR(wide(UNINSTALL).as_ptr()),
-                Some(REG_OPTION_OPEN_LINK.0),
-                KEY_QUERY_VALUE | view,
-                &mut key,
-            )
-        };
-        if status.0 == 2 {
-            continue;
-        }
-        status.ok().map_err(crate::util::win)?;
-        let key = Key(key);
-        let text = string(key.0, "DisplayVersion")?;
-        let version = super::plan::parse_version(text.trim()).ok_or(13u32)?;
-        newest = newest.max(Some(version));
-    }
-    Ok(newest)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -546,7 +517,7 @@ mod tests {
         std::fs::write(&path, vec![0u8; IMAGES[1].0 as usize]).unwrap();
         let result = verify_image(&path, &mut Inspection::default());
         std::fs::remove_file(path).unwrap();
-        assert_eq!(result, Err(FOREIGN_DRIVER_IDENTITY));
+        assert_eq!(result, Err(FOREIGN_DRIVER));
     }
 
     #[test]

@@ -6,7 +6,7 @@ pub fn run_mode() -> Option<i32> {
             if args.len() == 1
                 || matches!(args.as_slice(), [_, hidden, test, flag, id]
             if hidden == "--hidden" && test == "--test" && flag == "--identifier"
-                && id.starts_with("dev.argus.taskmanager.test.") && argus_app::config::valid_identifier(id)) =>
+                && id.starts_with("dev.argusx.taskmanager.test.") && argus_app::config::valid_identifier(id)) =>
         {
             println!(
                 "{}",
@@ -155,7 +155,7 @@ mod tests {
         use super::links_in;
         let folder = std::env::temp_dir().join(format!("argus-pinned-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("nested.lnk")).unwrap();
-        for name in ["Argus.lnk", "Other.LNK", "notes.txt", "lnk"] {
+        for name in ["ArgusX.lnk", "Other.LNK", "notes.txt", "lnk"] {
             std::fs::write(folder.join(name), b"x").unwrap();
         }
         std::fs::write(folder.join("nested.lnk").join("Inner.lnk"), b"x").unwrap();
@@ -164,7 +164,7 @@ mod tests {
             .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
         found.sort();
-        assert_eq!(found, ["Argus.lnk", "Other.LNK"]);
+        assert_eq!(found, ["ArgusX.lnk", "Other.LNK"]);
         assert!(links_in(&folder.join("missing")).is_empty());
         std::fs::remove_dir_all(&folder).unwrap();
     }

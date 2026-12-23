@@ -19,7 +19,7 @@ use windows::Win32::System::WindowsProgramming::QueryProcessCycleTime;
 #[cfg(windows)]
 use super::facts::{self, Facts};
 #[cfg(windows)]
-use super::handles::{Unopened, efficiency_mode, frozen, open_instance};
+use super::handles::{efficiency_mode, frozen, query_handle};
 #[cfg(windows)]
 use super::model::{ExtraCounters, ProcessCounters, ProcessExtra, ProcessRow};
 #[cfg(windows)]
@@ -39,9 +39,9 @@ use crate::nt::{ProcessEntry, ProcessIter};
 #[cfg(windows)]
 use crate::package::{AppMeta, Identity};
 #[cfg(windows)]
-use crate::paths::PathResolver;
-#[cfg(windows)]
 use crate::signatures::{Signature, SignatureStore};
+#[cfg(windows)]
+use crate::paths::PathResolver;
 #[cfg(windows)]
 use crate::util::{OwnedHandle, filetime_ticks};
 #[cfg(windows)]
@@ -153,14 +153,8 @@ impl Rates {
         Self {
             io: [0, 1, 2].map(|i| bytes(now.io[i], previous.io[i])),
             io_ops: [ops(0), ops(1), ops(2)],
-            page_faults: events(
-                u64::from(now.page_faults.wrapping_sub(previous.page_faults)),
-                0,
-            ),
-            hard_faults: events(
-                u64::from(now.hard_faults.wrapping_sub(previous.hard_faults)),
-                0,
-            ),
+            page_faults: events(now.page_faults.into(), previous.page_faults.into()),
+            hard_faults: events(now.hard_faults.into(), previous.hard_faults.into()),
             context_switches: events(now.context_switches, previous.context_switches),
         }
     }
@@ -199,46 +193,24 @@ pub(super) struct Tracked {
     fact_pending: bool,
     priorities_read: bool,
     efficiency: bool,
-    io_priority: Option<super::priority::IoPriority>,
-    memory_priority: Option<super::priority::MemoryPriority>,
-    cpu_sets: Option<super::cpu_sets::CpuSets>,
+    io_priority: Option<crate::actions::IoPriority>,
+    memory_priority: Option<crate::actions::MemoryPriority>,
     web_view: Option<Box<webview::State>>,
     /// Parsed once from `facts.command_line` (`None` until a command line arrives).
     cmd_role: Option<Option<SubprocessRole>>,
     /// Cached subprocess info shared across unchanged snapshots.
     subprocess: Option<Arc<SubprocessInfo>>,
     package: Option<Box<Package>>,
-    /// Marked critical (`category::critical`), read on the instance's first
-    /// `CRITICAL_READS` samples: a service host marks itself as it starts
-    /// its services, after the first sample may have seen it.
-    critical: bool,
-    critical_reads: u8,
-    /// Its path is one Task Manager lists under "Windows processes"; None
-    /// until the path is known.
-    core_listed: Option<bool>,
-    /// The package its executable is installed in, for an instance without a
-    /// query handle to read its identity with (`package::installed_in`);
-    /// None until the path is known.
-    installed_package: Option<Option<Arc<str>>>,
     /// Its file's signature, once checked, and whether that was asked for.
     signature: Option<Arc<Signature>>,
     signature_asked: bool,
 }
 
-#[cfg(windows)]
-const CRITICAL_READS: u8 = 10;
-
 /// A packaged app's process: its identity, then the app once resolved.
 #[cfg(windows)]
 struct Package {
     identity: Identity,
-    /// `identity.full_name`, shared by every snapshot's row.
-    full_name: Arc<str>,
     app: Option<Arc<AppMeta>>,
-    /// `identity.aumid`, until the shell turns out not to know the app (each
-    /// package's Runtime Broker has an ID of its own); kept while the name is
-    /// pending, as most IDs are apps'.
-    app_id: Option<Arc<str>>,
     /// The app's name if this process is the app's own executable.
     own_name: Option<Arc<str>>,
     /// While the app's name is pending, the process shows its executable's
@@ -268,15 +240,7 @@ pub struct ProcessTracker {
     kernel_shares: Vec<f32>,
     generation: bool,
     paths: PathResolver,
-    /// Paths read by PID for instances that could not be opened, with when
-    /// they were read. One becomes the instance's own once a snapshot started
-    /// after the read lists the instance again, and is dropped when a
-    /// snapshot no longer lists it.
-    pub(super) path_candidates: HashMap<(u32, NtBirthTicks), (Arc<str>, Instant)>,
     meta: Arc<MetaStore>,
-    signatures: Option<Arc<SignatureStore>>,
-    /// `SignatureStore::told` as of the last sample.
-    signatures_told: u64,
     facts: Option<facts::Reader>,
     work_units: WorkUnitTracker,
     last_instant: Option<Instant>,
@@ -291,6 +255,8 @@ pub struct ProcessTracker {
     /// Total and per-processor usage from idle cycles over the latest
     /// interval, where the processor clock checked out.
     cycle_usage: Option<CycleUsage>,
+    signatures: Option<Arc<SignatureStore>>,
+    signatures_told: u64,
 }
 
 #[cfg(windows)]
@@ -308,10 +274,7 @@ impl ProcessTracker {
             kernel_shares: Vec::new(),
             generation: false,
             paths: PathResolver::new(),
-            path_candidates: HashMap::new(),
             meta,
-            signatures: None,
-            signatures_told: 0,
             facts: facts::Reader::new(),
             work_units: WorkUnitTracker::new(),
             last_instant: None,
@@ -323,7 +286,15 @@ impl ProcessTracker {
             previous_cycles: None,
             cycle_clock: CycleClock::new(),
             cycle_usage: None,
+            signatures: None,
+            signatures_told: 0,
         }
+    }
+
+    /// Where the signatures of the files processes run come from; without a
+    /// store rows carry none.
+    pub fn set_signatures(&mut self, store: Arc<SignatureStore>) {
+        self.signatures = Some(store);
     }
 
     /// CPU usage from idle cycles over the latest process interval, when the
@@ -338,12 +309,6 @@ impl ProcessTracker {
         self.extra = rows;
     }
 
-    /// Where the signatures of the files processes run come from; without a
-    /// store the rows have none.
-    pub fn set_signatures(&mut self, store: Arc<SignatureStore>) {
-        self.signatures = Some(store);
-    }
-
     /// While hidden or minimized, reuses each running instance's cached
     /// priority and QoS attributes instead of issuing three kernel queries
     /// per process on every background tick.
@@ -354,15 +319,6 @@ impl ProcessTracker {
     /// When the latest accepted native counter query started.
     pub fn sample_started(&self) -> Option<Instant> {
         self.counted.map(|(started, _)| started)
-    }
-
-    /// The instance the latest accepted snapshot listed with this PID, and
-    /// whether its query handle is held, which keeps the PID its own. Handles
-    /// are opened and released only in `sample`.
-    pub(crate) fn instance(&self, pid: u32) -> Option<(NtBirthTicks, bool, Instant)> {
-        let created = *self.by_pid.get(&pid)?;
-        let entry = self.tracked.get(&(pid, created))?;
-        Some((created, entry.handle.is_some(), entry.first_seen))
     }
 
     /// Starts the next process counter query early so independent hardware
@@ -383,7 +339,6 @@ impl ProcessTracker {
         let mut rows = self.roster.merge(counters, self.counted, |identity| {
             let created =
                 identity_time(identity.pid, identity.sequence).unwrap_or(ProcessBirthMs::PENDING);
-            let kernel = kernel_process(identity.pid, identity.parent, &identity.name, false);
             ProcessRow {
                 pid: identity.pid,
                 ppid: identity.parent,
@@ -391,8 +346,12 @@ impl ProcessTracker {
                 create_time: created,
                 counters_pending: true,
                 sample_reused: true,
-                windows_process: kernel,
-                windows_core: kernel,
+                windows_process: kernel_process(
+                    identity.pid,
+                    identity.parent,
+                    &identity.name,
+                    false,
+                ),
                 ..Default::default()
             }
         });
@@ -469,11 +428,9 @@ impl ProcessTracker {
         let told = self.signatures.as_ref().map_or(0, |store| store.told());
         let signatures_told = std::mem::replace(&mut self.signatures_told, told) != told;
         self.previous_cycles = cycles;
-        const MAX_RATE_INTERVAL_SECS: f64 = 35.0;
         let elapsed = self
             .last_instant
-            .map(|t| now.saturating_duration_since(t).as_secs_f64())
-            .filter(|&s| s > 0.0 && s <= MAX_RATE_INTERVAL_SECS);
+            .map(|t| now.duration_since(t).as_secs_f64());
         let prev_systime = self.last_systime;
         self.last_instant = Some(now);
         self.last_systime = systime;
@@ -485,7 +442,6 @@ impl ProcessTracker {
         self.cycle_deltas.clear();
         self.kernel_shares.clear();
         self.webviews.clear();
-        let cpu_sets = super::cpu_sets::hybrid_sets();
 
         for ProcessEntry { info: p, threads } in ProcessIter::new(buf) {
             let pid = p.unique_process_id.0 as usize as u32;
@@ -502,36 +458,12 @@ impl ProcessTracker {
             let (entry, prev) = match self.tracked.entry(key) {
                 Entry::Occupied(slot) => {
                     let t = slot.into_mut();
-                    // Listed before the read and again by a snapshot started
-                    // after it, the instance held its PID throughout.
-                    if t.path.is_none()
-                        && let Entry::Occupied(candidate) = self.path_candidates.entry(key)
-                        && candidate.get().1 <= observed.started
-                    {
-                        t.path = Some(candidate.remove().0);
-                    }
                     let prev = t.totals;
                     (t, Some(prev))
                 }
                 Entry::Vacant(slot) => {
                     let name: Arc<str> = unsafe { p.image_name.to_string_lossy() }.into();
-                    // The path is read by PID. Read while the instance is held
-                    // open, it is the instance's own; none is read once another
-                    // process may hold the PID. Without a handle the PID may
-                    // have passed on already: the path waits in
-                    // `path_candidates` for a later snapshot to settle it.
-                    let opened = open_instance(pid, key.1);
-                    let path = match &opened {
-                        Ok(_) => self.paths.image_path(pid).map(Arc::from),
-                        Err(Unopened::Gone) => None,
-                        Err(Unopened::Unchecked) => {
-                            if let Some(path) = self.paths.image_path(pid) {
-                                self.path_candidates
-                                    .insert(key, (path.into(), Instant::now()));
-                            }
-                            None
-                        }
-                    };
+                    let path = self.paths.image_path(pid).map(Arc::from);
                     let runtime =
                         webview::is_webview(&name).then(|| Box::new(webview::State::default()));
                     self.by_pid.insert(pid, key.1);
@@ -540,14 +472,14 @@ impl ProcessTracker {
                     let prev = started.then(|| totals.started());
                     // Exited objects can remain in native snapshots while
                     // another owner holds a handle. Do not prolong that lifetime.
-                    let handle = opened.ok().filter(|_| p.number_of_threads != 0);
+                    let handle = (p.number_of_threads != 0)
+                        .then(|| query_handle(pid, key.1))
+                        .flatten();
                     let package = handle
                         .as_ref()
                         .and_then(|h| crate::package::identity(h.0))
                         .map(|identity| {
                             Box::new(Package {
-                                full_name: identity.full_name.as_ref().into(),
-                                app_id: Some(identity.aumid.as_ref().into()),
                                 identity,
                                 app: None,
                                 own_name: None,
@@ -579,15 +511,10 @@ impl ProcessTracker {
                             efficiency: false,
                             io_priority: None,
                             memory_priority: None,
-                            cpu_sets: None,
                             web_view: runtime,
                             cmd_role: None,
                             subprocess: None,
                             package,
-                            critical: false,
-                            critical_reads: 0,
-                            core_listed: None,
-                            installed_package: None,
                             signature: None,
                             signature_asked: false,
                         }),
@@ -604,49 +531,18 @@ impl ProcessTracker {
                 entry.efficiency = false;
                 entry.io_priority = None;
                 entry.memory_priority = None;
-                entry.cpu_sets = None;
                 entry.priorities_read = true;
             } else if !self.background || !entry.priorities_read {
                 entry.efficiency = entry.handle.as_ref().is_some_and(|h| efficiency_mode(h.0));
                 entry.io_priority = entry
                     .handle
                     .as_ref()
-                    .and_then(|h| super::priority::io_priority(h.0));
+                    .and_then(|h| crate::actions::io_priority(h.0));
                 entry.memory_priority = entry
                     .handle
                     .as_ref()
-                    .and_then(|h| super::priority::memory_priority(h.0));
-                entry.cpu_sets = entry
-                    .handle
-                    .as_ref()
-                    .zip(cpu_sets.as_deref())
-                    .and_then(|(h, sets)| super::cpu_sets::read_cpu_sets(h.0, sets));
+                    .and_then(|h| crate::actions::memory_priority(h.0));
                 entry.priorities_read = true;
-            }
-            if !entry.critical
-                && entry.critical_reads < CRITICAL_READS
-                && let Some(handle) = &entry.handle
-            {
-                entry.critical = super::category::critical(handle.0);
-                entry.critical_reads += 1;
-            }
-            if entry.core_listed.is_none()
-                && let Some(path) = &entry.path
-            {
-                entry.core_listed = Some(super::category::listed(
-                    path,
-                    super::category::Roots::current(),
-                ));
-            }
-            if entry.installed_package.is_none()
-                && let Some(path) = &entry.path
-            {
-                entry.installed_package = Some(
-                    (entry.handle.is_none() && entry.package.is_none())
-                        .then(|| crate::package::installed_in(path))
-                        .flatten()
-                        .map(Arc::from),
-                );
             }
             if let Some(runtime) = entry.web_view.as_mut() {
                 if let Some(line) = &entry.facts.command_line {
@@ -688,9 +584,6 @@ impl ProcessTracker {
                 && let Some(app) = self.meta.app_or_request(&package.identity)
             {
                 package.own_name = app.name_for(entry.path.as_deref());
-                if app.name.is_none() {
-                    package.app_id = None;
-                }
                 package.app = Some(app);
             }
 
@@ -717,7 +610,6 @@ impl ProcessTracker {
 
             let suspended = all_suspended(threads);
             let meta = entry.meta.as_deref();
-            let kernel = kernel_process(pid, entry.parent, &entry.name, entry.path.is_some());
             let private_ws = p.working_set_private_size.max(0) as u64;
             let mut row = ProcessRow {
                 listed_by_roster: false,
@@ -732,10 +624,7 @@ impl ProcessTracker {
                 name: entry.name.clone(),
                 path: entry.path.clone(),
                 description: match entry.package.as_deref() {
-                    Some(p)
-                        if p.app.is_none()
-                            && now.saturating_duration_since(p.since) < PACKAGE_WAIT =>
-                    {
+                    Some(p) if p.app.is_none() && now.duration_since(p.since) < PACKAGE_WAIT => {
                         None
                     }
                     Some(Package {
@@ -766,6 +655,7 @@ impl ProcessTracker {
                 gpu: 0.0,
                 gpu_engine: None,
                 gpu_engines: Vec::new(),
+                gpu_devices: Vec::new(),
                 gpu_dedicated: None,
                 gpu_shared: None,
                 net_sent: 0,
@@ -784,44 +674,22 @@ impl ProcessTracker {
                 efficiency: entry.efficiency,
                 io_priority: entry.io_priority,
                 memory_priority: entry.memory_priority,
-                cpu_sets: entry.cpu_sets,
                 app_window: false,
-                windows_process: meta.is_some_and(|m| m.windows_component) || kernel,
-                windows_core: kernel || entry.critical || entry.core_listed == Some(true),
-                app_id: entry.package.as_ref().and_then(|p| p.app_id.clone()),
-                package: entry
-                    .package
-                    .as_ref()
-                    .map(|p| p.full_name.clone())
-                    .or_else(|| entry.installed_package.clone().flatten()),
-                listed_app: entry.package.as_ref().is_some_and(|p| {
-                    p.own_name.is_some() && p.app.as_ref().is_some_and(|app| app.listed)
-                }),
+                windows_process: meta.is_some_and(|m| m.windows_component)
+                    || kernel_process(pid, entry.parent, &entry.name, entry.path.is_some()),
                 extra: self
                     .extra
                     .covers(pid)
                     .then(|| Box::new(ProcessExtra::of(p, &totals, &rates, private_ws))),
             };
-            super::disk::fill(&mut row, disk, disk_rates);
+            crate::disk_process::fill(&mut row, disk, disk_rates);
             rows.push(row);
         }
         // A retained handle keeps the old instance queryable after exit and PID
         // reuse. Include its last interval before releasing the handle. Never
         // subtract sums of cumulative process counters: exits can make them fall.
-        use crate::diagnostics::memory::{self, Estimate};
-        let mut handles = 0;
-        let mut strings = 0;
-        let mut facts = Estimate::default();
         self.tracked.retain(|key, removed| {
             if removed.seen == self.generation {
-                handles += usize::from(removed.handle.is_some());
-                strings += removed.name.len() + removed.path.as_deref().map_or(0, str::len);
-                let f = &removed.facts;
-                if f.command_line.is_some() || f.architecture.is_some() || f.elevated.is_some() {
-                    facts.count += 1;
-                    facts.bytes +=
-                        size_of::<Facts>() + f.command_line.as_deref().map_or(0, str::len);
-                }
                 return true;
             }
             budget.add(
@@ -836,10 +704,6 @@ impl ProcessTracker {
             }
             false
         });
-        // An instance no longer listed may have left its PID to another
-        // process before its path was read.
-        self.path_candidates
-            .retain(|key, _| self.tracked.contains_key(key));
         // Reuse the steady-state table without retaining a process storm's peak.
         let reserve = self.tracked.len() + 32;
         if self.tracked.capacity() > reserve * 2 {
@@ -847,10 +711,6 @@ impl ProcessTracker {
         }
         if self.by_pid.capacity() > reserve * 2 {
             self.by_pid.shrink_to(reserve);
-        }
-        if self.path_candidates.capacity() > (self.path_candidates.len() + 8) * 2 {
-            self.path_candidates
-                .shrink_to(self.path_candidates.len() + 8);
         }
         // The exited processes have let go of their executables' metadata.
         self.meta.sweep();
@@ -887,14 +747,12 @@ impl ProcessTracker {
         if self.webviews.capacity() > (self.webviews.len() + 8) * 2 {
             self.webviews.shrink_to(self.webviews.len() + 8);
         }
-        if elapsed.is_some()
-            && let Some(capacity) = self.cycle_clock.capacity(
-                clock,
-                &budget,
-                system_delta.map(|d| d.idle),
-                precise_idle_fraction,
-            )
-        {
+        if let Some(capacity) = self.cycle_clock.capacity(
+            clock,
+            &budget,
+            system_delta.map(|d| d.idle),
+            precise_idle_fraction,
+        ) {
             for (row, &delta) in rows.iter_mut().zip(&self.cycle_deltas) {
                 if let Some(delta) = delta
                     && delta as f64 <= capacity * 1.03
@@ -922,19 +780,6 @@ impl ProcessTracker {
         if self.last_rows.capacity() > reserve * 2 {
             self.last_rows.shrink_to(reserve);
         }
-        let mut instances = Estimate::map(&self.tracked);
-        instances.bytes += Estimate::map(&self.by_pid).bytes + strings;
-        memory::INSTANCES.publish(instances);
-        memory::HANDLE_SLOTS.publish(Estimate::new(handles, handles * size_of::<OwnedHandle>()));
-        memory::FACTS.publish(facts);
-        let mut paths = Estimate::map(&self.path_candidates);
-        paths.bytes += self
-            .path_candidates
-            .values()
-            .map(|(s, _)| s.len())
-            .sum::<usize>();
-        memory::CANDIDATES.publish(paths);
-        memory::ROWS.publish(Estimate::vector(&self.last_rows));
         rows
     }
 

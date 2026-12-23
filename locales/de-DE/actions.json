@@ -3,12 +3,7 @@
   "end": {
     "title": "{name} beenden?",
     "body": "PID {pid}. Nicht gespeicherte Daten gehen verloren.",
-    "done": "{name} wurde beendet.",
-    "failed": "{name} konnte nicht beendet werden. {error}",
-    "error": {
-      "critical": "Es handelt sich um einen kritischen Systemprozess. Das Beenden würde Windows zum Absturz bringen; die Aktion wurde blockiert.",
-      "criticalityUnknown": "Argus konnte nicht prüfen, ob es sich um einen kritischen Systemprozess handelt; die Aktion wurde blockiert."
-    }
+    "done": "{name} wurde beendet."
   },
   "endGroup": {
     "body": {
@@ -36,14 +31,22 @@
       "one": "Beendete Prozesse: {count}; fehlgeschlagen: {failed} (Zugriff verweigert oder bereits beendet).",
       "other": "Beendete Prozesse: {count}; fehlgeschlagen: {failed} (Zugriff verweigert oder bereits beendet)."
     },
-    "unchecked": "{count} Prozesse beendet; {failed} nicht beendet, davon {unchecked} mit ungeprüftem kritischem Status.",
-    "failed": "Die Prozessstruktur von {name} konnte nicht beendet werden. {error}"
+    "unchecked": "{count} Prozesse beendet; {failed} nicht beendet, davon {unchecked} mit ungeprüftem kritischem Status."
+  },
+  "error": {
+    "accessDenied": "{name} konnte nicht beendet werden: Zugriff verweigert. Den privilegierten Dienst in den Einstellungen aktivieren oder ArgusX als Administrator ausführen. Geschützte Prozesse können weiterhin eingeschränkt sein.",
+    "notFound": "{name} wurde bereits beendet.",
+    "critical": "{name} ist ein kritischer Systemprozess. Das Beenden würde Windows zum Absturz bringen; die Aktion wurde blockiert.",
+    "refused": "{name} kann nicht beendet werden.",
+    "serviceOutdated": "{name} konnte nicht beendet werden: Zugriff verweigert. Die Version des privilegierten Dienstes ist inkompatibel. Den Dienst aktualisieren und erneut versuchen.",
+    "generic": "{name} konnte nicht beendet werden: {error}",
+    "criticalityUnknown": "Es konnte nicht geprüft werden, ob {name} ein kritischer Systemprozess ist. Das Beenden wurde blockiert."
   },
   "priority": {
     "confirmTitle": "Priorität von {name} auf Echtzeit setzen?",
     "confirmBody": "Echtzeitprozesse werden vor Systemaufgaben ausgeführt. Wenn sie die gesamte Prozessorzeit belegen, können Maus und Tastatur nicht mehr reagieren.",
     "confirm": "Auf Echtzeit setzen",
-    "failed": "Die Priorität von {name} konnte nicht geändert werden. {error}",
+    "failed": "Die Priorität von {name} konnte nicht geändert werden",
     "downgraded": "Für die Echtzeitpriorität sind Administratorrechte erforderlich, daher wurde stattdessen „Hoch“ eingestellt.",
     "partial": {
       "one": "Priorität bei {count} Prozess geändert; fehlgeschlagen: {failed} (Zugriff verweigert oder bereits beendet).",
@@ -53,6 +56,12 @@
   },
   "ioPriority": {
     "failed": "Die I/O-Priorität von {name} konnte nicht geändert werden. {error}",
+    "error": {
+      "accessDenied": "Zugriff verweigert. Aktivieren Sie den privilegierten Dienst in den Einstellungen oder führen Sie ArgusX als Administrator aus. Die I/O-Priorität geschützter Prozesse lässt sich möglicherweise weiterhin nicht ändern.",
+      "refused": "Die I/O-Priorität von {name} kann nicht geändert werden.",
+      "serviceOutdated": "Zugriff verweigert. Die Version des privilegierten Dienstes ist nicht kompatibel; aktualisieren Sie den Dienst und versuchen Sie es erneut.",
+      "notFound": "{name} wurde bereits beendet."
+    },
     "partial": {
       "one": "I/O-Priorität von {count} Prozess geändert; nicht geändert: {failed}. {error}",
       "other": "I/O-Priorität von {count} Prozessen geändert; nicht geändert: {failed}. {error}"
@@ -61,23 +70,21 @@
   },
   "memoryPriority": {
     "failed": "Die Speicherpriorität von {name} konnte nicht geändert werden. {error}",
+    "error": {
+      "accessDenied": "Zugriff verweigert. Aktivieren Sie den privilegierten Dienst in den Einstellungen oder führen Sie ArgusX als Administrator aus; geschützte Prozesse bleiben möglicherweise unerreichbar.",
+      "refused": "Die Speicherpriorität von {name} kann nicht geändert werden.",
+      "serviceOutdated": "Zugriff verweigert. Die Version des privilegierten Dienstes ist nicht kompatibel; aktualisieren Sie den Dienst und versuchen Sie es erneut.",
+      "notFound": "{name} wurde bereits beendet."
+    },
     "partial": {
       "one": "Speicherpriorität von {count} Prozess geändert; nicht geändert: {failed}. {error}",
       "other": "Speicherpriorität von {count} Prozessen geändert; nicht geändert: {failed}. {error}"
     },
     "done": "Die Speicherpriorität von {name} wurde auf „{priority}“ gesetzt."
   },
-  "cpuSets": {
-    "failed": "Die Kerne von {name} konnten nicht geändert werden. {error}",
-    "partial": {
-      "one": "Kerne von {count} Prozess geändert; nicht geändert: {failed}. {error}",
-      "other": "Kerne von {count} Prozessen geändert; nicht geändert: {failed}. {error}"
-    },
-    "done": "Die Standardkerne von {name} wurden auf „{priority}“ gesetzt."
-  },
   "efficiency": {
     "on": {
-      "failed": "Der Effizienzmodus konnte für {name} nicht aktiviert werden. {error}",
+      "failed": "Der Effizienzmodus konnte für {name} nicht aktiviert werden",
       "partial": {
         "one": "Effizienzmodus für {count} Prozess aktiviert; fehlgeschlagen: {failed} (Zugriff verweigert oder bereits beendet).",
         "other": "Effizienzmodus für {count} Prozesse aktiviert; fehlgeschlagen: {failed} (Zugriff verweigert oder bereits beendet)."
@@ -85,7 +92,7 @@
       "done": "Effizienzmodus für {name} aktiviert."
     },
     "off": {
-      "failed": "Der Effizienzmodus für {name} konnte nicht deaktiviert werden. {error}",
+      "failed": "Der Effizienzmodus für {name} konnte nicht deaktiviert werden",
       "partial": {
         "one": "Effizienzmodus für {count} Prozess deaktiviert; fehlgeschlagen: {failed} (Zugriff verweigert oder bereits beendet).",
         "other": "Effizienzmodus für {count} Prozesse deaktiviert; fehlgeschlagen: {failed} (Zugriff verweigert oder bereits beendet)."
@@ -95,19 +102,21 @@
   },
   "suspend": {
     "title": "{name} anhalten?",
-    "body": "PID {pid} wird bis zum Fortsetzen angehalten; Fenster reagieren nicht mehr und Netzwerkverbindungen können abbrechen.",
+    "body": "Alle Threads von PID {pid} werden angehalten, bis der Prozess fortgesetzt wird. Seine Fenster reagieren nicht mehr und Netzwerkverbindungen können ablaufen; manche Programme (Spiele, Apps mit Anti-Cheat oder Selbstschutz) können dadurch fehlschlagen.",
     "bodyGroup": {
-      "one": "{count} Prozess von {name} wird bis zum Fortsetzen angehalten; Fenster reagieren nicht mehr und Netzwerkverbindungen können abbrechen.",
-      "other": "Alle {count} Prozesse von {name} werden bis zum Fortsetzen angehalten; Fenster reagieren nicht mehr und Netzwerkverbindungen können abbrechen."
+      "one": "{count} Prozess von {name} wird angehalten, bis er fortgesetzt wird. Seine Fenster reagieren nicht mehr und Netzwerkverbindungen können ablaufen; manche Programme (Spiele, Apps mit Anti-Cheat oder Selbstschutz) können dadurch fehlschlagen.",
+      "other": "Alle {count} Prozesse von {name} werden angehalten, bis sie fortgesetzt werden. Ihre Fenster reagieren nicht mehr und Netzwerkverbindungen können ablaufen; manche Programme (Spiele, Apps mit Anti-Cheat oder Selbstschutz) können dadurch fehlschlagen."
     },
     "confirm": "Anhalten",
     "error": {
-      "refused": "Es handelt sich um einen Systemprozess, Windows hat ihn eingefroren, oder beim Anhalten würden der Bildschirm oder Argus nicht mehr reagieren.",
+      "accessDenied": "Zugriff verweigert. Aktivieren Sie den privilegierten Dienst in den Einstellungen oder führen Sie ArgusX als Administrator aus; geschützte Prozesse bleiben möglicherweise unerreichbar.",
+      "refused": "{name} kann nicht angehalten oder fortgesetzt werden.",
+      "serviceOutdated": "Zugriff verweigert. Die Version des privilegierten Dienstes ist nicht kompatibel; aktualisieren Sie den Dienst und versuchen Sie es erneut.",
       "critical": "{name} ist ein kritischer Systemprozess. Das Anhalten würde Windows einfrieren; die Aktion wurde blockiert.",
       "stillSuspended": "{name} ist möglicherweise noch angehalten: Einige Threads konnten nicht fortgesetzt oder ihr Zustand nicht gelesen werden. Versuchen Sie es erneut."
     },
     "on": {
-      "failed": "{name} konnte nicht angehalten werden. {error}",
+      "failed": "{name} konnte nicht angehalten werden",
       "partial": {
         "one": "{count} Prozess angehalten; nicht angehalten: {failed}. {error}",
         "other": "{count} Prozesse angehalten; nicht angehalten: {failed}. {error}"
@@ -115,7 +124,7 @@
       "done": "{name} angehalten."
     },
     "off": {
-      "failed": "{name} konnte nicht fortgesetzt werden. {error}",
+      "failed": "{name} konnte nicht fortgesetzt werden",
       "partial": {
         "one": "{count} Prozess fortgesetzt; nicht fortgesetzt: {failed}. {error}",
         "other": "{count} Prozesse fortgesetzt; nicht fortgesetzt: {failed}. {error}"
@@ -133,7 +142,6 @@
   "copyWhat": {
     "path": "Pfad",
     "name": "Name",
-    "windowTitle": "Fenstertitel",
     "imageName": "Abbildname",
     "commandLine": "Befehlszeile",
     "details": "Details",
@@ -144,8 +152,9 @@
     "done": "Speicherabbilddatei von {name} erstellt",
     "failed": "Die Speicherabbilddatei von {name} konnte nicht erstellt werden. {error}",
     "error": {
-      "accessDenied": "Der Zugriff auf {name} wurde verweigert. Führen Sie Argus als Administrator aus, um die Speicherabbilddatei zu erstellen.",
+      "accessDenied": "Der Zugriff auf {name} wurde verweigert. Führen Sie ArgusX als Administrator aus, um die Speicherabbilddatei zu erstellen; von geschützten Prozessen lässt sich kein Abbild erstellen.",
       "accessDeniedPrivileged": "{name} ist von Windows geschützt; die Speicherabbilddatei kann nicht erstellt werden.",
+      "notFound": "{name} wurde bereits beendet.",
       "refused": "Für {name} kann keine Speicherabbilddatei erstellt werden."
     }
   },
@@ -155,9 +164,10 @@
     "started": "{debugger} für {name} gestartet.",
     "failed": "{name} konnte nicht gedebuggt werden. {error}",
     "error": {
-      "accessDenied": "Der Zugriff auf {name} wurde verweigert. Führen Sie Argus als Administrator aus, um den Prozess zu debuggen.",
+      "accessDenied": "Der Zugriff auf {name} wurde verweigert. Führen Sie ArgusX als Administrator aus, um den Prozess zu debuggen; geschützte Prozesse lassen sich nicht debuggen.",
       "accessDeniedPrivileged": "{name} ist von Windows geschützt und kann nicht gedebuggt werden.",
-      "refused": "{name} kann nicht gedebuggt werden: Solange der Prozess angehalten ist, reagiert der Bildschirm oder Argus nicht mehr.",
+      "notFound": "{name} wurde bereits beendet.",
+      "refused": "{name} kann nicht gedebuggt werden: Solange der Prozess angehalten ist, reagiert der Bildschirm oder ArgusX nicht mehr.",
       "critical": "{name} ist ein kritischer Systemprozess. Wird er mit dem Ende des Debuggens beendet, stürzt Windows ab; die Aktion wurde blockiert.",
       "criticalityUnknown": "Es konnte nicht geprüft werden, ob {name} ein kritischer Systemprozess ist. Das Debuggen wurde blockiert."
     }
@@ -179,16 +189,16 @@
         "one": "{count} ausgewählten Prozess anhalten?",
         "other": "{count} ausgewählte Prozesse anhalten?"
       },
-      "body": "Einschließlich {names}. Diese Prozesse werden bis zum Fortsetzen angehalten; Fenster reagieren nicht mehr und Netzwerkverbindungen können abbrechen.",
+      "body": "Umfasst {names}. Sie werden angehalten, bis sie fortgesetzt werden. Ihre Fenster reagieren nicht mehr und Netzwerkverbindungen können ablaufen; manche Programme (Spiele, Apps mit Anti-Cheat oder Selbstschutz) können dadurch fehlschlagen.",
       "on": {
-        "failed": "Die ausgewählten Prozesse konnten nicht angehalten werden. {error}",
+        "failed": "Die ausgewählten Prozesse konnten nicht angehalten werden",
         "done": {
           "one": "{count} Prozess angehalten.",
           "other": "{count} Prozesse angehalten."
         }
       },
       "off": {
-        "failed": "Die ausgewählten Prozesse konnten nicht fortgesetzt werden. {error}",
+        "failed": "Die ausgewählten Prozesse konnten nicht fortgesetzt werden",
         "done": {
           "one": "{count} Prozess fortgesetzt.",
           "other": "{count} Prozesse fortgesetzt."
@@ -200,7 +210,7 @@
         "one": "Priorität von {count} ausgewählten Prozess auf Echtzeit setzen?",
         "other": "Priorität von {count} ausgewählten Prozessen auf Echtzeit setzen?"
       },
-      "failed": "Die Priorität der ausgewählten Prozesse konnte nicht geändert werden. {error}",
+      "failed": "Die Priorität der ausgewählten Prozesse konnte nicht geändert werden",
       "done": {
         "one": "Die Priorität von {count} Prozess wurde auf {priority} gesetzt.",
         "other": "Die Priorität von {count} Prozessen wurde auf {priority} gesetzt."
@@ -220,23 +230,16 @@
         "other": "Die Speicherpriorität von {count} Prozessen wurde auf „{priority}“ gesetzt."
       }
     },
-    "cpuSets": {
-      "failed": "Die Kerne der ausgewählten Prozesse konnten nicht geändert werden. {error}",
-      "done": {
-        "one": "Die Standardkerne von {count} Prozess wurden auf „{priority}“ gesetzt.",
-        "other": "Die Standardkerne von {count} Prozessen wurden auf „{priority}“ gesetzt."
-      }
-    },
     "efficiency": {
       "on": {
-        "failed": "Der Effizienzmodus konnte für die ausgewählten Prozesse nicht aktiviert werden. {error}",
+        "failed": "Der Effizienzmodus konnte für die ausgewählten Prozesse nicht aktiviert werden",
         "done": {
           "one": "Effizienzmodus für {count} Prozess aktiviert.",
           "other": "Effizienzmodus für {count} Prozesse aktiviert."
         }
       },
       "off": {
-        "failed": "Der Effizienzmodus für die ausgewählten Prozesse konnte nicht deaktiviert werden. {error}",
+        "failed": "Der Effizienzmodus für die ausgewählten Prozesse konnte nicht deaktiviert werden",
         "done": {
           "one": "Effizienzmodus für {count} Prozess deaktiviert.",
           "other": "Effizienzmodus für {count} Prozesse deaktiviert."
@@ -245,21 +248,26 @@
     }
   },
   "window": {
-    "failed": "Das Fenster von {name} konnte nicht gesteuert werden. {error}",
     "error": {
-      "accessDenied": "Zugriff verweigert. Führen Sie Argus als Administrator aus und versuchen Sie es erneut.",
-      "accessDeniedPrivileged": "Das Fenster hat den Vorgang auch mit Administratorrechten abgelehnt.",
-      "windowRejected": "Das Fenster hat den Vorgang abgelehnt.",
-      "notFound": "Das Fenster wurde geschlossen oder der Prozess wurde bereits beendet.",
-      "refused": "Argus lässt das Steuern dieses Fensters nicht zu."
+      "accessDenied": "Der Zugriff auf das Fenster von {name} wurde verweigert. Führen Sie ArgusX als Administrator aus und versuchen Sie es erneut.",
+      "accessDeniedPrivileged": "Das Fenster von {name} konnte nicht gesteuert werden: Das Fenster hat den Vorgang abgelehnt.",
+      "notFound": "Das Fenster von {name} wurde geschlossen oder der Prozess wurde bereits beendet.",
+      "refused": "Das Fenster von {name} kann nicht gesteuert werden."
+    },
+    "done": {
+      "topmost": "Immer-im-Vordergrund für das Fenster von {name} umgeschaltet.",
+      "center": "Das Fenster von {name} auf dem Bildschirm zentriert."
     }
   },
-  "error": {
-    "accessDenied": "Zugriff verweigert. Aktivieren Sie den privilegierten Dienst in den Einstellungen oder führen Sie Argus als Administrator aus.",
-    "accessDeniedPrivileged": "Windows hat den Vorgang auch mit Administratorrechten abgelehnt. Möglicherweise schützt Windows oder eine Sicherheitssoftware diesen Prozess.",
-    "serviceOutdated": "Zugriff verweigert. Die Version des privilegierten Dienstes ist nicht kompatibel; aktualisieren Sie den Dienst und versuchen Sie es erneut.",
-    "refused": "Argus lässt diesen Vorgang für diesen Prozess nicht zu.",
-    "notFound": "Der Prozess wurde bereits beendet.",
-    "notFoundNamed": "{name} wurde bereits beendet."
+  "suspendTree": {
+    "title": "Prozessstruktur von {name} anhalten?",
+    "body": "Alle Threads von PID {pid} und seinen {count} Unterprozessen werden bis zur Fortsetzung angehalten.",
+    "bodyAlone": "PID {pid} hat keine Unterprozesse; nur dieser Prozess wird angehalten.",
+    "confirm": "Struktur anhalten",
+    "done": "Prozessstruktur von {name} angehalten.",
+    "resumed": "Prozessstruktur von {name} fortgesetzt."
+  },
+  "trimMemory": {
+    "done": "Working Set von {name} gekürzt, {size} freigegeben."
   }
 }

@@ -20,14 +20,13 @@ pub(in crate::frontend) struct WidthRows {
 }
 /// What the measured list depends on besides the sample: the view, the
 /// category headings of the name order, grouping by user, the columns
-/// chosen, the marks after the names, the language and the byte units.
+/// chosen, the language and the byte units.
 #[derive(PartialEq)]
 struct WidthShape {
-    view: ProcessView,
+    view: String,
     sections: bool,
     users: model::UserGrouping,
     columns: Vec<String>,
-    marks: name_marks::Shown,
     locale: argus_core::i18n::Locale,
     byte_unit: ByteUnit,
 }
@@ -52,7 +51,7 @@ impl WidthSource {
         let rows = model::process_rows(
             snapshot,
             model::ProcessOptions {
-                mode: self.shape.view,
+                mode: &self.shape.view,
                 query: "",
                 sort: self.sort,
                 descending: false,
@@ -61,8 +60,6 @@ impl WidthSource {
                 sections: &none,
                 hosted: &self.hosted,
                 visibility: self.visibility.as_ref(),
-                // The widths fit every process, as they ignore the search.
-                featured: None,
                 users: users.as_ref(),
                 user_folds: &none,
                 open: true,
@@ -72,7 +69,7 @@ impl WidthSource {
         WidthRows {
             rows: Arc::new(
                 rows.iter()
-                    .map(|row| WidthRow::of(row, &fields, self.bits, &leaks, self.shape.marks))
+                    .map(|row| WidthRow::of(row, &fields, self.bits, &leaks))
                     .collect(),
             ),
             shape: self.shape,
@@ -87,11 +84,10 @@ impl Desktop {
         let mut keys = columns.selected.clone();
         keys.sort();
         WidthShape {
-            view: self.process.view,
-            sections: self.process.sorts.processes.0 == columns::ProcessColumn::Name,
+            view: self.process.view.clone(),
+            sections: self.process.sort == "name",
             users: self.user_grouping(),
             columns: keys,
-            marks: name_marks::Shown::load(&self.prefs),
             locale: argus_core::i18n::locale(),
             byte_unit: ByteUnit::current(),
         }
@@ -102,7 +98,7 @@ impl Desktop {
     /// while the process page sizes its columns automatically, and no build
     /// is under way.
     pub(in crate::frontend) fn width_source(&self, older: Option<Duration>) -> Option<WidthSource> {
-        if self.nav.page != Page::Processes || self.process.width_pending || self.shows_treemap() {
+        if self.nav.page != "processes" || self.process.width_pending {
             return None;
         }
         let columns = columns::Preferences::load(&self.prefs);
@@ -117,9 +113,10 @@ impl Desktop {
         });
         due.then(|| WidthSource {
             shape,
-            sort: self.process.sorts.processes.0,
+            sort: columns::ProcessColumn::from_key(&self.process.sort)
+                .unwrap_or(columns::ProcessColumn::Cpu),
             hosted: self.hosted_services(),
-            visibility: self.visibility_rules(Page::Processes),
+            visibility: self.visibility_rules("processes"),
             leaks: self.leak_filter(),
             columns,
             bits: self.prefs.get::<String>("netUnit", "bytes".into()) == "bits",
@@ -171,7 +168,7 @@ impl Desktop {
             let _ = this.update(cx, |this, cx| {
                 this.process.width_pending = false;
                 this.keep_width_rows(built);
-                if this.nav.page == Page::Processes {
+                if this.nav.page == "processes" {
                     this.configure_table(cx);
                 }
             });

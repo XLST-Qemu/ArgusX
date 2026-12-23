@@ -17,7 +17,7 @@
     "start": "プロセスを観測",
     "stop": "記録を停止",
     "delete": "記録を削除",
-    "note": "記録は最大 7 日間保存されます。Argus の再起動後は観察を再開する必要があります。",
+    "note": "同じパスからの起動を個別に記録します。最長 7 日間保存し、容量の上限に達すると古い記録から削除します。停止後もデータは残ります。削除すると監視が終了し、記録が消去されます。ArgusX の再起動後は改めて監視を開始してください。",
     "metric": {
       "memory": "プライベートワーキングセット",
       "commit": "プライベートコミット"
@@ -70,7 +70,6 @@
     "customMenu": "カスタム…"
   },
   "now": "現在",
-  "withOffset": "{time}（{offset}）",
   "live": {
     "on": "ライブ",
     "onTitle": "最新値の追従を一時停止",
@@ -122,13 +121,13 @@
       "memCompressed": "圧縮メモリ",
       "pagedPool": "ページ プール",
       "nonpagedPool": "非ページ プール",
-      "memoryTemp": "メモリ温度",
       "batteryRate": "バッテリーの充放電電力",
       "batteryVoltage": "バッテリー電圧",
       "batteryTemp": "バッテリー温度",
       "processes": "プロセス数",
       "threads": "スレッド数",
-      "handles": "ハンドル数"
+      "handles": "ハンドル数",
+      "vramUsed": "VRAM 使用量"
     },
     "short": {
       "cpuKernel": "カーネル時間",
@@ -141,10 +140,10 @@
       "memCompressed": "圧縮",
       "pagedPool": "ページ プール",
       "nonpagedPool": "非ページ プール",
-      "memoryTemp": "メモリ温度",
       "batteryRate": "バッテリー電力",
       "batteryVoltage": "バッテリー電圧",
-      "batteryTemp": "バッテリー温度"
+      "batteryTemp": "バッテリー温度",
+      "vramUsed": "VRAM"
     }
   },
   "device": {
@@ -159,8 +158,6 @@
     "gpuShared": "{name} の共有 GPU メモリ",
     "gpuPower": "{name} の消費電力",
     "gpuClock": "{name} の速度",
-    "gpuHotspot": "{name} のホットスポット温度",
-    "gpuMemoryTemp": "{name} の VRAM 温度",
     "gpuFan": "{name} のファン"
   },
   "part": {
@@ -172,7 +169,7 @@
   "gap": {
     "sleep": "スリープ",
     "shutdown": "シャットダウンまたは再起動",
-    "notRunning": "Argus は実行されていません",
+    "notRunning": "ArgusX は実行されていません",
     "off": "記録はオフ",
     "unknown": "記録なし",
     "tip": "記録なし: {reason}",
@@ -210,15 +207,14 @@
     "serviceHint": "サービスを有効にした後の次の測定から記録します。それ以前の期間は空白のままです。",
     "install": "特権サービスをインストール…",
     "sensorsState": "カーネル センサー: {state}",
-    "sensorsOff": "カーネル センサーは無効です"
+    "sensorsOff": "カーネル センサーは無効です",
+    "permissions": "権限の設定を開く"
   },
   "tip": {
     "second": "毎秒の読み取り値",
     "every": "{seconds} 秒ごとの読み取り値",
     "frame": "5 秒の記録",
     "average": "平均",
-    "allGpus": "全 GPU での使用（GPU 別の記録なし）",
-    "gpuMemoryPeaks": "全 GPU · プロセスごとの専用 GPU メモリのピーク値の合計",
     "hint": "クリックで固定 · 右クリックで最新に戻る · Esc でクリア",
     "otherPrograms": "ほか {count} 個のプログラム"
   },
@@ -232,7 +228,6 @@
     "moment": "{time} のプロセス",
     "range": "{range} のプロセス",
     "pid": "PID {pid}",
-    "lastSeen": "Argus が最後に実行を確認したとき：{mark}",
     "loading": "読み取り中…",
     "modeMoment": "この時点",
     "modeRange": "範囲",
@@ -299,7 +294,6 @@
   },
   "error": {
     "directory": "書き込み可能なフォルダーを完全なパスで選択してください。新しい場所と現在の場所は互いを含むことができません。",
-    "standardRights": "標準権限で実行した Argus はこのフォルダーに書き込めないため、標準権限で起動すると履歴を保存できません。別のフォルダーを選択してください。",
     "move": "履歴を移動できませんでした。移動先に同じ名前のファイルがないか、両方のフォルダーのアクセス権を確認してください。",
     "save": "履歴の設定を保存できませんでした。",
     "open": "履歴フォルダーをエクスプローラーで開けませんでした。",
@@ -381,17 +375,9 @@
     "gpuShared": "共有 GPU メモリ",
     "gpuPower": "消費電力",
     "gpuClock": "速度",
-    "gpuHotspot": "ホットスポット温度",
-    "gpuMemoryTemp": "VRAM 温度",
     "gpuFan": "ファン"
   },
   "page": {
     "system": "システム履歴"
-  },
-  "notSaved": {
-    "denied": "履歴を保存できません：保存場所のフォルダーに書き込めません。",
-    "full": "履歴を保存できません：保存場所のドライブの空き領域が不足しています。",
-    "other": "履歴を保存できません：保存場所への書き込みに失敗しました。詳細は診断ログを参照してください。",
-    "locate": "保存場所を変更"
   }
 }

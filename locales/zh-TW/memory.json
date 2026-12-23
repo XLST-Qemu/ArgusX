@@ -1,0 +1,147 @@
+{
+  "loading": "正在載入記憶體設定…",
+  "lastClean": "上次清理：{time}",
+  "neverCleaned": "尚未清理",
+  "overview": {
+    "title": "記憶體概觀",
+    "desc": "實體記憶體組成與可回收快取",
+    "summary": "已用 {percent}%",
+    "used": "已佔用",
+    "usedValue": "{used} / {total}",
+    "percentNote": "佔實體記憶體 {percent}%",
+    "reclaimable": "可回收",
+    "reclaimableNote": "備用清單 + 已修改頁面",
+    "cached": "快取",
+    "commit": "已提交",
+    "commitNote": "上限 {limit}",
+    "kernel": "核心集區",
+    "kernelNote": "分頁 / 非分頁",
+    "compressed": "壓縮記憶體",
+    "compressedNote": "壓縮儲存 {stored}"
+  },
+  "composition": {
+    "used": "已佔用",
+    "modified": "已修改",
+    "standby": "備用",
+    "free": "閒置"
+  },
+  "cleaner": {
+    "title": "記憶體清理",
+    "desc": "依需求修剪處理程序工作集並釋放可回收的核心快取"
+  },
+  "preset": {
+    "gentle": "溫和清理",
+    "gentleDesc": "僅修剪處理程序工作集，保留備用清單與檔案快取，對正在使用的程式影響最小",
+    "deep": "深度清理",
+    "deepDesc": "修剪工作集，並清空備用清單、低優先順序備用清單、已修改頁面清單與系統檔案快取",
+    "workingSets": "僅工作集",
+    "workingSetsDesc": "只釋放處理程序工作集中未使用的頁面，不清空系統快取",
+    "custom": "自訂",
+    "customDesc": "在下方自由勾選要清理的項目"
+  },
+  "actions": {
+    "cleaning": "清理中…",
+    "cleanNow": "立即清理",
+    "targetSummary": "{preset} · {count} 項",
+    "adminHint": "部分項目需要系統管理員權限",
+    "apply": "套用",
+    "save": "儲存"
+  },
+  "targets": {
+    "title": "清理項目",
+    "hint": "點擊項目即可切換，修改後預設會變為自訂。未啟用特權服務時，清理備用清單與檔案快取需要系統管理員權限。",
+    "workingSets": {
+      "name": "處理程序工作集",
+      "desc": "釋放背景處理程序佔用的未使用實體頁面（略過前景、遊戲、音訊與受保護處理程序）"
+    },
+    "lowPriorityStandby": {
+      "name": "低優先順序備用清單",
+      "desc": "優先捨棄標記為低優先順序的快取頁面，對使用中的程式影響小"
+    },
+    "standbyList": {
+      "name": "備用清單",
+      "desc": "清空全部備用快取頁面，之後程式可能需要重新從磁碟載入檔案"
+    },
+    "systemFileCache": {
+      "name": "系統檔案快取",
+      "desc": "收縮核心檔案快取工作集"
+    },
+    "modifiedPageList": {
+      "name": "已修改頁面清單",
+      "desc": "將髒頁寫回磁碟後再回收"
+    },
+    "combinePages": {
+      "name": "合併記憶體頁面",
+      "desc": "要求核心合併相同頁面以去除重複記憶體"
+    }
+  },
+  "risk": {
+    "low": "低影響",
+    "medium": "可能卡頓"
+  },
+  "result": {
+    "summary": "釋放 {freed} · {before}% → {after}%"
+  },
+  "guard": {
+    "title": "記憶體衛士",
+    "desc": "整機實體記憶體佔用持續超標時，自動修剪背景非活動高佔用處理程序的工作集（略過前景、遊戲、音訊與受保護處理程序）",
+    "enabled": "啟用自動修剪",
+    "highPercent": "觸發水位 (%)",
+    "sustainSecs": "持續秒數",
+    "minWorkingSetMb": "單處理程序下限 (MB)",
+    "cooldownSecs": "冷卻間隔 (秒)",
+    "stats": "已修剪 {count} 次 · 累計釋放 {reclaimed}",
+    "invalid": "參數無效：觸發水位須在 50–99 之間，單處理程序下限須不小於 32 MB。",
+    "yieldedBadge": "已讓權 XLST-ACE 自動清記憶體",
+    "apply": "套用"
+  },
+  "auto": {
+    "title": "自動清理",
+    "desc": "記憶體水位升高或到達固定間隔時在背景自動清理，最小化到系統匣後同樣生效",
+    "summary": "水位 {threshold}% · 間隔 {interval} 分鐘 · 冷卻 {cooldown} 秒",
+    "threshold": "高水位自動清理",
+    "thresholdDesc": "實體記憶體佔用達到設定水位時觸發清理",
+    "thresholdPercent": "觸發水位 (%)",
+    "interval": "定時自動清理",
+    "intervalDesc": "每隔設定時間觸發一次清理",
+    "intervalMinutes": "間隔 (分鐘)",
+    "cooldown": "冷卻 (秒)",
+    "invalid": "參數無效：觸發水位須在 50–95 之間，間隔須在 5–1440 分鐘之間，冷卻須在 10–3600 秒之間。",
+    "nextHint": "冷卻時間可避免連續快照反覆觸發清理。"
+  },
+  "hotkey": {
+    "title": "清理快速鍵",
+    "desc": "無需開啟 ArgusX，直接依目前預設執行清理的全域快速鍵",
+    "placeholder": "例如 Ctrl+Alt+M",
+    "enabled": "啟用快速鍵",
+    "note": "輸入組合鍵後點擊儲存；清理在背景執行並透過通知回報結果。",
+    "error": {
+      "taken": "此快速鍵已被其他程式使用。",
+      "conflict": "此快速鍵與 ArgusX 的其他快速鍵衝突。",
+      "invalid": "快速鍵組合無效。",
+      "failed": "無法註冊此快速鍵。",
+      "saveFailed": "無法儲存快速鍵。"
+    }
+  },
+  "history": {
+    "title": "清理歷史",
+    "desc": "最近的清理記錄、釋放記憶體以及是否缺少系統管理員權限",
+    "summary": "{count} 筆記錄 · 累計釋放 {freed}",
+    "empty": "尚無清理記錄",
+    "totalNote": "近期記錄累計釋放 {freed}",
+    "triggers": {
+      "manual": "手動",
+      "threshold": "高水位",
+      "interval": "定時",
+      "hotkey": "快速鍵"
+    },
+    "delta": "{before}% → {after}%",
+    "duration": "{ms} ms",
+    "admin": "權限不足"
+  },
+  "toast": {
+    "freed": "已釋放 {freed} · 記憶體 {before}% → {after}%",
+    "admin": "已釋放 {freed} · 記憶體 {before}% → {after}%（部分項目需系統管理員權限）",
+    "failed": "記憶體清理失敗：{error}"
+  }
+}

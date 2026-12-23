@@ -41,7 +41,6 @@ pub(super) struct Input {
     pub(super) phases: DashPhases,
     pub(super) content: u64,
     pub(super) ticks: Option<(Arc<Vec<f64>>, Hsla)>,
-    pub(super) hatch: Option<Arc<super::Hatch>>,
     pub(super) corner: f32,
 }
 
@@ -62,7 +61,6 @@ impl Input {
             phases: plot.dash_phases.clone(),
             content: plot.content(),
             ticks: plot.ticks.clone(),
-            hatch: plot.hatch.clone().filter(|hatch| !hatch.is_empty()),
             corner: plot.corner,
         }
     }
@@ -81,16 +79,7 @@ impl Input {
             .series
             .iter()
             .map(|s| rgb(s.color))
-            .chain(self.ticks.iter().map(|(_, c)| rgb(*c)))
-            .chain(self.hatch.iter().map(|hatch| rgb(hatch.color)));
-        // A label's image keeps colours of its own.
-        if self
-            .hatch
-            .as_ref()
-            .is_some_and(|hatch| !hatch.labels.is_empty())
-        {
-            return None;
-        }
+            .chain(self.ticks.iter().map(|(_, c)| rgb(*c)));
         let color = colors.next()?;
         colors
             .all(|other| other == color)
@@ -142,9 +131,6 @@ pub(super) fn key(plot: &TimePlot, size: Size<Pixels>, density: f32) -> u64 {
         for value in [color.h, color.s, color.l, color.a] {
             value.to_bits().hash(&mut key);
         }
-    }
-    if let Some(hatch) = plot.hatch.as_deref().filter(|hatch| !hatch.is_empty()) {
-        hatch.hash(&mut key);
     }
     for series in plot.series.iter() {
         series.geometry_key.hash(&mut key);
@@ -213,15 +199,19 @@ impl Cubic {
         if points.len() < 2 {
             return Vec::new();
         }
-        let mut tangents = super::curve_tangents(points);
+        let tangent = if smooth {
+            super::curve_tangents(points)
+        } else {
+            vec![0.; points.len()]
+        };
         points
             .windows(2)
-            .map(|pair| {
+            .enumerate()
+            .map(|(i, pair)| {
                 let ((x, y), (next_x, next_y)) = (pair[0], pair[1]);
                 let third = (next_x - x) / 3.;
                 let (c1, c2) = if smooth {
-                    let (left, right) = tangents.next().expect("one pair per segment");
-                    (y + left * third, next_y - right * third)
+                    (y + tangent[i] * third, next_y - tangent[i + 1] * third)
                 } else {
                     (y + (next_y - y) / 3., next_y - (next_y - y) / 3.)
                 };
@@ -585,8 +575,6 @@ pub(super) enum Shape {
         color: tiny_skia::Color,
         stroke: tiny_skia::Stroke,
     },
-    /// The hatched stretches (`Input::hatch`), in their place in the order.
-    Hatch,
 }
 
 #[derive(Clone, Copy)]
@@ -685,17 +673,6 @@ pub(super) fn extent(plot: &Input) -> Option<Extent> {
     for &tick in tick_times(plot, time) {
         first = first.min(x(tick));
         last = last.max(x(tick) + 1.);
-        top = 0.;
-        bottom = height;
-    }
-    // So do hatched stretches, through the overscan too.
-    if let Some((left, right)) = plot
-        .hatch
-        .as_deref()
-        .and_then(|hatch| super::hatch::reach(hatch, time, x))
-    {
-        first = first.min(left);
-        last = last.max(right);
         top = 0.;
         bottom = height;
     }

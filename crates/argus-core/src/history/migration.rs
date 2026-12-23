@@ -17,12 +17,8 @@ pub(super) fn recover(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn is_watch_name(name: &OsStr) -> bool {
-    name == super::watch::FILE_NAME || name == super::watch::LEGACY_FILE_NAME
-}
-
 fn record_name(name: &OsStr) -> bool {
-    owned_day(name).is_some() || is_watch_name(name)
+    owned_day(name).is_some() || name == crate::watch::FILE_NAME
 }
 
 fn record_names(dir: &Path) -> io::Result<Vec<std::ffi::OsString>> {
@@ -77,21 +73,11 @@ fn publish(dest: &Path, mut after_file: impl FnMut(&OsStr)) -> io::Result<()> {
     })
 }
 
-/// A move that went through: what `save` gave, and how many record files
-/// the folder given up kept because they could not be deleted there (a
-/// folder this run may read but not change, GitHub issue 327). Those stay
-/// as copies outside the history in use.
-#[derive(Debug)]
-pub struct Moved<T> {
-    pub saved: T,
-    pub left_behind: usize,
-}
-
 pub fn move_records<T>(
     source: &Path,
     destination: &Path,
     save: impl FnOnce() -> io::Result<T>,
-) -> io::Result<Moved<T>> {
+) -> io::Result<T> {
     move_with(source, destination, save, |_| ())
 }
 
@@ -100,16 +86,13 @@ pub(super) fn move_with<T>(
     destination: &Path,
     save: impl FnOnce() -> io::Result<T>,
     after_file: impl FnMut(&OsStr),
-) -> io::Result<Moved<T>> {
+) -> io::Result<T> {
     let _dest = pin_marker(destination, true)?;
     if destination.join(PUBLISH).try_exists()? {
         return Err(invalid());
     }
     if !source.try_exists()? {
-        return save().map(|saved| Moved {
-            saved,
-            left_behind: 0,
-        });
+        return save();
     }
     let _source = pin_marker(source, true)?;
     if source.join(PUBLISH).try_exists()? {
@@ -119,10 +102,8 @@ pub(super) fn move_with<T>(
     let existing = record_names(destination)?;
     let target_days: std::collections::BTreeSet<_> =
         existing.iter().filter_map(|n| owned_day(n)).collect();
-    let has_target_watch = existing.iter().any(|n| is_watch_name(n));
     for name in &names {
         if destination.join(name).try_exists()?
-            || (is_watch_name(name) && has_target_watch)
             || owned_day(name).is_some_and(|day| target_days.contains(&day))
         {
             return Err(io::ErrorKind::AlreadyExists.into());
@@ -157,26 +138,12 @@ pub(super) fn move_with<T>(
     // Both locations are complete at the settings commit. A crash during
     // cleanup leaves duplicates on the inactive side only.
     let redundant = if result.is_ok() { source } else { destination };
-    let mut left_behind = 0;
     for name in names {
         let path = redundant.join(name);
         if let Err(e) = fs::remove_file(&path) {
             crate::diagnostics::file_failure("history move cleanup", &path, &e);
-            left_behind += 1;
-        }
-    }
-    // A watch upgrade interrupted by a crash leaves a partial copy, never
-    // moved: the store deletes it on its next open, so only the side given
-    // up needs it removed here.
-    let upgrade_tmp = redundant.join(super::watch::UPGRADE_TMP_NAME);
-    match fs::remove_file(&upgrade_tmp) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => {
-            crate::diagnostics::file_failure("history move cleanup", &upgrade_tmp, &e);
-            left_behind += 1;
         }
     }
     forget(source);
-    result.map(|saved| Moved { saved, left_behind })
+    result
 }

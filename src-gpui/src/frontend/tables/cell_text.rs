@@ -135,29 +135,6 @@ impl ShapePool {
 pub(super) struct ShapePoolHandle(Rc<RefCell<ShapePool>>);
 
 impl ShapePoolHandle {
-    pub(super) fn retained(&self) -> argus_core::diagnostics::memory::Estimate {
-        use argus_core::diagnostics::memory::Estimate;
-        let pool = self.0.borrow();
-        let mut total = Estimate::default();
-        for map in [&pool.active, &pool.warm] {
-            total += Estimate::map(map);
-            // Bound glyph sampling independently of table size.
-            let mut bytes = 0;
-            for (key, shape) in map.iter().take(32) {
-                let line = &shape.line.unwrapped_layout;
-                bytes += key.text.len()
-                    + line.runs.capacity() * size_of::<gpui_kit::gpui::ShapedRun>()
-                    + line
-                        .runs
-                        .iter()
-                        .map(|r| r.glyphs.capacity() * size_of::<gpui_kit::gpui::ShapedGlyph>())
-                        .sum::<usize>();
-            }
-            total.bytes += bytes * map.len() / map.len().clamp(1, 32);
-        }
-        total
-    }
-
     pub(super) fn run_buffer_bytes(
         &self,
         seen: &mut std::collections::HashSet<*const gpui_kit::gpui::LineLayout>,
@@ -270,6 +247,14 @@ impl PlainStyled for CachedInlineText {
     }
 }
 
+impl IntoElement for CachedInlineText {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
 pub(super) struct CachedInlineLayoutState {
     style: Style,
     text_layout: TextLayout,
@@ -331,11 +316,10 @@ impl Element for CachedInlineText {
     ) {
         let style = &layout.style;
         if style.display != Display::None {
-            layout.text_layout.prepaint_measured(bounds, window);
+            layout.text_layout.prepaint_measured(bounds);
         }
         if style.visibility != Visibility::Hidden && style.display != Display::None {
             window.report_a11y_text(&self.text, bounds);
-            layout.text_layout.audit(&self.text, window);
         }
         window.with_text_style(style.text_style().cloned(), |window| {
             window.with_content_mask(style.overflow_mask(bounds, window.rem_size()), |window| {
@@ -482,6 +466,14 @@ pub(super) struct Placed {
     align: TextAlign,
 }
 
+impl IntoElement for CellText {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
 impl Element for CellText {
     type RequestLayoutState = ();
     type PrepaintState = Option<Placed>;
@@ -556,21 +548,6 @@ impl CellText {
         cx: &mut App,
     ) -> Option<Placed> {
         let placed = self.place(bounds, top, window, cx);
-        // The cell is the text's box for a text audit: the line reaches as
-        // far right of its own box's start as it is wide, and its glyphs are
-        // centred in the line as `paint_line` does (`TextLayout::audit`).
-        if let Some(placed) = placed.as_ref()
-            && window.audits_text()
-        {
-            let font = &placed.line.unwrapped_layout;
-            let glyphs = (font.ascent + font.descent).min(placed.line_height);
-            let ink = Bounds::new(
-                placed.bounds.origin + point(px(0.), (placed.line_height - glyphs) / 2.),
-                size(placed.line.width(), glyphs),
-            );
-            let shown = (placed.line.text != self.key.text).then_some(placed.line.text.as_ref());
-            window.audit_text(&self.key.text, shown, bounds, ink, placed.line_height);
-        }
         // Where `Tips::target` on the `div`, or on the `truncate()` wrapper,
         // would report the part.
         if let Some(hint) = self.hint.take() {
@@ -585,6 +562,7 @@ impl CellText {
         }
         placed
     }
+
 }
 
 impl CellPaint {

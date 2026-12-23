@@ -102,17 +102,12 @@ pub(super) struct Drag {
     pub pointer: f32,
     /// Where the item was laid out when taken.
     pub start: f32,
-    /// The list's scroll offset along the axis when it took the item, and
-    /// now (GPUI's: less than zero once scrolled forward).
-    pub scroll_start: f32,
-    pub scroll: f32,
 }
 
 impl Drag {
-    /// Where the item is drawn: its start moved as far as the pointer has,
-    /// and as far as the list has scrolled under a still pointer.
+    /// Where the item is drawn: its start moved as far as the pointer has.
     pub(super) fn at(&self) -> f32 {
-        self.start + self.pointer - self.grab - (self.scroll - self.scroll_start)
+        self.start + self.pointer - self.grab
     }
 }
 
@@ -131,6 +126,13 @@ pub(super) struct Escaping {
     child: Option<AnyElement>,
     clip: Bounds<Pixels>,
     priority: usize,
+}
+
+impl IntoElement for Escaping {
+    type Element = Self;
+    fn into_element(self) -> Self::Element {
+        self
+    }
 }
 
 impl Element for Escaping {

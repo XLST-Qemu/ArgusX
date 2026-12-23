@@ -10,7 +10,15 @@ struct AddressCopy {
 }
 
 fn link_speed(bits: f64) -> String {
-    crate::frontend::units::link_speed(bits)
+    if bits >= 1e9 {
+        let value = format!("{:.1}", bits / 1e9);
+        format!(
+            "{} Gbps",
+            crate::regional::numeric(value.trim_end_matches(".0").to_owned())
+        )
+    } else {
+        format!("{} Mbps", (bits / 1e6).round())
+    }
 }
 
 impl Desktop {
@@ -155,6 +163,7 @@ impl Desktop {
                 value,
                 unit,
                 Some(charts::net_rate(bytes, !bits)),
+                cx,
             )
         };
         let stats = vec![
@@ -162,31 +171,7 @@ impl Desktop {
             rate_stat("performance.network.send", nic.tx as f64),
         ];
         let plain = |value: String| div().child(value).into_any_element();
-        let speed = |bits: u64| {
-            plain(if bits > 0 {
-                let bits = bits as f64;
-                tr!(
-                    "performance.withAlt",
-                    value = link_speed(bits),
-                    alt = charts::byte_rate(bits / 8.)
-                )
-            } else {
-                missing()
-            })
-        };
-        let (receive, transmit) = (info.receive_link_speed, info.transmit_link_speed);
-        let link_rows =
-            if crate::frontend::units::link_speed_per_direction(info.kind, receive, transmit) {
-                vec![
-                    (
-                        label("performance.network.receiveLinkSpeed"),
-                        speed(receive),
-                    ),
-                    (label("performance.network.sendLinkSpeed"), speed(transmit)),
-                ]
-            } else {
-                vec![(label("performance.network.linkSpeed"), speed(receive))]
-            };
+        let speed = info.link_speed as f64;
         let nic_id = &info.id;
         let ipv4 = self.addresses(
             format!("nic-{nic_id}-ipv4"),
@@ -220,24 +205,35 @@ impl Desktop {
             ),
             None => plain(missing()),
         };
-        let mut rows = vec![(
-            label("performance.network.connectionType"),
-            plain(label(&format!(
-                "performance.network.kind.{}",
-                match info.kind {
-                    "" => "other",
-                    kind => kind,
-                }
-            ))),
-        )];
-        rows.extend(link_rows);
-        rows.extend([
+        let rows = vec![
+            (
+                label("performance.network.connectionType"),
+                plain(label(&format!(
+                    "performance.network.kind.{}",
+                    match info.kind {
+                        "" => "other",
+                        kind => kind,
+                    }
+                ))),
+            ),
+            (
+                label("performance.network.linkSpeed"),
+                plain(if speed > 0. {
+                    tr!(
+                        "performance.withAlt",
+                        value = link_speed(speed),
+                        alt = charts::byte_rate(speed / 8.)
+                    )
+                } else {
+                    missing()
+                }),
+            ),
             (label("performance.network.ipv4"), ipv4),
             (label("performance.network.ipv6"), ipv6),
             (label("performance.network.mac"), mac),
-        ]);
+        ];
         vec![
-            self.perf_head(device.title.clone(), Some(device.model.clone()), None),
+            self.perf_head(device.title.clone(), Some(device.model.clone()), None, cx),
             self.chart_view(
                 "network-throughput",
                 &[

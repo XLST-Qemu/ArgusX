@@ -1,14 +1,14 @@
 {
-  "updated": "Argus wurde auf {version} aktualisiert.",
+  "updated": "ArgusX wurde auf {version} aktualisiert.",
   "whatsNew": "Neuerungen",
-  "readyToast": "Argus {version} ist bereit zur Installation",
-  "availableToast": "Argus {version} ist verfügbar",
+  "readyToast": "ArgusX {version} ist bereit zur Installation",
+  "availableToast": "ArgusX {version} ist verfügbar",
   "view": "Anzeigen",
   "openDialog": "Neuerungen anzeigen",
   "button": {
-    "title": "Argus {version} ist bereit. Klicken Sie hier, um zu sehen, was es Neues gibt, und um es zu installieren",
-    "availableTitle": "Argus {version} ist verfügbar. Klicken Sie hier, um zu sehen, was es Neues gibt",
-    "downloadingTitle": "Argus {version} wird heruntergeladen und kann danach installiert werden. Klicken Sie hier, um zu sehen, was es Neues gibt"
+    "title": "ArgusX {version} ist bereit. Klicken Sie hier, um zu sehen, was es Neues gibt, und um es zu installieren",
+    "availableTitle": "ArgusX {version} ist verfügbar. Klicken Sie hier, um zu sehen, was es Neues gibt",
+    "downloadingTitle": "ArgusX {version} wird heruntergeladen und kann danach installiert werden. Klicken Sie hier, um zu sehen, was es Neues gibt"
   },
   "badge": {
     "ready": "{version} installieren",
@@ -19,11 +19,11 @@
     "dismiss": "Für diese Version nicht erneut erinnern"
   },
   "dialog": {
-    "ready": "Argus {version} ist bereit",
-    "available": "Argus {version} ist verfügbar",
-    "downloading": "Argus {version} wird heruntergeladen",
+    "ready": "ArgusX {version} ist bereit",
+    "available": "ArgusX {version} ist verfügbar",
+    "downloading": "ArgusX {version} wird heruntergeladen",
     "installing": "Installationsprogramm wird gestartet",
-    "installed": "Neuerungen in Argus {version}",
+    "installed": "Neuerungen in ArgusX {version}",
     "current": "Aktuelle Version",
     "previous": "Vor dem Update",
     "next": "Neue Version",
@@ -42,10 +42,9 @@
     "earlier": "Hinweise für frühere Versionen finden Sie unter GitHub.",
     "empty": "Hier können keine Versionshinweise angezeigt werden. siehe die Veröffentlichungen auf GitHub.",
     "language": "Einige dieser Versionshinweise sind nur auf Chinesisch verfügbar.",
-    "hint": "Für die Installation ist eine Administratorberechtigung erforderlich. Argus wird kurz geschlossen und nach Abschluss der Installation auf derselben Seite erneut geöffnet.",
+    "hint": "Für die Installation ist eine Administratorberechtigung erforderlich. ArgusX wird kurz geschlossen und nach Abschluss der Installation auf derselben Seite erneut geöffnet.",
     "portable": "Die portable Version wird nicht automatisch aktualisiert. Laden Sie die neue Version von der Release-Seite herunter.",
     "github": "Auf GitHub anzeigen",
-    "website": "Alle Änderungen auf der Website anzeigen",
     "install": "Neu starten und aktualisieren",
     "starting": "Wird gestartet…",
     "download": "Herunterladen",
@@ -54,8 +53,8 @@
   },
   "service": {
     "title": "Den privilegierten Dienst aktualisieren?",
-    "body": "Der privilegierte Dienst ist die Version {serviceVersion}, die nicht mit Argus {version} übereinstimmt. Einige Funktionen funktionieren möglicherweise nicht. Für die Aktualisierung ist eine Administratorberechtigung erforderlich.",
-    "bodyOlder": "Der privilegierte Dienst ist älter und mit Argus {version} nicht kompatibel. Dienstabhängige Aktionen und Daten sind bis zum Update nicht verfügbar. Administratorrechte erforderlich.",
+    "body": "Der privilegierte Dienst ist die Version {serviceVersion}, die nicht mit ArgusX {version} übereinstimmt. Einige Funktionen funktionieren möglicherweise nicht. Für die Aktualisierung ist eine Administratorberechtigung erforderlich.",
+    "bodyOlder": "Der privilegierte Dienst ist eine ältere Version, die nicht mit ArgusX {version} kompatibel ist. Bis zur Aktualisierung können Aktionen, für die Administratorrechte erforderlich sind (Beenden von Prozessen von Administratoren oder anderen Konten, Verwalten von Systemdiensten, Schließen von Netzwerkverbindungen usw.), nicht abgeschlossen werden, und vom Dienst bereitgestellte Daten, wie z. B. der Netzwerkverkehr pro Prozess, werden nicht angezeigt. Für die Aktualisierung ist eine Administratorberechtigung erforderlich.",
     "confirm": "Dienst aktualisieren"
   },
   "notification": {

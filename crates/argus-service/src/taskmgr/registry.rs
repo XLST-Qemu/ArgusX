@@ -577,7 +577,7 @@ fn stage(install_dir: &Path, destination: &Path, bytes: &[u8]) -> Result<std::pa
     }
     let temporary = dir.join(format!("taskmgr-stage-{}.tmp", super::id()?));
     let result = (|| -> Result<()> {
-        let mut file = crate::layout::new_protected_file(&temporary)
+        let mut file = crate::install::new_protected_file(&temporary)
             .map_err(|code| TaskmgrError::service_code(code, Some(install_dir)))?;
         file.write_all(bytes)?;
         file.sync_all()?;
@@ -631,7 +631,7 @@ mod tests {
     fn access_checks_match_the_operation_and_use_the_parent_only_for_creation() {
         let sid = security::current_sid().unwrap();
         let scratch = Scratch::new();
-        let missing = format!(r"{}\ArgusTaskmgrProbe-missing.exe", scratch.0);
+        let missing = format!(r"{}\ArgusXTaskmgrProbe-missing.exe", scratch.0);
         let allowed = || {
             access_allowed_in(
                 HKEY_CURRENT_USER,
@@ -699,7 +699,7 @@ mod tests {
     fn recovery_revokes_only_the_exact_argus_value_without_runtime_records() {
         let scratch = Scratch::new();
         let path = format!(r"{}\taskmgr.exe", scratch.0);
-        let expected = super::super::replacement(Path::new(r"C:\Program Files\Argus Privileged"));
+        let expected = super::super::replacement(Path::new(r"C:\Program Files\ArgusX Privileged"));
         // An absent key stays absent, including repeated recovery attempts.
         remove_owned_in(HKEY_CURRENT_USER, &path, &expected).unwrap();
         assert!(
@@ -710,7 +710,7 @@ mod tests {
         let key = create_in(HKEY_CURRENT_USER, &path).unwrap();
         for foreign in [
             Value::string("other.exe"),
-            Value::string(r#""C:\other\argus-taskmgr-launcher.exe" --task-manager"#),
+            Value::string(r#""C:\other\argusx-taskmgr-launcher.exe" --task-manager"#),
             Value {
                 kind: REG_EXPAND_SZ.0,
                 bytes: expected.bytes.clone(),
