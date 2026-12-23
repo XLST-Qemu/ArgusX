@@ -337,6 +337,14 @@ pub fn run_mode() -> Option<i32> {
 }
 
 pub fn init_updates(identifier: &str) -> (Updates, bool) {
+    if cfg!(feature = "taskmgr-special") {
+        let status = UpdateStatus {
+            state: UpdatePhase::Disabled,
+            portable: is_portable(identifier),
+            ..Default::default()
+        };
+        return (Updates(Mutex::new(Inner::new(status))), false);
+    }
     let portable = is_portable(identifier);
     let key_empty = argus_app::config::manifest()["updater"]["pubkey"]
         .as_str()

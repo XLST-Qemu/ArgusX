@@ -37,7 +37,7 @@ fn main() {
     fs::remove_file(directory.join("entry.txt")).unwrap();
     // The registry marker can disappear before file cleanup is complete.
     thread::sleep(Duration::from_millis(400));
-    if mode != "residue" { fs::remove_file(directory.join("argus.exe")).unwrap(); }
+    if mode != "residue" { fs::remove_file(directory.join("argusx.exe")).unwrap(); }
     fs::remove_file(directory.join("uninstall.exe")).unwrap();
 }
 `);
@@ -55,7 +55,7 @@ function installation(mode) {
   const directory = join(root, `installed ${mode} 测试`);
   mkdirSync(directory);
   copyFileSync(fixture, join(directory, "uninstall.exe"));
-  writeFileSync(join(directory, "argus.exe"), "marker, not an executable");
+  writeFileSync(join(directory, "argusx.exe"), "marker, not an executable");
   writeFileSync(join(directory, "mode.txt"), mode);
   const uninstallKey = join(directory, "entry.txt");
   writeFileSync(uninstallKey, "registry entry marker");
@@ -66,7 +66,7 @@ test("uninstall waits for the external copy and preserves paths containing space
   const { directory, options } = installation("success");
   assert.match(uninstallSmoke(directory, options), /Uninstaller exit code: 0/);
   assert.equal(existsSync(options.uninstallKey), false);
-  assert.equal(existsSync(join(directory, "argus.exe")), false);
+  assert.equal(existsSync(join(directory, "argusx.exe")), false);
   assert.equal(existsSync(join(directory, "uninstall.exe")), false);
   const executed = readFileSync(join(directory, "executed-copy.txt"), "utf8");
   assert.ok(executed.includes("argus-uninstall-smoke-"));
@@ -77,7 +77,7 @@ test("a failed uninstall reports the real process exit code", { skip: !windows }
   const { directory, options } = installation("failure");
   assert.throws(() => uninstallSmoke(directory, options), /Uninstaller failed with exit code 23/);
   assert.ok(existsSync(options.uninstallKey));
-  assert.ok(existsSync(join(directory, "argus.exe")));
+  assert.ok(existsSync(join(directory, "argusx.exe")));
 });
 
 test("a removed entry does not hide a remaining application executable", { skip: !windows }, () => {
@@ -85,7 +85,7 @@ test("a removed entry does not hide a remaining application executable", { skip:
   assert.throws(() => uninstallSmoke(directory, options), (error) => {
     assert.match(error.message, /Uninstall incomplete/);
     assert.match(error.message, /registry entry remains=False/);
-    assert.ok(error.message.includes(join(directory, "argus.exe")), error.message);
+    assert.ok(error.message.includes(join(directory, "argusx.exe")), error.message);
     return true;
   });
 });

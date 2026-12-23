@@ -186,7 +186,8 @@ impl Desktop {
             self.open_dialog("onboarding", json!({"step":0}), window, cx);
             return;
         }
-        if boolean(&self.data["info"], "updated")
+        if !cfg!(feature = "taskmgr-special")
+            && boolean(&self.data["info"], "updated")
             && text(&self.data["settings"], "seenVersion") != env!("CARGO_PKG_VERSION")
         {
             let from = self.prefs.get::<Option<String>>("update.from", None);
@@ -238,6 +239,9 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if cfg!(feature = "taskmgr-special") {
+            return;
+        }
         use argus_view_logic::update_notice::{self, Notice, Offer, Shown};
         let onboarding = self
             .overlay

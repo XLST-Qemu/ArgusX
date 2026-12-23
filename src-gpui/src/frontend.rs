@@ -71,6 +71,7 @@ const DISK_RAW_HEX: &str = "diskRawHex";
 /// Minutes hidden before the window gives its memory back; 0 for never.
 const RELEASE_HIDDEN_MINUTES: [u64; 4] = [0, 1, 10, 30];
 const DEFAULT_RELEASE_HIDDEN_MINUTES: u64 = 10;
+#[cfg(not(feature = "taskmgr-special"))]
 const PAGES: [(&str, &str); 13] = [
     ("processes", "ProcessesIcon"),
     ("performance", "PulseIcon"),
@@ -85,6 +86,21 @@ const PAGES: [(&str, &str); 13] = [
     ("memoryTiming", "ChipIcon"),
     ("settings", "SettingsIcon"),
     ("about", "InfoIcon"),
+];
+#[cfg(feature = "taskmgr-special")]
+const PAGES: [(&str, &str); 12] = [
+    ("processes", "ProcessesIcon"),
+    ("performance", "PulseIcon"),
+    ("memory", "MemoryIcon"),
+    ("services", "ServicesIcon"),
+    ("startup", "PowerIcon"),
+    ("network", "GlobeIcon"),
+    ("vram", "GpuIcon"),
+    ("history", "HistoryIcon"),
+    ("dpc", "GaugeIcon"),
+    ("governor", "BoltIcon"),
+    ("memoryTiming", "ChipIcon"),
+    ("settings", "SettingsIcon"),
 ];
 /// The Ctrl+<digit> key for a 0-based page index (`1..=9`, then `0` for the 10th; `None` beyond).
 pub(in crate::frontend) const fn page_shortcut_digit(index: usize) -> Option<usize> {
@@ -460,6 +476,7 @@ impl Desktop {
             .clamp(Self::DETAILS_MIN_WIDTH, Self::DETAILS_MAX_WIDTH);
         let nav_top = prefs.get::<String>("navPosition", "top".into()) == "top";
         let nav_expanded = prefs.get("navExpanded", false);
+        let more_expanded = prefs.get("navMoreExpanded", false);
         let nav_width = Desktop::clamp_nav_width(prefs.get("navWidth", layout::NAV_WIDTH));
         let sections: HashSet<String> = prefs
             .get::<Vec<String>>("collapsedSections", vec![])
@@ -657,6 +674,7 @@ impl Desktop {
                 regions: regions::Regions::default(),
                 nav_top,
                 nav_expanded,
+                more_expanded,
                 nav_width,
                 mark: Default::default(),
                 navigation_regions: Rc::new(RefCell::new([Bounds::default(); PAGES.len() + 1])),

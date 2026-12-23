@@ -7,7 +7,8 @@
     "motion": "애니메이션",
     "data": "데이터 및 기록",
     "rules": "규칙",
-    "update": "업데이트"
+    "update": "업데이트",
+    "about": "정보"
   },
   "toggle": {
     "on": "켜짐",

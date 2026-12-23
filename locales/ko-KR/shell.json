@@ -3,7 +3,9 @@
   "nav": {
     "expand": "탐색 모음 펼치기",
     "collapse": "탐색 모음 접기",
-    "resize": "탐색 모음 너비 조절"
+    "resize": "탐색 모음 너비 조절",
+    "more": "더 보기",
+    "less": "접기"
   },
   "page": {
     "processes": "프로세스",

@@ -3,7 +3,9 @@
   "nav": {
     "expand": "展开导航",
     "collapse": "收起导航",
-    "resize": "调整导航栏宽度"
+    "resize": "调整导航栏宽度",
+    "more": "更多",
+    "less": "收起"
   },
   "page": {
     "processes": "进程",

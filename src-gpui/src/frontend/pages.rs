@@ -704,6 +704,7 @@ impl Desktop {
             DISK_RAW_HEX => self.perf.disk_raw_hex = value.as_bool().unwrap_or(false),
             "navPosition" => self.nav.nav_top = value.as_str() != Some("side"),
             "navExpanded" => self.nav.nav_expanded = value.as_bool().unwrap_or(false),
+            "navMoreExpanded" => self.nav.more_expanded = value.as_bool().unwrap_or(false),
             "historyRange" => {
                 if let Some(id) = value.as_str() {
                     self.history_range_preference(id, window, cx);

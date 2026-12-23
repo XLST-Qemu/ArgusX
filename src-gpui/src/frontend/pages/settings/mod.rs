@@ -22,6 +22,7 @@ mod shortcuts;
 mod startup;
 mod update;
 
+#[cfg(not(feature = "taskmgr-special"))]
 pub(super) const SECTIONS: [&str; 8] = [
     "language",
     "startup",
@@ -31,6 +32,17 @@ pub(super) const SECTIONS: [&str; 8] = [
     "data",
     "rules",
     "update",
+];
+#[cfg(feature = "taskmgr-special")]
+pub(super) const SECTIONS: [&str; 8] = [
+    "language",
+    "startup",
+    "hotkey",
+    "privilege",
+    "motion",
+    "data",
+    "rules",
+    "about",
 ];
 fn section_icon(section: &str) -> &'static str {
     match section {
@@ -42,6 +54,7 @@ fn section_icon(section: &str) -> &'static str {
         "data" => "HistoryIcon",
         "rules" => "BoltIcon",
         "update" => "UpdateIcon",
+        "about" => "InfoIcon",
         _ => "InfoIcon",
     }
 }
@@ -100,6 +113,7 @@ impl Desktop {
                 window,
                 cx,
             );
+            #[cfg(not(feature = "taskmgr-special"))]
             self.request(
                 AppCommand::UpdateStatus,
                 Some("updates"),
@@ -177,6 +191,9 @@ impl Desktop {
                 self.settings_section_view(index, section, &settings, window, cx)
             })
             .collect();
+        #[cfg(feature = "taskmgr-special")]
+        let pending_update = false;
+        #[cfg(not(feature = "taskmgr-special"))]
         let pending_update = self.data.get("updates").is_some_and(|s| {
             matches!(text(s, "state"), "ready" | "available") && s["version"].is_string()
         });
@@ -485,6 +502,7 @@ impl Desktop {
             "data" => self.data_cards(settings, &mut cards, window, cx),
             "rules" => self.rule_cards(settings, &mut cards, window, cx),
             "update" => self.update_cards(settings, &mut cards, window, cx),
+            "about" => self.about_settings_cards(&mut cards, window, cx),
             _ => {}
         }
         div()

@@ -7,7 +7,8 @@
     "motion": "Animaciones",
     "data": "Datos e historial",
     "rules": "Reglas",
-    "update": "Actualizaciones"
+    "update": "Actualizaciones",
+    "about": "Acerca de"
   },
   "toggle": {
     "on": "Activado",

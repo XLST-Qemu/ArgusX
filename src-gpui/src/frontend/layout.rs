@@ -181,6 +181,23 @@ impl Desktop {
             .iter()
             .position(|page| page.0 == self.nav.page)
             .unwrap_or(0);
+        let visible_pages: Vec<usize> = if cfg!(feature = "taskmgr-special") {
+            PAGES
+                .iter()
+                .enumerate()
+                .filter(|(_, (page, _))| {
+                    self.nav.more_expanded
+                        || *page == self.nav.page
+                        || matches!(
+                            *page,
+                            "processes" | "performance" | "services" | "startup" | "history"
+                        )
+                })
+                .map(|(index, _)| index)
+                .collect()
+        } else {
+            (0..PAGES.len()).collect()
+        };
         let names = PAGES.map(|(page, _)| label(&format!("shell.page.{page}")));
         // On a user-narrowed rail, give the translated labels room before
         // spending the remaining width on the two insets and the icon gap.
@@ -255,6 +272,11 @@ impl Desktop {
         };
         let regions = *self.nav.navigation_regions.borrow();
         let owner = cx.entity().downgrade();
+        let mut more_toggle = if cfg!(feature = "taskmgr-special") {
+            Some(self.nav_more_button(top, spacing, icon_tab, icons, morphing, cx))
+        } else {
+            None
+        };
         let hover = p.hover;
         let press = p.press;
         let hover_strong = p.hover_strong;
@@ -285,10 +307,16 @@ impl Desktop {
                     // The morphing tabs keep one row and their widths are
                     // known now: the mark follows the chosen one in the same
                     // frame, not a measured frame behind.
-                    let before = widths[..selected]
+                    let before = visible_pages
                         .iter()
-                        .fold(px(0.), |left, width| left + *width + px(2.));
-                    return before + widths[selected] / 2. - marker_width / 2.;
+                        .take_while(|&&index| index != selected)
+                        .fold(px(0.), |left, &index| left + widths[index] + px(2.));
+                    let toggle = if cfg!(feature = "taskmgr-special") && selected > 7 {
+                        icon_tab
+                    } else {
+                        px(0.)
+                    };
+                    return before + toggle + widths[selected] / 2. - marker_width / 2.;
                 }
                 let chosen = regions[selected + 1];
                 let (id, target) = if top {
@@ -322,10 +350,14 @@ impl Desktop {
             let has_dot = page == "settings" && update_waiting;
             let dot =
                 move || has_dot.then(|| div().absolute().size(px(6.)).rounded_full().bg(p.accent));
+            let position = visible_pages
+                .iter()
+                .position(|&candidate| candidate == index)
+                .unwrap_or(index);
             gpui_kit::base::Tab::new(("page", index))
                 .selected(chosen)
                 .line_height(theme::line_height())
-                .set_position(index + 1, PAGES.len())
+                .set_position(position + 1, visible_pages.len())
                 .accessibility_label(name.clone())
                 .relative()
                 .flex()
@@ -500,12 +532,19 @@ impl Desktop {
                     self.nav.navigation_regions.clone(),
                     owner.clone(),
                 ))
-                .children(
-                    PAGES
-                        .iter()
-                        .enumerate()
-                        .map(|(index, (page, glyph))| entry(index, page, glyph)),
-                )
+                .children({
+                    let mut children: Vec<AnyElement> = Vec::new();
+                    for &index in &visible_pages {
+                        let (page, glyph) = PAGES[index];
+                        children.push(entry(index, page, glyph).into_any_element());
+                        if page == "history"
+                            && let Some(toggle) = more_toggle.take()
+                        {
+                            children.push(toggle);
+                        }
+                    }
+                    children
+                })
                 .when_some(marker, |tabs, marker_x| {
                     tabs.child(
                         div()
@@ -542,12 +581,18 @@ impl Desktop {
                 self.nav.navigation_regions.clone(),
                 owner.clone(),
             ));
-        for (index, (page, glyph)) in PAGES.iter().enumerate() {
+        for &index in &visible_pages {
+            let (page, glyph) = PAGES[index];
             // Settings and About sit apart at the end.
-            if *page == "settings" {
+            if page == "settings" {
                 items = items.child(div().flex_1());
             }
             items = items.child(entry(index, page, glyph));
+            if page == "history"
+                && let Some(toggle) = more_toggle.take()
+            {
+                items = items.child(toggle);
+            }
         }
         if let Some(marker_y) = marker {
             items = items.child(
@@ -620,6 +665,63 @@ impl Desktop {
             .when(self.nav.nav_expanded, |d| {
                 d.child(self.nav_splitter(window, cx))
             })
+            .into_any_element()
+    }
+    /// The navigation's fold control for the special build: unfolds the
+    /// secondary pages, or folds them again.
+    fn nav_more_button(
+        &self,
+        top: bool,
+        spacing: f32,
+        icon_tab: Pixels,
+        icons: bool,
+        morphing: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = self.nav.palette;
+        let expanded = self.nav.more_expanded;
+        let title = label(if expanded {
+            "shell.nav.less"
+        } else {
+            "shell.nav.more"
+        });
+        let hint = title.clone();
+        let hover = p.hover;
+        let press = p.press;
+        Button::new("nav-more")
+            .h(px(if top { 32. } else { 36. }))
+            .flex()
+            .items_center()
+            .rounded(px(4.))
+            .text_color(p.muted)
+            .hover(move |s| s.bg(hover).text_color(p.ink))
+            .active(move |s| s.bg(press))
+            .accessibility_label(title.clone())
+            .aria_expanded(expanded)
+            .tooltip(move |window, cx| widgets::tooltip(hint.clone(), window, cx))
+            .child(theme::glyph(if expanded { "ChevronUp" } else { "ChevronDown" }))
+            .when(top && (morphing || icons), |b| {
+                b.w(icon_tab).px_0().justify_center()
+            })
+            .when(top && !(morphing || icons), |b| {
+                b.px(px(spacing)).gap(px(4.)).child(title.clone())
+            })
+            .when(!top, |b| {
+                b.px(px(spacing))
+                    .justify_start()
+                    .gap(px(spacing))
+                    .when(self.nav.nav_expanded, |b| b.child(title.clone()))
+            })
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.act(
+                    FrontendAction::Preference(
+                        "navMoreExpanded".into(),
+                        json!(!this.nav.more_expanded),
+                    ),
+                    window,
+                    cx,
+                )
+            }))
             .into_any_element()
     }
     /// A toolbar button with the shared button style: 32 px, a stroke border with a
@@ -1255,6 +1357,9 @@ impl Desktop {
     }
     /// The update state the toolbar's update button shows, if it shows one.
     fn update_button(&self) -> Option<&Value> {
+        if cfg!(feature = "taskmgr-special") {
+            return None;
+        }
         self.data
             .get("updates")
             .filter(|s| matches!(text(s, "state"), "ready" | "available" | "downloading"))
@@ -1469,9 +1574,13 @@ impl Desktop {
     pub(in crate::frontend) fn statusbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = self.nav.palette;
         let sys = self.snapshot.as_ref().map(|s| &s.system);
-        let version = match self.update_button() {
-            Some(updates) => self.update_badge(updates, cx),
-            None => self.version_badge(cx),
+        let version = if cfg!(feature = "taskmgr-special") {
+            None
+        } else {
+            Some(match self.update_button() {
+                Some(updates) => self.update_badge(updates, cx),
+                None => self.version_badge(cx),
+            })
         };
         let mut figures = div()
             .flex()
@@ -1515,24 +1624,46 @@ impl Desktop {
                     .child(div().text_color(p.muted).child(value)),
             );
         }
-        let privilege = if boolean(&self.data["info"], "elevated") {
-            "admin"
-        } else if self.privileged() {
-            "service"
+        let privilege_badge = if cfg!(feature = "taskmgr-special") {
+            None
         } else {
-            "standard"
+            let privilege = if boolean(&self.data["info"], "elevated") {
+                "admin"
+            } else if self.privileged() {
+                "service"
+            } else {
+                "standard"
+            };
+            let badge_color = match privilege {
+                "admin" => p.accent,
+                "service" => p.network,
+                _ => p.muted,
+            };
+            let badge_border = if privilege == "standard" {
+                p.stroke
+            } else {
+                badge_color.opacity(0.4)
+            };
+            let hint = label(&format!("shell.elevation.{privilege}Hint"));
+            Some(
+                div()
+                    .id("privilege-badge")
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .h(px(20.))
+                    .my(px(-2.))
+                    .px(px(8.))
+                    .border_1()
+                    .border_color(badge_border)
+                    .rounded_full()
+                    .text_color(badge_color)
+                    .child(icon("ShieldIcon", badge_color).size(px(12.)))
+                    .child(label(&format!("shell.elevation.{privilege}")))
+                    .tooltip(move |window, cx| widgets::tooltip(hint.clone(), window, cx))
+                    .into_any_element(),
+            )
         };
-        let badge_color = match privilege {
-            "admin" => p.accent,
-            "service" => p.network,
-            _ => p.muted,
-        };
-        let badge_border = if privilege == "standard" {
-            p.stroke
-        } else {
-            badge_color.opacity(0.4)
-        };
-        let hint = label(&format!("shell.elevation.{privilege}Hint"));
         div()
             .pt(px(6.))
             .pb(px(8.))
@@ -1544,7 +1675,7 @@ impl Desktop {
             .text_size(theme::font(12.))
             .text_color(p.faint)
             .whitespace_nowrap()
-            .child(version)
+            .when_some(version, |d, version| d.child(version))
             .child(figures)
             .when(
                 self.table_chrome.held_order
@@ -1582,23 +1713,7 @@ impl Desktop {
                 },
             )
             .child(self.refresh_control(cx))
-            .child(
-                div()
-                    .id("privilege-badge")
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .h(px(20.))
-                    .my(px(-2.))
-                    .px(px(8.))
-                    .border_1()
-                    .border_color(badge_border)
-                    .rounded_full()
-                    .text_color(badge_color)
-                    .child(icon("ShieldIcon", badge_color).size(px(12.)))
-                    .child(label(&format!("shell.elevation.{privilege}")))
-                    .tooltip(move |window, cx| widgets::tooltip(hint.clone(), window, cx)),
-            )
+            .when_some(privilege_badge, |d, badge| d.child(badge))
             .into_any_element()
     }
     /// The version, a test build's commit count with it (the hash is in the

@@ -3,7 +3,9 @@
   "nav": {
     "expand": "Navigation erweitern",
     "collapse": "Navigation einklappen",
-    "resize": "Größe der Navigation ändern"
+    "resize": "Größe der Navigation ändern",
+    "more": "Mehr",
+    "less": "Weniger"
   },
   "page": {
     "processes": "Prozesse",

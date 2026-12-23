@@ -180,6 +180,8 @@ pub(in crate::frontend) struct NavigationChromeState {
     pub regions: regions::Regions,
     pub nav_top: bool,
     pub nav_expanded: bool,
+    /// Whether the secondary pages are unfolded in the navigation (special build).
+    pub more_expanded: bool,
     pub nav_width: f32,
     pub mark: Cell<widgets::NavMark>,
     pub navigation_regions: Rc<RefCell<[Bounds<Pixels>; PAGES.len() + 1]>>,

@@ -3,7 +3,9 @@
   "nav": {
     "expand": "展開導覽",
     "collapse": "收合導覽",
-    "resize": "調整導覽列寬度"
+    "resize": "調整導覽列寬度",
+    "more": "更多",
+    "less": "收起"
   },
   "page": {
     "processes": "處理程序",

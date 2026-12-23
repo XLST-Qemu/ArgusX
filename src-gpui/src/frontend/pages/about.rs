@@ -80,6 +80,97 @@ impl Desktop {
         }
     }
 
+    /// Special build: the important parts of About as a compact section at the
+    /// end of Settings, without the dedicated page's cards.
+    pub(in crate::frontend) fn about_settings_cards(
+        &mut self,
+        cards: &mut Vec<AnyElement>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let manifest = argus_app::config::manifest();
+        let privilege = self.data.get("privilege").cloned().unwrap_or(Value::Null);
+        let copyright = {
+            let from_manifest = text(manifest, "copyright");
+            if from_manifest.is_empty() {
+                format!("© 2026 {}", env!("CARGO_PKG_AUTHORS"))
+            } else {
+                from_manifest.to_owned()
+            }
+        };
+        let status = if boolean(&self.data["info"], "elevated") {
+            label("settings.about.admin")
+        } else if service_connected(&privilege) {
+            label("settings.about.service")
+        } else {
+            label("settings.about.standard")
+        };
+        cards.push(self.setting(
+            "about",
+            self.glyph("InfoIcon"),
+            argus_app::config::product_name().to_owned(),
+            Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(format!("{} · {}", self.shown_version(), self.build_label()))
+                    .child(label("settings.about.tagline"))
+                    .child(status)
+                    .child(copyright)
+                    .into_any_element(),
+            ),
+            None,
+            vec![],
+        ));
+        let repository = self
+            .btn(
+                "about-repository",
+                label("settings.about.links.repository.title"),
+                Some("ExternalIcon"),
+                Tone::Plain,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.request(
+                    crate::app_command::AppCommand::OpenRepository,
+                    None,
+                    crate::app_command::RequestMeta::default(),
+                    window,
+                    cx,
+                )
+            }))
+            .into_any_element();
+        let license = self
+            .btn(
+                "about-license",
+                label("settings.about.license.view"),
+                None,
+                Tone::Plain,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.open_dialog("license", json!({}), window, cx)
+            }))
+            .into_any_element();
+        let notices = self
+            .btn(
+                "about-notices",
+                label("settings.about.notices.view"),
+                None,
+                Tone::Plain,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.open_dialog("notices", json!({}), window, cx)
+            }))
+            .into_any_element();
+        cards.push(self.setting(
+            "about-project",
+            self.glyph("DocumentIcon"),
+            label("settings.about.support"),
+            Some(label("settings.about.upstreamNotice").into_any_element()),
+            None,
+            vec![repository, license, notices],
+        ));
+    }
+
     pub(in crate::frontend) fn about_view(
         &mut self,
         _window: &mut Window,

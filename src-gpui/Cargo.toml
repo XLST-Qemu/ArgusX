@@ -12,6 +12,10 @@ default-run = "argusx"
 [lib]
 name = "argus_native"
 
+[features]
+default = []
+taskmgr-special = []
+
 [dependencies]
 argus-core = { path = "../crates/argus-core" }
 argus-service = { path = "../crates/argus-service" }
