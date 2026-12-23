@@ -1,7 +1,7 @@
 {
   "ArgusFace": "Microsoft JhengHei UI",
   "appRunning": "{product} 正在執行，請關閉後重試。",
-  "ArgusTagline": "快速、現代、資訊豐富的 Windows 工作管理員",
+  "ArgusTagline": "快速、純粹的 Windows 工作管理員，內建排程與記憶體治理",
   "ArgusVersion": "版本 {version}",
   "ArgusUpgradeFrom": "將從版本 {oldVersion} 升級至 {version}",
   "ArgusSameVersion": "已安裝版本 {oldVersion}，重新安裝可更新或修復程式檔案",

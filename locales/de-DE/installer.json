@@ -1,6 +1,6 @@
 {
   "ArgusFace": "Segoe UI",
-  "ArgusTagline": "Ein schneller, moderner und informativer Task-Manager für Windows",
+  "ArgusTagline": "Ein schneller, fokussierter Task-Manager für Windows mit integrierten Planungs- und Speicherwerkzeugen",
   "ArgusVersion": "Version {version}",
   "ArgusUpgradeFrom": "Aktualisiert von {oldVersion} auf {version}",
   "ArgusSameVersion": "Version {oldVersion} ist installiert. Eine erneute Installation aktualisiert oder repariert die Programmdateien.",

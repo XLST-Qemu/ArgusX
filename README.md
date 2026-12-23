@@ -4,7 +4,7 @@
 
 # ArgusX
 
-**快速、纯粹、信息丰富的原生 Windows 任务管理器**
+**快速、纯粹、面向进阶用户的原生 Windows 任务管理器**
 
 **简体中文** · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Français](README.fr.md) · [Русский](README.ru.md)
 
@@ -17,50 +17,53 @@
 
 <br>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-dark.png">
-  <img src="docs/images/screenshot-light.png" alt="ArgusX 进程页，按名称升序排列的应用及其资源占用。上方曲线展示最近一分钟的 CPU、内存、磁盘、网络与 GPU 负载。">
-</picture>
+<img src="docs/images/screenshot-black.png" width="1000" alt="ArgusX 进程页（OLED 纯黑主题），显示按应用分组的进程、顶部资源概览与进程详情。">
 
 <br>
 
-**ArgusX** 是一款专注于纯粹、极速系统诊断与进程管理体验的原生 Windows 任务管理器，基于开源项目 [Argus](https://github.com/Ray-lea/Argus)（`AGPL-3.0-or-later`）精简与演进而来。ArgusX 采用 Rust 直接调用 Windows 原生接口，基于 GPUI Kit 原生组件构建界面，移除了非任务管理器核心的浮窗挂件、任务栏挂件与推广提醒，专注于低开销、高帧率的实时监控与系统控制。
+**ArgusX** 是一款专注于纯粹、极速系统诊断与进程管理体验的原生 Windows 任务管理器，基于开源项目 [Argus](https://github.com/Ray-lea/Argus)（`AGPL-3.0-or-later`）精简与演进而来。ArgusX 采用 Rust 直接调用 Windows 原生接口，基于 GPUI Kit 原生组件构建界面，在保持低开销与高帧率的同时，内置调度治理、DPC／ISR 延迟分析、显存专项、内存清理与内存卫士、内存时序、XLST-ACE 协同、四合一深度检视与三段式启动项管理等进阶工具。
 
 ## ✨ 特性
 
-<table>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/processes-zh-CN-dark.svg"><img src="docs/images/features/processes-zh-CN-light.svg" width="390" alt="进程页从按应用视图切换到进程树，再搜索 code，筛选出 Visual Studio Code 及其子进程"></picture><br><b>进程</b>：按应用、进程树或列表查看，支持搜索、排序与结束进程树</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/performance-zh-CN-dark.svg"><img src="docs/images/features/performance-zh-CN-light.svg" width="390" alt="性能页显示 CPU 利用率、速度、温度与功耗，以及每个性能核与能效核的曲线"></picture><br><b>性能</b>：CPU 每核心、频率、温度与功耗，以及内存、磁盘、网络与 GPU</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/history-zh-CN-dark.svg"><img src="docs/images/features/history-zh-CN-light.svg" width="390" alt="在历史页的时间范围列表中选择 3 天，再先后单击曲线上的两个时段，下方列出各时段最忙的进程"></picture><br><b>历史回溯</b>：选择时间范围后单击曲线上的任意时刻，查看当时最忙的进程</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/files-zh-CN-dark.svg"><img src="docs/images/features/files-zh-CN-light.svg" width="390" alt="将表格文件拖入窗口后，对话框列出占用它的 Excel 与资源管理器，并结束其中一个进程"></picture><br><b>文件占用</b>：将文件或文件夹拖入窗口，列出占用它的进程</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/rules-zh-CN-dark.svg"><img src="docs/images/features/rules-zh-CN-light.svg" width="390" alt="右键单击 HandBrake，将优先级设为低，再开启效率模式"></picture><br><b>右键调整</b>：设置优先级、开启效率模式，或添加规则在每次启动时应用</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/ports-zh-CN-dark.svg"><img src="docs/images/features/ports-zh-CN-light.svg" width="390" alt="在连接页搜索 8080，找到监听该端口与连接该端口的进程，并断开连接"></picture><br><b>连接与端口</b>：按端口查找连接及所属进程，可直接断开</td>
-</tr>
-</table>
+### 🚀 ArgusX 独有增强
+
+> 以下功能为 ArgusX 在 Argus 之上的增强，截图均为软件内置的 OLED 纯黑主题。
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>调度、Job 硬限额与三级 ProBalance</b><br>支持 CPU 亲和性、CPU Sets、Job Object 硬性 CPU／内存配额、条件延迟触发规则、4 套配置槽位、游戏模式无损回滚、预演模式与治理日志，以及三级阶梯动态抑制</td>
-<td width="50%" valign="top"><b>四合一深度检视与内存／程序治理</b><br>统一检视线程、已加载 DLL 模块、虚拟内存映射与同步锁等待链（死锁／挂起窗口检测）；支持工作集修剪、自动内存卫士与 IFEO 零开销程序拦截</td>
+<td width="50%" valign="top"><img src="docs/images/features/governor-zh-CN.png" width="390" alt="调度器页面：XLST-ACE 协同、配置槽位、按进程规则与治理日志"><br><b>调度器与游戏模式</b>：4 套配置槽位与按进程规则，支持优先级、亲和性、CPU Sets、效率模式、IO／内存优先级、Job Object 硬性 CPU／内存配额、条件延迟触发、核心隔离与绑核掩码；内置三级阶梯 ProBalance、游戏模式无损回滚、预演模式与治理日志，并自动检测 XLST-ACE 运行状态，遇冲突自动让权或一键联动。</td>
+<td width="50%" valign="top"><img src="docs/images/features/dpc-zh-CN.gif" width="390" alt="DPC 延迟页面：实时 ISR、DPC、Timer DPC、Threaded DPC 与调度器唤醒延迟"><br><b>DPC / ISR 延迟</b>：可见期间自动预热 ETW 跟踪，实时呈现 ISR、DPC、Timer DPC、Threaded DPC 与调度器唤醒延迟；按驱动与例程归因，提供警告／严重阈值、事件统计、历史回溯与 DPC/Timer Fix 优化入口，离开页面即停止采集。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>XLST-ACE 协同与防冲突</b><br>自动检测 <code>XLST-ACE</code> 运行状态、算法绑核规则、核心隔离、游戏模式与自动清内存配置，遇冲突自动让权并提供一键联动入口</td>
-<td width="50%" valign="top"><b>秒开级 DPC / ISR 延迟与显存专项</b><br>可见期间自动预热内核中断与 DPC 跟踪并归因至具体驱动模块；独立显存页自适应识别独显与核显共享预算并接入历史曲线</td>
+<td width="50%" valign="top"><img src="docs/images/features/vram-zh-CN.gif" width="390" alt="显存页面：构成拆解、趋势曲线与每进程趋势及峰值"><br><b>显存专项</b>：自适应识别独显与核显共享预算，提供显存构成拆解、页内趋势与峰值标记、每进程趋势与峰值（默认折叠）、安全释放显存、显存压力提醒，并与关注进程联动。</td>
+<td width="50%" valign="top"><img src="docs/images/features/memory-zh-CN.gif" width="390" alt="内存清理页面：内存构成、清理预设、清理项目与内存卫士"><br><b>内存清理与内存卫士</b>：物理内存构成与可回收缓存概览，温和／深度／仅工作集／自定义预设，清理项目逐项可控并标注风险；内存卫士在持续高占用时自动修剪后台工作集，支持水位／定时自动清理、快捷键一键释放与 XLST-ACE 让权。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>服务与三段式全范围启动项</b><br>按“登录项 / 服务 / 计划任务”分类管理 32/64 位注册表、启动文件夹、应用包、自启服务（跨重启记忆原启动类型）与计划任务，支持缺失文件检测</td>
-<td width="50%" valign="top"><b>轻量原生系统托盘与纯黑外观</b><br>原生 Win32 托盘图标实时显示 CPU 占用并支持右键菜单；支持浅色、深色、OLED 纯黑外观、Mica 材质与 9 种界面语言</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><b>替换任务管理器与容错恢复</b><br>可<a href="docs/architecture/task-manager.md">替换系统任务管理器</a>并响应 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd>，支持受保护目录单文件缺失检测与一键修复</td>
-<td width="50%" valign="top"><b>可配置更新通道与按需权限</b><br>通过 <code>resources/app.json</code> 配置自有仓库与 Minisign 公钥（未配置时完全离线）；启用特权服务后无需提权主界面即可执行系统级操作</td>
+<td width="50%" valign="top"><img src="docs/images/features/memory-timing-zh-CN.png" width="390" alt="内存时序页面：频率、时序小参、PMIC 与模组信息"><br><b>内存时序</b>：读取 DDR5 SPD／PMIC 与 AMD UMC 信息，展示内存频率、FCLK／UCLK、主时序与小参、刷新与第三时序、PMIC 电压／电流／功率、颗粒与模组信息及温度状态，支持一键刷新与原始数据视图。</td>
+<td width="50%" valign="top"><img src="docs/images/features/processes-zh-CN.gif" width="390" alt="进程页面：按应用、进程树与列表切换并搜索进程"><br><b>进程管理与四合一检视</b>：按应用／进程树／列表查看，支持 Windows／拼音名称排序、浏览器子进程描述、多选与批量操作、结束前确认、Esc 最小化、关注进程最多 100 项与进程分布矩形树图；四合一深度检视可查看线程、DLL 模块、虚拟内存映射与同步锁等待链（死锁／挂起窗口检测），并支持工作集修剪与 IFEO 零开销程序拦截。</td>
 </tr>
 </table>
+
+### 🧩 更多独有与增强能力
+
+<table>
+<tr>
+<td width="50%" valign="top"><b>三段式启动项与计划任务</b><br>按登录项／服务／计划任务分类，覆盖 32/64 位注册表、启动文件夹、应用包、自启服务（跨重启记忆原启动类型）与计划任务（含触发器列），支持缺失文件检测与一键修复。</td>
+<td width="50%" valign="top"><b>服务、连接与 USB 设备</b><br>服务页支持拼音首字母定位；连接页按端口查找并断开连接；磁盘页显示 USB 连接速率与 USB 桥接 NVMe 健康信息。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>替换系统任务管理器</b><br>可替换系统任务管理器并响应 Ctrl+Shift+Esc，支持受保护目录单文件缺失检测与一键修复。</td>
+<td width="50%" valign="top"><b>轻量原生托盘与外观</b><br>原生 Win32 托盘图标实时显示 CPU 占用并支持右键菜单，可隐藏托盘图标；提供浅色、深色、OLED 纯黑、Mica 材质与 9 种界面语言。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>可配置更新与按需权限</b><br>通过 resources/app.json 配置自有仓库与 Minisign 公钥，未配置时完全离线；启用可选特权服务后，主界面无需提权即可执行系统级操作。</td>
+<td width="50%" valign="top"><b>细节体验</b><br>进程右键规则与优先级调整、多选与批量操作、浏览器子进程描述、结束前确认、Esc 最小化、服务拼音首字母定位、关注进程最多 100 项、进程分布矩形树图、名称排序（Windows／拼音）、隐藏托盘图标与任务计划触发器列等。</td>
+</tr>
+</table>
+
+### 🪟 基础能力
+
+进程、性能、历史回溯、文件占用、连接与端口、服务、启动项、设置与关于等基础页面一应俱全，支持搜索、排序、多选、批量操作、结束进程树、浅色／深色／OLED 纯黑主题与 9 种界面语言。
 
 ## 📦 下载
 

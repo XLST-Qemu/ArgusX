@@ -6,7 +6,7 @@
   "saveFailed": "Couldn't save the setting: {error}",
   "welcome": {
     "title": "Welcome to ArgusX",
-    "body": "ArgusX is a modern task manager for Windows. It shows processes, performance, services, startup apps and network connections, and keeps a history of resource usage. The next few steps set up the essentials. Every step can be skipped, and everything can be changed later in Settings.",
+    "body": "ArgusX is an advanced task manager for Windows. Alongside processes, performance, services, startup apps and network connections, it includes a scheduler, DPC latency monitoring, VRAM diagnostics, memory cleanup and memory timings, and keeps a history of resource usage. The next few steps set up the essentials. Every step can be skipped, and everything can be changed later in Settings.",
     "language": "Display language"
   },
   "display": {
@@ -97,7 +97,8 @@
     "menu": "Right-click a process to end it, change its priority, turn on efficiency mode or add a rule",
     "drop": "Drop a file or folder onto the window to find the processes using it",
     "history": "The History page records resource usage and the busiest processes at each moment",
-    "reopen": "This guide can be reopened anytime from the About page."
+    "reopen": "This guide can be reopened anytime from the About page.",
+    "enhanced": "The scheduler, DPC latency, VRAM, memory cleanup and memory timings are available directly from the navigation bar"
   },
   "administrator": "Allow ArgusX to run automatically as administrator to manage other users’ processes and startup items. Off by default; Windows requests authorization when first enabled."
 }

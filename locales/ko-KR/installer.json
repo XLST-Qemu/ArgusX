@@ -1,7 +1,7 @@
 {
   "ArgusFace": "Malgun Gothic",
   "appRunning": "{product} 실행 중입니다. 프로그램을 닫고 다시 시도하세요.",
-  "ArgusTagline": "빠르고 깔끔한 Windows 작업 관리자, 다양한 정보를 한눈에",
+  "ArgusTagline": "빠르고 군더더기 없는 Windows 작업 관리자, 스케줄링 및 메모리 관리 기본 제공",
   "ArgusVersion": "버전 {version}",
   "ArgusUpgradeFrom": "버전 {oldVersion} → {version} 업그레이드",
   "ArgusSameVersion": "버전 {oldVersion} 설치됨. 다시 설치하면 프로그램 파일을 업데이트하거나 복구할 수 있습니다.",

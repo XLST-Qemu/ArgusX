@@ -4,7 +4,7 @@
 
 # ArgusX
 
-**A fast, focused, native Windows task manager**
+**Fast, focused and built for power users — a native Windows task manager**
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · **English** · [Español](README.es.md) · [Deutsch](README.de.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Français](README.fr.md) · [Русский](README.ru.md)
 
@@ -17,50 +17,53 @@
 
 <br>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-en-dark.png">
-  <img src="docs/images/screenshot-en-light.png" alt="The ArgusX Processes page with apps sorted by name. Charts above the list show the last minute of CPU, memory, disk, network and GPU activity.">
-</picture>
+<img src="docs/images/screenshot-en-black.png" width="1000" alt="ArgusX Processes page in the OLED pure black theme, with app groups, the top resource overview and process details.">
 
 <br>
 
-**ArgusX** is a streamlined, high-performance native Windows Task Manager derived from the open-source [Argus](https://github.com/Ray-lea/Argus) project (`AGPL-3.0-or-later`). Built in Rust directly on native Windows APIs and GPUI Kit components, ArgusX removes non-Task-Manager desktop/taskbar widgets and promotional prompts to focus purely on fast, low-overhead real-time diagnostics and process control.
+**ArgusX** is a native Windows task manager focused on fast, focused system diagnostics and process control, derived and evolved from the open-source [Argus](https://github.com/Ray-lea/Argus) (`AGPL-3.0-or-later`). Built in Rust on native Windows APIs with GPUI Kit native components, it keeps resource usage low and frame rates high while adding scheduling governance, DPC/ISR latency analysis, VRAM diagnostics, memory cleanup and guard, memory timings, XLST-ACE coordination, a four-in-one process inspector and a three-part startup manager.
 
 ## ✨ Features
 
-<table>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/processes-en-dark.svg"><img src="docs/images/features/processes-en-light.svg" width="390" alt="The Processes page switches from the apps view to the process tree; a search for code then leaves Visual Studio Code and its child processes"></picture><br><b>Processes</b>: browse by app, process tree, or list; search, sort, and end a whole tree</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/performance-en-dark.svg"><img src="docs/images/features/performance-en-light.svg" width="390" alt="The Performance page shows CPU utilization, speed, temperature, and power, with a chart for each P-core and E-core"></picture><br><b>Performance</b>: per-core CPU load, speed, temperature, and power, plus memory, disks, network, and GPU</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/history-en-dark.svg"><img src="docs/images/features/history-en-light.svg" width="390" alt="On the History page, 3 days is chosen from the time range list, then two periods on the chart are clicked in turn, and the busiest processes in each are listed below"></picture><br><b>History</b>: choose a time range and click any moment on the chart to see the busiest processes at that time</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/files-en-dark.svg"><img src="docs/images/features/files-en-light.svg" width="390" alt="A spreadsheet is dropped onto the window; a dialog lists Excel and Windows Explorer as using it, and one of them is ended"></picture><br><b>File locks</b>: drop a file or folder onto the window to list the processes using it</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/rules-en-dark.svg"><img src="docs/images/features/rules-en-light.svg" width="390" alt="HandBrake is right-clicked, its priority is set to Low, and then Efficiency mode is turned on"></picture><br><b>Context menu</b>: set priority, turn on Efficiency mode, or add a rule that applies at every start</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/ports-en-dark.svg"><img src="docs/images/features/ports-en-light.svg" width="390" alt="A search for 8080 on the Connections page finds the process listening on the port and the one connected to it, and the connection is closed"></picture><br><b>Connections and ports</b>: find connections and their processes by port, and close them</td>
-</tr>
-</table>
+### 🚀 Exclusive ArgusX enhancements
+
+> The features below are additions over upstream Argus. All screenshots use the built-in OLED pure black theme.
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>Scheduling, Job Quotas & 3-Step ProBalance</b><br>Control CPU affinity, CPU Sets, hard Job Object CPU/memory caps, conditional <code>when</code> rules, 4 profiles, lossless Game Mode rollback, Dry-Run simulation, and 3-step ProBalance restraint</td>
-<td width="50%" valign="top"><b>4-in-1 Deep Inspector & Memory / IFEO Guard</b><br>Inspect threads, loaded DLLs, virtual memory regions, and WCT wait chains (deadlock & hung-window detection), plus working-set trim, auto Memory Guard, and zero-overhead IFEO blocking</td>
+<td width="50%" valign="top"><img src="docs/images/features/governor-en.png" width="390" alt="Scheduler page: XLST-ACE coordination, profile slots, per-process rules and governance log"><br><b>Scheduler & Game Mode</b>: Four profile slots and per-process rules with priority, affinity, CPU Sets, efficiency mode, I/O and memory priority, hard Job Object CPU/memory caps, conditional delayed triggers, core isolation and affinity masks; three-stage ProBalance, lossless Game Mode rollback, dry-run mode and a governance log; detects XLST-ACE and yields or links to it to avoid conflicts.</td>
+<td width="50%" valign="top"><img src="docs/images/features/dpc-en.gif" width="390" alt="DPC latency page: live ISR, DPC, Timer DPC, Threaded DPC and scheduler wake latency"><br><b>DPC / ISR latency</b>: Pre-warms ETW tracing while the page is visible and shows live ISR, DPC, Timer DPC, Threaded DPC and scheduler wake latency; attributes events to drivers and routines with warning/critical thresholds, event statistics, history and DPC/Timer Fix shortcuts, and stops collecting when you leave.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>XLST-ACE Synergy & Anti-Conflict</b><br>Automatically detects live <code>XLST-ACE</code> instances, algorithmic core bindings, Core Isolation, Game Mode, and auto memory cleaning, yielding precedence on overlap with one-click linkage</td>
-<td width="50%" valign="top"><b>Instant DPC / ISR Latency & VRAM Diagnostics</b><br>Pre-warmed kernel interrupt/DPC tracing attributed per driver module, plus discrete/UMA-aware GPU VRAM diagnostics integrated with History charts</td>
+<td width="50%" valign="top"><img src="docs/images/features/vram-en.gif" width="390" alt="VRAM page: composition breakdown, trend chart and per-process trends and peaks"><br><b>VRAM diagnostics</b>: Adapts to discrete GPUs and shared integrated budgets, with VRAM composition breakdown, in-page trend with peak marker, per-process trend and peak (collapsed by default), safe VRAM release, pressure alerts and featured-process linkage.</td>
+<td width="50%" valign="top"><img src="docs/images/features/memory-en.gif" width="390" alt="Memory cleanup page: memory composition, cleanup presets, targets and Memory Guard"><br><b>Memory cleanup & Memory Guard</b>: Physical memory composition and reclaimable cache overview; gentle, deep, working-set-only and custom presets; per-item cleanup targets with risk labels; Memory Guard trims background working sets under sustained pressure, with level/timer auto-cleanup, a one-key release hotkey and XLST-ACE yielding.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>Services & 3-section Startup manager</b><br>Collapsible Logon / Services / Scheduled tasks sections covering 32/64-bit Run keys, Startup folders, packaged tasks, auto-start services (preserving delayed-auto), and missing-file checks</td>
-<td width="50%" valign="top"><b>Lightweight Win32 tray & OLED Black theme</b><br>Native Win32 tray icon and menu with live CPU usage; Light, Dark, and Pure Black OLED themes with Mica backdrop and 9 interface languages</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><b>Task Manager replacement & recovery</b><br>Can <a href="docs/architecture/task-manager.md">replace Windows Task Manager</a> (in Chinese) on <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd>, with missing-binary health checks and one-click repair</td>
-<td width="50%" valign="top"><b>Parameterized updates & on-demand privilege</b><br>Configure your own repository and Minisign public key in <code>resources/app.json</code> (offline when blank); run system-wide actions without elevating the UI via the privileged service</td>
+<td width="50%" valign="top"><img src="docs/images/features/memory-timing-en.png" width="390" alt="Memory timings page: clocks, timings, PMIC and module details"><br><b>Memory timings</b>: Reads DDR5 SPD/PMIC and AMD UMC data to show memory clock, FCLK/UCLK, primary and secondary timings, refresh and tertiary timings, PMIC voltage/current/power, DRAM and module details, and temperature status, with one-click refresh and raw data view.</td>
+<td width="50%" valign="top"><img src="docs/images/features/processes-en.gif" width="390" alt="Processes page: switching between apps, process tree and list views and searching"><br><b>Process management & four-in-one inspector</b>: Apps, process tree and list views; Windows/pinyin name sorting, browser child-process descriptions, multi-select and batch actions, end confirmation, Esc to minimize, up to 100 featured processes and a process treemap; the four-in-one inspector covers threads, DLL modules, virtual memory map and wait chains (deadlock/hung-window detection), plus working-set trimming and zero-overhead IFEO program blocking.</td>
 </tr>
 </table>
+
+### 🧩 More exclusive and enhanced capabilities
+
+<table>
+<tr>
+<td width="50%" valign="top"><b>Three-part startup manager</b><br>Startup apps, services and scheduled tasks in one place, covering 32/64-bit registry, startup folders, app packages, auto-start services (remembering the original start type across reboots) and scheduled tasks with trigger columns, plus missing-file detection and one-click repair.</td>
+<td width="50%" valign="top"><b>Services, connections & USB devices</b><br>Pinyin-initial jump in Services; find and disconnect connections by port; USB link speed and USB-bridged NVMe health in Disks.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Replace Task Manager</b><br>Replace the system Task Manager and respond to Ctrl+Shift+Esc, with protected-directory missing-file detection and one-click repair.</td>
+<td width="50%" valign="top"><b>Lightweight native tray & themes</b><br>Native Win32 tray icon with live CPU usage and context menu, optional hidden tray icon; light, dark, OLED pure black, Mica materials and 9 UI languages.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Configurable updates & on-demand privilege</b><br>Configure your own repository and Minisign public key in resources/app.json (fully offline when unset); enable the optional privileged service so the main UI can perform system-level actions without elevation.</td>
+<td width="50%" valign="top"><b>Refined details</b><br>Right-click rules and priority changes, multi-select and batch actions, browser child-process descriptions, end confirmation, Esc to minimize, service pinyin-initial search, up to 100 featured processes, process treemap, Windows/pinyin name sorting, hidden tray icon, scheduled-task trigger column and more.</td>
+</tr>
+</table>
+
+### 🪟 Core capabilities
+
+Processes, Performance, History, File locks, Connections, Services, Startup, Settings and About cover the essentials, with search, sorting, multi-select, batch actions, process-tree termination, light/dark/OLED pure black themes and 9 UI languages.
 
 ## 📦 Download
 

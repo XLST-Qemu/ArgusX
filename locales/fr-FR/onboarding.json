@@ -6,7 +6,7 @@
   "saveFailed": "Impossible d’enregistrer le paramètre : {error}",
   "welcome": {
     "title": "Bienvenue dans ArgusX",
-    "body": "ArgusX est un gestionnaire de tâches moderne pour Windows. Il affiche les processus, les performances, les services, les applications au démarrage et les connexions réseau, et conserve l’historique d’utilisation des ressources. Les étapes suivantes configurent les options essentielles. Chaque étape peut être ignorée et chaque réglage modifié ensuite dans les paramètres.",
+    "body": "ArgusX est un gestionnaire de tâches avancé pour Windows. En plus des processus, des performances, des services, des applications au démarrage et des connexions réseau, il intègre un planificateur, la surveillance de la latence DPC, le diagnostic VRAM, le nettoyage mémoire et les timings mémoire, et conserve l’historique d’utilisation des ressources. Les étapes suivantes configurent l’essentiel. Chaque étape peut être ignorée et chaque réglage modifié ensuite dans les paramètres.",
     "language": "Langue d’affichage"
   },
   "display": {
@@ -97,7 +97,8 @@
     "menu": "Faites un clic droit sur un processus pour le terminer, changer sa priorité, activer le mode d’efficacité ou ajouter une règle",
     "drop": "Déposez un fichier ou un dossier sur la fenêtre pour trouver les processus qui l’utilisent",
     "history": "La page Historique conserve l’utilisation des ressources et les processus les plus actifs à chaque instant",
-    "reopen": "Ce guide peut être rouvert à tout moment depuis la page À propos."
+    "reopen": "Ce guide peut être rouvert à tout moment depuis la page À propos.",
+    "enhanced": "Le planificateur, la latence DPC, la VRAM, le nettoyage mémoire et les timings mémoire sont accessibles directement depuis la barre de navigation"
   },
   "administrator": "Autoriser l’exécution automatique d’ArgusX en tant qu’administrateur pour gérer les processus et éléments de démarrage d’autres utilisateurs. Désactivé par défaut ; Windows demande une autorisation lors de la première activation."
 }

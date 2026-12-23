@@ -574,7 +574,7 @@
     }
   },
   "about": {
-    "tagline": "Ein schneller, moderner und informativer Task-Manager für Windows.",
+    "tagline": "Ein schneller, fokussierter Task-Manager für Windows mit integrierter Planungssteuerung, DPC-Latenz, VRAM, Speicherbereinigung und Speicher-Timings.",
     "admin": "Wird als Administrator ausgeführt.",
     "service": "Wird als Standardbenutzer ausgeführt. Der privilegierte Dienst ist verbunden und führt Aktionen aus, die Administratorrechte erfordern.",
     "standard": "Wird als Standardbenutzer ausgeführt. Informationen und Aktionen für einige Systemprozesse sind begrenzt.",

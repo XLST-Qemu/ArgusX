@@ -6,7 +6,7 @@
   "saveFailed": "No se pudo guardar la configuración: {error}",
   "welcome": {
     "title": "Bienvenido a ArgusX",
-    "body": "ArgusX es un administrador de tareas moderno para Windows. Muestra procesos, rendimiento, servicios, aplicaciones de inicio y conexiones de red, y conserva el historial de uso de recursos. Los siguientes pasos permiten configurar las opciones principales. Todos pueden omitirse y modificarse después en Configuración.",
+    "body": "ArgusX es un administrador de tareas avanzado para Windows. Además de procesos, rendimiento, servicios, aplicaciones de inicio y conexiones de red, incluye planificador, monitorización de latencia DPC, diagnóstico de VRAM, limpieza de memoria y tiempos de memoria, y conserva el historial de uso de recursos. Los siguientes pasos configuran lo esencial. Todos pueden omitirse y modificarse después en Configuración.",
     "language": "Idioma de la interfaz"
   },
   "display": {
@@ -97,7 +97,8 @@
     "menu": "Haga clic derecho en un proceso para finalizarlo, cambiar su prioridad, activar el modo de eficiencia o añadir una regla",
     "drop": "Arrastre un archivo o una carpeta a la ventana para encontrar los procesos que lo utilizan",
     "history": "Historial conserva el uso de recursos y los procesos más activos en cada momento",
-    "reopen": "Puede volver a abrir esta guía desde la página Acerca de."
+    "reopen": "Puede volver a abrir esta guía desde la página Acerca de.",
+    "enhanced": "El planificador, la latencia DPC, la VRAM, la limpieza de memoria y los tiempos de memoria están disponibles directamente en la barra de navegación"
   },
   "administrator": "Permitir que ArgusX se ejecute automáticamente como administrador para gestionar procesos y aplicaciones de inicio de otros usuarios. Está desactivado de forma predeterminada; Windows solicita autorización al activarlo por primera vez."
 }

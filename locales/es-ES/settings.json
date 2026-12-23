@@ -580,7 +580,7 @@
     }
   },
   "about": {
-    "tagline": "Un administrador de tareas para Windows rápido, moderno y con información detallada.",
+    "tagline": "Un administrador de tareas para Windows rápido y enfocado, con gobernanza de planificación, latencia DPC, VRAM, limpieza de memoria y tiempos de memoria integrados.",
     "admin": "Ejecutándose como administrador.",
     "service": "Ejecutándose como usuario estándar. El servicio privilegiado está conectado y realiza acciones que necesitan derechos de administrador.",
     "standard": "Ejecutándose como usuario estándar. La información y las acciones para algunos procesos del sistema son limitadas.",

@@ -4,7 +4,7 @@
 
 # ArgusX
 
-**Ein schneller, moderner und informativer Task-Manager für Windows**
+**Schneller, fokussierter, nativer Windows-Task-Manager für Power-User**
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [Español](README.es.md) · **Deutsch** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Français](README.fr.md) · [Русский](README.ru.md)
 
@@ -17,56 +17,53 @@
 
 <br>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-en-dark.png">
-  <img src="docs/images/screenshot-en-light.png" alt="Die Prozessseite von ArgusX mit alphabetisch sortierten Apps und deren Ressourcenverbrauch. Die Diagramme zeigen die letzte Minute der CPU-, Speicher-, Datenträger-, Netzwerk- und GPU-Auslastung.">
-</picture>
-
-<sub>© 2026 ArgusX contributors · Basierend auf <a href="https://github.com/Ray-lea/Argus">Argus</a> (© 2026 Argus contributors, AGPL-3.0-or-later)</sub>
+<img src="docs/images/screenshot-en-black.png" width="1000" alt="ArgusX-Prozessseite im OLED-Pure-Black-Design mit App-Gruppen, Ressourcenübersicht oben und Prozessdetails.">
 
 <br>
 
-ArgusX fragt die nativen Windows-APIs direkt über Rust ab. Die Oberfläche verwendet native Komponenten von GPUI Kit; die Diagramme bewegen sich flüssig mit der Bildwiederholrate des Displays. Namensgeber ist Argus Panoptes, der hundertäugige Riese aus der griechischen Mythologie.
-
-<a id="star-history"></a>
-
-<a id="features"></a>
+**ArgusX** ist ein nativer Windows-Task-Manager für schnelle, fokussierte Systemdiagnose und Prozesssteuerung, abgeleitet und weiterentwickelt vom Open-Source-Projekt [Argus](https://github.com/Ray-lea/Argus) (`AGPL-3.0-or-later`). In Rust direkt auf native Windows-APIs und GPUI-Kit-Komponenten aufgebaut, bleibt der Ressourcenverbrauch niedrig und die Bildrate hoch – ergänzt um Planungssteuerung, DPC/ISR-Latenzanalyse, VRAM-Diagnose, Speicherbereinigung und Speicherwächter, Speicher-Timings, XLST-ACE-Zusammenarbeit, einen 4-in-1-Prozessinspektor und einen dreiteiligen Autostart-Manager.
 
 ## ✨ Funktionen
 
-<table>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/processes-de-dark.svg"><img src="docs/images/features/processes-de-light.svg" width="390" alt="Die Seite Prozesse wechselt von der App-Ansicht zur Prozessstruktur; eine Suche nach code lässt Visual Studio Code und seine untergeordneten Prozesse übrig"></picture><br><b>Prozesse</b>: Ansicht nach App, als Prozessstruktur oder Liste; suchen, sortieren und ganze Strukturen beenden</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/performance-de-dark.svg"><img src="docs/images/features/performance-de-light.svg" width="390" alt="Die Seite Leistung zeigt Auslastung, Geschwindigkeit, Temperatur und Leistung der CPU mit einem Diagramm je P- und E-Kern"></picture><br><b>Leistung</b>: CPU-Last je Kern, Takt, Temperatur und Leistungsaufnahme sowie Arbeitsspeicher, Datenträger, Netzwerk und GPU</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/history-de-dark.svg"><img src="docs/images/features/history-de-light.svg" width="390" alt="Auf der Seite Verlauf wird in der Liste der Zeiträume „3 Tage“ gewählt, dann werden nacheinander zwei Abschnitte im Diagramm angeklickt; darunter erscheinen jeweils die aktivsten Prozesse"></picture><br><b>Verlauf</b>: nach Wahl des Zeitraums zeigt ein Klick auf einen Zeitpunkt im Diagramm die damals aktivsten Prozesse</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/files-de-dark.svg"><img src="docs/images/features/files-de-light.svg" width="390" alt="Nach dem Ziehen einer Tabelle auf das Fenster listet ein Dialog Excel und den Windows-Explorer als verwendende Prozesse auf; einer davon wird beendet"></picture><br><b>Dateisperren</b>: Datei oder Ordner auf das Fenster ziehen, um die verwendenden Prozesse aufzulisten</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/rules-de-dark.svg"><img src="docs/images/features/rules-de-light.svg" width="390" alt="Per Rechtsklick auf HandBrake wird die Priorität auf Niedrig gesetzt und danach der Effizienzmodus aktiviert"></picture><br><b>Kontextmenü</b>: Priorität festlegen, Effizienzmodus aktivieren oder eine Regel für jeden Start hinzufügen</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/ports-de-dark.svg"><img src="docs/images/features/ports-de-light.svg" width="390" alt="Eine Suche nach 8080 auf der Seite Verbindungen findet den Prozess, der den Port abhört, und den damit verbundenen Prozess; die Verbindung wird geschlossen"></picture><br><b>Verbindungen und Ports</b>: Verbindungen und ihre Prozesse nach Port finden und schließen</td>
-</tr>
-</table>
+### 🚀 ArgusX-eigene Erweiterungen
+
+> Die folgenden Funktionen erweitern das ursprüngliche Argus. Alle Screenshots zeigen das integrierte OLED-Pure-Black-Design (englische Oberfläche).
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>Dienste und Autostart-Apps</b><br>Dienste starten, beenden und löschen, den Starttyp ändern, Autostart-Apps aktivieren, deaktivieren oder löschen</td>
-<td width="50%" valign="top"><b>Infobereich und Anzeigen</b><br>Das Symbol im Infobereich zeigt die CPU-Auslastung live, Desktop- und Taskleistenanzeige halten Messwerte sichtbar; <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Esc</kbd> blendet das Fenster jederzeit ein oder aus</td>
+<td width="50%" valign="top"><img src="docs/images/features/governor-en.png" width="390" alt="Scheduler-Seite: XLST-ACE-Zusammenarbeit, Profilplätze, Prozessregeln und Governance-Protokoll"><br><b>Scheduler & Spielmodus</b>: Vier Profilplätze und prozessbezogene Regeln mit Priorität, Affinität, CPU Sets, Effizienzmodus, I/O- und Speicherpriorität, harten CPU-/Speicherobergrenzen per Job Object, bedingten verzögerten Auslösern, Kernisolierung und Affinitätsmasken; dreistufiges ProBalance, verlustfreier Spielmodus-Rollback, Dry-Run und Governance-Protokoll; erkennt XLST-ACE und tritt bei Konflikten zurück oder verknüpft sich per Klick.</td>
+<td width="50%" valign="top"><img src="docs/images/features/dpc-en.gif" width="390" alt="DPC-Latenzseite: Live-ISR, DPC, Timer DPC, Threaded DPC und Scheduler-Wake-Latenz"><br><b>DPC-/ISR-Latenz</b>: Wärmt ETW-Tracing automatisch vor, solange die Seite sichtbar ist, und zeigt ISR-, DPC-, Timer-DPC-, Threaded-DPC- und Scheduler-Wake-Latenzen in Echtzeit; Zuordnung zu Treibern und Routinen mit Warn-/Kritisch-Schwellen, Ereignisstatistik, Verlauf und DPC/Timer-Fix-Einstiegen; stoppt beim Verlassen der Seite.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>Task-Manager ersetzen</b><br>Kann den <a href="docs/architecture/task-manager.md">Windows-Task-Manager ersetzen</a> —Dokumentation auf Chinesisch— und auf <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd> öffnen; führt neue Aufgaben aus und startet den Windows-Explorer neu</td>
-<td width="50%" valign="top"><b>Oberfläche und Sprachen</b><br>Mica-Hintergrund, Akzentfarbe sowie helles oder dunkles Design folgen Windows; 9 Oberflächensprachen</td>
+<td width="50%" valign="top"><img src="docs/images/features/vram-en.gif" width="390" alt="VRAM-Seite: Aufschlüsselung, Trenddiagramm sowie Prozess-Trends und -Peaks"><br><b>VRAM-Diagnose</b>: Erkennt diskrete GPUs und gemeinsam genutzte Budgets integrierter GPUs, mit VRAM-Aufschlüsselung, Trend und Peak-Markierung auf der Seite, Prozess-Trend und -Peak (standardmäßig eingeklappt), sicherem VRAM-Freigeben, Druckwarnungen und Verknüpfung mit beobachteten Prozessen.</td>
+<td width="50%" valign="top"><img src="docs/images/features/memory-en.gif" width="390" alt="Speicherbereinigungsseite: Speicheraufbau, Presets, Ziele und Speicherwächter"><br><b>Speicherbereinigung & Speicherwächter</b>: Übersicht über physischen Speicher und rückgewinnbaren Cache; Presets „Sanft“, „Gründlich“, „Nur Working Set“ und „Benutzerdefiniert“; einzeln wählbare Bereinigungsziele mit Risikohinweisen; der Speicherwächter trimmt Hintergrund-Working-Sets bei anhaltender Belastung, mit Pegel-/Zeit-Automatik, Ein-Knopf-Hotkey und XLST-ACE-Rücksicht.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>Updates in der Anwendung</b><br>Stabile und Beta-Versionen, Download im Hintergrund, Änderungen in der Anwendung einsehbar</td>
-<td width="50%" valign="top"><b>Berechtigungen</b><br>Alle Prozesse sind mit Standardrechten sichtbar; privilegierter Dienst und Administratorstart sind optional</td>
+<td width="50%" valign="top"><img src="docs/images/features/memory-timing-en.png" width="390" alt="Speicher-Timing-Seite: Takte, Timings, PMIC und Moduldetails"><br><b>Speicher-Timings</b>: Liest DDR5-SPD/PMIC- und AMD-UMC-Daten und zeigt Speichertakt, FCLK/UCLK, Primär- und Sekundär-Timings, Refresh- und Tertiär-Timings, PMIC-Spannung/Strom/Leistung, DRAM- und Moduldetails sowie Temperaturstatus, mit Aktualisieren per Klick und Rohdatenansicht.</td>
+<td width="50%" valign="top"><img src="docs/images/features/processes-en.gif" width="390" alt="Prozessseite: Wechsel zwischen Apps, Prozessbaum und Liste sowie Suche"><br><b>Prozessverwaltung & 4-in-1-Inspektor</b>: App-, Prozessbaum- und Listenansicht; Namenssortierung nach Windows/pinyin, Beschreibungen von Browser-Unterprozessen, Mehrfachauswahl und Stapelaktionen, Bestätigung vor dem Beenden, Esc zum Minimieren, bis zu 100 beobachtete Prozesse und Prozess-Treemap; der 4-in-1-Inspektor zeigt Threads, DLL-Module, virtuelle Speicherzuordnung und Wait-Ketten (Deadlock-/hängende Fenster-Erkennung) sowie Working-Set-Trim und IFEO-Programmblockierung ohne Overhead.</td>
 </tr>
 </table>
 
-<sub>Aufgrund der Platz- und Bildformatgrenzen einer README sind die obigen Demos vereinfachte Nachzeichnungen der ArgusX-Oberfläche mit Beispielprozessen und -daten. Sie dienen nur zur Orientierung; maßgeblich ist die Anwendung selbst.</sub>
+### 🧩 Weitere exklusive und erweiterte Funktionen
 
-<a id="download"></a>
+<table>
+<tr>
+<td width="50%" valign="top"><b>Dreiteiliger Autostart-Manager</b><br>Anmeldeobjekte, Dienste und geplante Aufgaben an einem Ort – 32/64-Bit-Registry, Autostart-Ordner, App-Pakete, Autostart-Dienste (ursprünglicher Starttyp bleibt über Neustarts erhalten) und geplante Aufgaben mit Trigger-Spalte, plus Erkennung fehlender Dateien und Ein-Klick-Reparatur.</td>
+<td width="50%" valign="top"><b>Dienste, Verbindungen & USB-Geräte</b><br>Pinyin-Anfangsbuchstaben-Sprung bei Diensten; Verbindungen nach Port finden und trennen; USB-Verbindungsgeschwindigkeit und USB-gebundene NVMe-Gesundheit bei Datenträgern.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Task-Manager ersetzen</b><br>Ersetzt den System-Task-Manager und reagiert auf Ctrl+Shift+Esc, mit Erkennung fehlender Dateien im geschützten Verzeichnis und Ein-Klick-Reparatur.</td>
+<td width="50%" valign="top"><b>Leichtes natives Tray & Oberfläche</b><br>Natives Win32-Tray-Icon mit Live-CPU-Auslastung und Kontextmenü, optional ausblendbar; Hell, Dunkel, OLED-Pure-Black, Mica-Materialien und 9 Oberflächensprachen.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Konfigurierbare Updates & Bedarfsrechte</b><br>Eigenes Repository und Minisign-Public-Key in `resources/app.json` (vollständig offline, wenn leer); optionaler privilegierter Dienst erlaubt Systemaktionen ohne Rechteerhöhung der Hauptoberfläche.</td>
+<td width="50%" valign="top"><b>Feinheiten</b><br>Regeln und Prioritätsänderungen per Rechtsklick, Mehrfachauswahl und Stapelaktionen, Beschreibungen von Browser-Unterprozessen, Bestätigung vor dem Beenden, Esc zum Minimieren, Pinyin-Anfangsbuchstaben-Suche bei Diensten, bis zu 100 beobachtete Prozesse, Prozess-Treemap, Windows-/Pinyin-Sortierung, ausgeblendetes Tray-Icon, Trigger-Spalte geplanter Aufgaben u. a.</td>
+</tr>
+</table>
+
+### 🪟 Grundfunktionen
+
+Prozesse, Leistung, Verlauf, Dateisperren, Verbindungen, Dienste, Autostart, Einstellungen und Info decken die Grundlagen ab – mit Suche, Sortierung, Mehrfachauswahl, Stapelaktionen, Beenden von Prozessbäumen, Hell/Dunkel/OLED-Pure-Black und 9 Oberflächensprachen.
 
 ## 📦 Download
 

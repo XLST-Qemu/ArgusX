@@ -28,14 +28,28 @@ test("every demo draws in every README language from the locale strings, within 
   }
 });
 
-test("each README shows the demos of its own language, and the files exist", () => {
+test("each README shows the pure black theme screenshots and feature demos of its own language, and the files exist", () => {
   const files = { "zh-CN": "README.md", "zh-TW": "README.zh-TW.md", en: "README.en.md", es: "README.es.md", de: "README.de.md", ja: "README.ja.md", ko: "README.ko.md", fr: "README.fr.md", ru: "README.ru.md" };
+  const groups = {
+    "zh-CN": {
+      hero: "docs/images/screenshot-black.png",
+      assets: ["governor-zh-CN.png", "dpc-zh-CN.gif", "vram-zh-CN.gif", "memory-zh-CN.gif", "memory-timing-zh-CN.png", "processes-zh-CN.gif"],
+    },
+    en: {
+      hero: "docs/images/screenshot-en-black.png",
+      assets: ["governor-en.png", "dpc-en.gif", "vram-en.gif", "memory-en.gif", "memory-timing-en.png", "processes-en.gif"],
+    },
+  };
   for (const { lang } of languages) {
     const text = readFileSync(files[lang], "utf8");
-    for (const id of demos)
-      for (const theme of themes) {
-        assert.ok(text.includes(demoPath(id, lang, theme)), `${files[lang]} lacks ${demoPath(id, lang, theme)}`);
-        assert.ok(existsSync(demoPath(id, lang, theme)), `${demoPath(id, lang, theme)} is missing: run node scripts/readme-features.mjs`);
-      }
+    const group = groups[lang === "zh-TW" ? "zh-CN" : lang] ?? groups.en;
+    assert.ok(text.includes(group.hero), `${files[lang]} lacks ${group.hero}`);
+    assert.ok(existsSync(group.hero), `${group.hero} is missing`);
+    assert.doesNotMatch(text, /screenshot-(?:dark|light)\.png/, `${files[lang]} still uses the old hero screenshots`);
+    for (const asset of group.assets) {
+      const path = `docs/images/features/${asset}`;
+      assert.ok(text.includes(path), `${files[lang]} lacks ${path}`);
+      assert.ok(existsSync(path), `${path} is missing`);
+    }
   }
 });

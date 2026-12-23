@@ -4,7 +4,7 @@
 
 # ArgusX
 
-**快速、現代、資訊豐富的 Windows 工作管理員**
+**快速、純粹、面向進階使用者的原生 Windows 工作管理員**
 
 [简体中文](README.md) · **繁體中文** · [English](README.en.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Français](README.fr.md) · [Русский](README.ru.md)
 
@@ -17,52 +17,53 @@
 
 <br>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-dark.png">
-  <img src="docs/images/screenshot-light.png" alt="ArgusX 處理程序頁，依名稱遞增排序的應用程式及其資源使用量。上方折線顯示最近一分鐘的 CPU、記憶體、磁碟、網路與 GPU 負載。">
-</picture>
+<img src="docs/images/screenshot-black.png" width="1000" alt="ArgusX 處理程序頁（OLED 純黑主題），顯示依應用程式分組的處理程序、頂部資源概覽與處理程序詳細資料。">
 
-預覽圖為簡體中文介面。
+<br>
 
-ArgusX 以 Rust 直接呼叫 Windows 原生介面，使用 GPUI Kit 原生元件建構介面，圖表折線隨螢幕更新率連續移動。專案名稱取自希臘神話中的百眼巨人阿爾戈斯（Argus Panoptes）。
-
-<a id="features"></a>
+**ArgusX** 是一款專注於純粹、極速系統診斷與處理程序管理體驗的原生 Windows 工作管理員，基於開源專案 [Argus](https://github.com/Ray-lea/Argus)（`AGPL-3.0-or-later`）精簡與演進而來。ArgusX 以 Rust 直接呼叫 Windows 原生介面，並以 GPUI Kit 原生元件建構介面，在維持低開銷與高幀率的同時，內建排程治理、DPC／ISR 延遲分析、VRAM 專項、記憶體清理與記憶體衛士、記憶體時序、XLST-ACE 協同、四合一深度檢視與三段式啟動項目管理等進階工具。
 
 ## ✨ 功能
 
-<table>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/processes-zh-TW-dark.svg"><img src="docs/images/features/processes-zh-TW-light.svg" width="390" alt="處理程序頁從依應用程式檢視切換到處理程序樹，再搜尋 code，篩選出 Visual Studio Code 及其子處理程序"></picture><br><b>處理程序</b>：依應用程式、處理程序樹或清單檢視，支援搜尋、排序與結束處理程序樹</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/performance-zh-TW-dark.svg"><img src="docs/images/features/performance-zh-TW-light.svg" width="390" alt="效能頁顯示 CPU 使用率、速度、溫度與功耗，以及每個效能核心與效率核心的折線"></picture><br><b>效能</b>：CPU 各核心、時脈、溫度與功耗，以及記憶體、磁碟、網路與 GPU</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/history-zh-TW-dark.svg"><img src="docs/images/features/history-zh-TW-light.svg" width="390" alt="在歷程記錄頁的時間範圍清單中選擇 3 天，再先後按一下折線上的兩個時段，下方列出各時段最忙碌的處理程序"></picture><br><b>歷程記錄</b>：選擇時間範圍後按一下折線上的任意時刻，檢視當時最忙碌的處理程序</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/files-zh-TW-dark.svg"><img src="docs/images/features/files-zh-TW-light.svg" width="390" alt="將試算表檔案拖放至視窗後，對話方塊列出使用它的 Excel 與檔案總管，並結束其中一個處理程序"></picture><br><b>檔案使用狀況</b>：將檔案或資料夾拖放至視窗，列出使用它的處理程序</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/rules-zh-TW-dark.svg"><img src="docs/images/features/rules-zh-TW-light.svg" width="390" alt="以滑鼠右鍵按一下 HandBrake，將優先順序設為低，再開啟效率模式"></picture><br><b>快顯功能表</b>：設定優先順序、開啟效率模式，或新增規則於每次啟動時套用</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/ports-zh-TW-dark.svg"><img src="docs/images/features/ports-zh-TW-light.svg" width="390" alt="在連線頁搜尋 8080，找到接聽與連線該連接埠的處理程序，並中斷連線"></picture><br><b>連線與連接埠</b>：依連接埠尋找連線及所屬處理程序，可直接中斷</td>
-</tr>
-</table>
+### 🚀 ArgusX 獨有增強
+
+> 以下功能為 ArgusX 在 Argus 之上的增強，截圖均為軟體內建的 OLED 純黑主題（介面為簡體中文）。
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>服務與啟動項目</b><br>啟動、停止或刪除服務並修改啟動類型，啟用、停用或刪除啟動項目</td>
-<td width="50%" valign="top"><b>系統匣與監控</b><br>系統匣圖示即時顯示 CPU 使用率，桌面監控與工作列監控常駐顯示讀數；<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Esc</kbd> 隨時顯示或隱藏視窗</td>
+<td width="50%" valign="top"><img src="docs/images/features/governor-zh-CN.png" width="390" alt="排程器頁面：XLST-ACE 協同、設定槽位、依處理程序規則與治理記錄"><br><b>排程器與遊戲模式</b>：4 套設定槽位與依處理程序規則，支援優先順序、親和性、CPU Sets、效率模式、IO／記憶體優先順序、Job Object 硬性 CPU／記憶體配額、條件延遲觸發、核心隔離與綁核遮罩；內建三級階梯 ProBalance、遊戲模式無損回滾、預演模式與治理記錄，並自動偵測 XLST-ACE 執行狀態，遇衝突自動讓權或一鍵聯動。</td>
+<td width="50%" valign="top"><img src="docs/images/features/dpc-zh-CN.gif" width="390" alt="DPC 延遲頁面：即時 ISR、DPC、Timer DPC、Threaded DPC 與排程器喚醒延遲"><br><b>DPC / ISR 延遲</b>：可見期間自動預熱 ETW 追蹤，即時呈現 ISR、DPC、Timer DPC、Threaded DPC 與排程器喚醒延遲；依驅動程式與常式歸因，提供警告／嚴重閾值、事件統計、歷史回溯與 DPC/Timer Fix 最佳化入口，離開頁面即停止擷取。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>取代工作管理員</b><br>可<a href="docs/architecture/task-manager.md">取代 Windows 工作管理員</a>並回應 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd>（連結文件為簡體中文）；可執行新工作、重新啟動檔案總管</td>
-<td width="50%" valign="top"><b>外觀與語言</b><br>Mica 材質，跟隨系統強調色與淺色、深色佈景主題；支援 9 種介面語言</td>
+<td width="50%" valign="top"><img src="docs/images/features/vram-zh-CN.gif" width="390" alt="VRAM 頁面：構成拆解、趨勢曲線與每處理程序趨勢及峰值"><br><b>VRAM 專項</b>：自適應識別獨立顯卡與內顯共享預算，提供 VRAM 構成拆解、頁內趨勢與峰值標記、每處理程序趨勢與峰值（預設摺疊）、安全釋放 VRAM、VRAM 壓力提醒，並與關注處理程序聯動。</td>
+<td width="50%" valign="top"><img src="docs/images/features/memory-zh-CN.gif" width="390" alt="記憶體清理頁面：記憶體構成、清理預設、清理項目與記憶體衛士"><br><b>記憶體清理與記憶體衛士</b>：實體記憶體構成與可回收快取概覽，溫和／深度／僅工作集／自訂預設，清理項目逐項可控並標註風險；記憶體衛士在持續高佔用時自動修剪背景工作集，支援水位／定時自動清理、快速鍵一鍵釋放與 XLST-ACE 讓權。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>應用程式內更新</b><br>穩定版與測試版通道，背景下載，可檢視更新內容</td>
-<td width="50%" valign="top"><b>權限</b><br>以標準權限即可檢視全部處理程序；特殊權限服務與系統管理員執行可依需要開啟</td>
+<td width="50%" valign="top"><img src="docs/images/features/memory-timing-zh-CN.png" width="390" alt="記憶體時序頁面：頻率、時序小參、PMIC 與模組資訊"><br><b>記憶體時序</b>：讀取 DDR5 SPD／PMIC 與 AMD UMC 資訊，展示記憶體頻率、FCLK／UCLK、主時序與小參、刷新與第三時序、PMIC 電壓／電流／功率、顆粒與模組資訊及溫度狀態，支援一鍵重新整理與原始資料檢視。</td>
+<td width="50%" valign="top"><img src="docs/images/features/processes-zh-CN.gif" width="390" alt="處理程序頁面：依應用程式、處理程序樹與清單切換並搜尋處理程序"><br><b>處理程序管理與四合一深度檢視</b>：依應用程式／處理程序樹／清單檢視，支援 Windows／拼音名稱排序、瀏覽器子處理程序描述、多選與批次操作、結束前確認、Esc 最小化、關注處理程序最多 100 項與處理程序分布矩形樹圖；四合一深度檢視可查看執行緒、DLL 模組、虛擬記憶體對應與同步鎖等待鏈（死鎖／懸置視窗偵測），並支援工作集修剪與 IFEO 零開銷程式攔截。</td>
 </tr>
 </table>
 
-<sub>© 2026 ArgusX contributors · 基於 <a href="https://github.com/Ray-lea/Argus">Argus</a>（© 2026 Argus contributors，AGPL-3.0-or-later）</sub>
+### 🧩 更多獨有與增強能力
 
-<a id="download"></a>
+<table>
+<tr>
+<td width="50%" valign="top"><b>三段式啟動項目與排程工作</b><br>依登入項目／服務／排程工作分類，涵蓋 32/64 位元登錄檔、啟動資料夾、應用程式套件、自啟服務（跨重啟記憶原啟動類型）與排程工作（含觸發程序欄），支援遺失檔案偵測與一鍵修復。</td>
+<td width="50%" valign="top"><b>服務、連線與 USB 裝置</b><br>服務頁支援拼音首字母定位；連線頁依連接埠尋找並中斷連線；磁碟頁顯示 USB 連線速率與 USB 橋接 NVMe 健康資訊。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>取代系統工作管理員</b><br>可取代系統工作管理員並回應 Ctrl+Shift+Esc，支援受保護目錄單一檔案遺失偵測與一鍵修復。</td>
+<td width="50%" valign="top"><b>輕量原生系統匣與外觀</b><br>原生 Win32 系統匣圖示即時顯示 CPU 佔用並支援右鍵選單，可隱藏系統匣圖示；提供淺色、深色、OLED 純黑、Mica 材質與 9 種介面語言。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>可設定更新與按需權限</b><br>透過 resources/app.json 設定自有儲存庫與 Minisign 公鑰，未設定時完全離線；啟用可選特權服務後，主介面無需提權即可執行系統級操作。</td>
+<td width="50%" valign="top"><b>細節體驗</b><br>處理程序右鍵規則與優先順序調整、多選與批次操作、瀏覽器子處理程序描述、結束前確認、Esc 最小化、服務拼音首字母定位、關注處理程序最多 100 項、處理程序分布矩形樹圖、名稱排序（Windows／拼音）、隱藏系統匣圖示與排程工作觸發程序欄等。</td>
+</tr>
+</table>
+
+### 🪟 基礎能力
+
+處理程序、效能、歷史回溯、檔案佔用、連線與連接埠、服務、啟動項目、設定與關於等基礎頁面一應俱全，支援搜尋、排序、多選、批次操作、結束處理程序樹、淺色／深色／OLED 純黑主題與 9 種介面語言。
 
 ## 📦 下載
 

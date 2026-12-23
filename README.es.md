@@ -4,7 +4,7 @@
 
 # ArgusX
 
-**Un administrador de tareas para Windows rápido, moderno y con información detallada**
+**Administrador de tareas nativo de Windows rápido, enfocado y para usuarios avanzados**
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · **Español** · [Deutsch](README.de.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Français](README.fr.md) · [Русский](README.ru.md)
 
@@ -17,56 +17,53 @@
 
 <br>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-en-dark.png">
-  <img src="docs/images/screenshot-en-light.png" alt="Página Procesos de ArgusX, con las aplicaciones ordenadas por nombre y su uso de recursos. Los gráficos muestran el último minuto de actividad de CPU, memoria, disco, red y GPU.">
-</picture>
-
-<sub>© 2026 ArgusX contributors · Basado en <a href="https://github.com/Ray-lea/Argus">Argus</a> (© 2026 Argus contributors, AGPL-3.0-or-later)</sub>
+<img src="docs/images/screenshot-en-black.png" width="1000" alt="Página de procesos de ArgusX con el tema OLED negro puro, grupos de aplicaciones, resumen de recursos superior y detalles del proceso.">
 
 <br>
 
-ArgusX consulta directamente las API nativas de Windows mediante Rust. Su interfaz utiliza componentes nativos de GPUI Kit y gráficos que se desplazan con fluidez a la frecuencia de actualización de la pantalla. El nombre procede de Argos Panoptes, el gigante de cien ojos de la mitología griega.
-
-<a id="star-history"></a>
-
-<a id="features"></a>
+**ArgusX** es un administrador de tareas nativo de Windows centrado en diagnóstico del sistema y control de procesos rápido y depurado, derivado y evolucionado del proyecto de código abierto [Argus](https://github.com/Ray-lea/Argus) (`AGPL-3.0-or-later`). Construido en Rust sobre API nativas de Windows y componentes nativos de GPUI Kit, mantiene bajo consumo y altas tasas de fotogramas mientras añade gobernanza de planificación, análisis de latencia DPC/ISR, diagnóstico de VRAM, limpieza y guardia de memoria, tiempos de memoria, coordinación con XLST-ACE, un inspector de procesos 4 en 1 y un gestor de inicio en tres secciones.
 
 ## ✨ Funciones
 
-<table>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/processes-es-dark.svg"><img src="docs/images/features/processes-es-light.svg" width="390" alt="La página Procesos pasa de la vista de aplicaciones al árbol de procesos; después, una búsqueda de code deja Visual Studio Code y sus procesos secundarios"></picture><br><b>Procesos</b>: vistas por aplicación, árbol de procesos o lista; buscar, ordenar y finalizar árboles completos</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/performance-es-dark.svg"><img src="docs/images/features/performance-es-light.svg" width="390" alt="La página Rendimiento muestra el uso, la velocidad, la temperatura y la potencia de la CPU, con un gráfico por cada núcleo P y E"></picture><br><b>Rendimiento</b>: carga por núcleo, velocidad, temperatura y potencia de la CPU, además de memoria, discos, red y GPU</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/history-es-dark.svg"><img src="docs/images/features/history-es-light.svg" width="390" alt="En la página Historial se elige 3 días en la lista de intervalos y luego se hace clic en dos periodos del gráfico; debajo aparecen los procesos más ocupados de cada uno"></picture><br><b>Historial</b>: tras elegir un intervalo, al hacer clic en un momento del gráfico se muestran los procesos más ocupados</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/files-es-dark.svg"><img src="docs/images/features/files-es-light.svg" width="390" alt="Al arrastrar una hoja de cálculo a la ventana, un cuadro de diálogo indica que la utilizan Excel y el Explorador de Windows, y se finaliza uno de ellos"></picture><br><b>Archivos en uso</b>: al arrastrar un archivo o carpeta a la ventana se muestran los procesos que lo utilizan</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/rules-es-dark.svg"><img src="docs/images/features/rules-es-light.svg" width="390" alt="Se hace clic con el botón derecho en HandBrake, se establece la prioridad Baja y se activa el modo de eficiencia"></picture><br><b>Menú contextual</b>: establecer la prioridad, activar el modo de eficiencia o añadir una regla para cada inicio</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/ports-es-dark.svg"><img src="docs/images/features/ports-es-light.svg" width="390" alt="Una búsqueda de 8080 en la página Conexiones encuentra el proceso que escucha en el puerto y el que está conectado a él, y se cierra la conexión"></picture><br><b>Conexiones y puertos</b>: buscar conexiones y sus procesos por puerto, y cerrarlas</td>
-</tr>
-</table>
+### 🚀 Mejoras exclusivas de ArgusX
+
+> Las funciones siguientes son añadidos sobre Argus. Todas las capturas usan el tema OLED negro puro integrado (interfaz en inglés).
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>Servicios y aplicaciones de inicio</b><br>Iniciar, detener y eliminar servicios, cambiar su tipo de inicio, y activar, desactivar o eliminar aplicaciones de inicio</td>
-<td width="50%" valign="top"><b>Bandeja y monitores</b><br>El icono de la bandeja muestra el uso de CPU en tiempo real, y los monitores de escritorio y de la barra de tareas mantienen las lecturas a la vista; <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Esc</kbd> muestra u oculta la ventana</td>
+<td width="50%" valign="top"><img src="docs/images/features/governor-en.png" width="390" alt="Página del planificador: coordinación con XLST-ACE, perfiles, reglas por proceso y registro de gobernanza"><br><b>Planificador y modo juego</b>: Cuatro ranuras de perfil y reglas por proceso con prioridad, afinidad, CPU Sets, modo eficiencia, prioridad de E/S y memoria, límites estrictos de CPU/memoria por Job Object, disparadores condicionales retardados, aislamiento de núcleos y máscaras de afinidad; ProBalance de tres niveles, reversión sin pérdidas del modo juego, modo simulación y registro de gobernanza; detecta XLST-ACE y le cede el control o se enlaza con un clic para evitar conflictos.</td>
+<td width="50%" valign="top"><img src="docs/images/features/dpc-en.gif" width="390" alt="Página de latencia DPC: ISR, DPC, Timer DPC, Threaded DPC y latencia de activación del planificador en vivo"><br><b>Latencia DPC / ISR</b>: Precalienta el seguimiento ETW mientras la página está visible y muestra en vivo latencias de ISR, DPC, Timer DPC, Threaded DPC y activación del planificador; atribuye eventos a controladores y rutinas con umbrales de aviso/crítico, estadísticas, historial y accesos a DPC/Timer Fix, y deja de recopilar al salir.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>Sustitución del Administrador de tareas</b><br>Puede <a href="docs/architecture/task-manager.md">sustituir el Administrador de tareas de Windows</a> —documentación en chino— y abrirse con <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd>; ejecuta tareas nuevas y reinicia el Explorador de Windows</td>
-<td width="50%" valign="top"><b>Aspecto e idiomas</b><br>Fondo Mica, color de énfasis y tema claro u oscuro según Windows; 9 idiomas de interfaz</td>
+<td width="50%" valign="top"><img src="docs/images/features/vram-en.gif" width="390" alt="Página de VRAM: desglose, gráfico de tendencia y tendencias y picos por proceso"><br><b>Diagnóstico de VRAM</b>: Se adapta a GPU dedicadas y presupuestos compartidos de GPU integradas, con desglose de VRAM, tendencia en la página y marca de pico, tendencia y pico por proceso (plegados por defecto), liberación segura de VRAM, avisos de presión y vínculo con procesos destacados.</td>
+<td width="50%" valign="top"><img src="docs/images/features/memory-en.gif" width="390" alt="Página de limpieza de memoria: composición, preajustes, objetivos y guardia de memoria"><br><b>Limpieza y guardia de memoria</b>: Resumen de memoria física y caché recuperable; preajustes suave, profundo, solo conjunto de trabajo y personalizado; objetivos de limpieza por elemento con etiquetas de riesgo; la guardia de memoria recorta conjuntos de trabajo en segundo plano bajo presión sostenida, con limpieza automática por nivel/temporizador, atajo de liberación y cesión a XLST-ACE.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>Actualizaciones integradas</b><br>Canales Estable y Beta, descarga en segundo plano y notas de la versión en la aplicación</td>
-<td width="50%" valign="top"><b>Permisos</b><br>Todos los procesos son visibles con una cuenta estándar; el servicio privilegiado y el inicio como administrador son opcionales</td>
+<td width="50%" valign="top"><img src="docs/images/features/memory-timing-en.png" width="390" alt="Página de tiempos de memoria: frecuencias, timings, PMIC y módulos"><br><b>Tiempos de memoria</b>: Lee SPD/PMIC DDR5 y datos UMC de AMD para mostrar frecuencia de memoria, FCLK/UCLK, tiempos primarios y secundarios, refresco y terciarios, voltaje/corriente/potencia del PMIC, detalles de DRAM y módulo, y estado de temperatura, con actualización y vista de datos sin procesar.</td>
+<td width="50%" valign="top"><img src="docs/images/features/processes-en.gif" width="390" alt="Página de procesos: cambio entre aplicaciones, árbol de procesos y lista, y búsqueda"><br><b>Gestión de procesos e inspector 4 en 1</b>: Vistas de aplicaciones, árbol de procesos y lista; ordenación por nombre Windows/pinyin, descripciones de subprocesos de navegador, selección múltiple y acciones en lote, confirmación antes de finalizar, Esc para minimizar, hasta 100 procesos destacados y mapa de árbol de procesos; el inspector 4 en 1 cubre hilos, módulos DLL, mapa de memoria virtual y cadenas de espera (detección de bloqueos/ventanas colgadas), además de recorte de conjunto de trabajo y bloqueo de programas IFEO sin sobrecarga.</td>
 </tr>
 </table>
 
-<sub>Debido a las limitaciones de espacio y de formato de imagen de un README, las demostraciones anteriores son recreaciones simplificadas de la interfaz de ArgusX con procesos y datos de ejemplo. Son solo orientativas; la aplicación real es la referencia.</sub>
+### 🧩 Más funciones exclusivas y mejoradas
 
-<a id="download"></a>
+<table>
+<tr>
+<td width="50%" valign="top"><b>Gestor de inicio en tres secciones</b><br>Aplicaciones de inicio, servicios y tareas programadas en un solo lugar, cubriendo registro de 32/64 bits, carpetas de inicio, paquetes de aplicaciones, servicios de autoinicio (recordando el tipo de inicio original entre reinicios) y tareas programadas con columna de desencadenadores, además de detección de archivos faltantes y reparación con un clic.</td>
+<td width="50%" valign="top"><b>Servicios, conexiones y dispositivos USB</b><br>Salto por inicial pinyin en Servicios; buscar y desconectar conexiones por puerto; velocidad de enlace USB y salud de NVMe puenteado por USB en Discos.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Reemplazar el Administrador de tareas</b><br>Reemplaza el Administrador de tareas del sistema y responde a Ctrl+Shift+Esc, con detección de archivos faltantes en directorios protegidos y reparación con un clic.</td>
+<td width="50%" valign="top"><b>Bandeja nativa ligera y apariencia</b><br>Icono nativo Win32 en la bandeja con uso de CPU en vivo y menú contextual, opción de ocultarlo; temas claro, oscuro, OLED negro puro, materiales Mica y 9 idiomas de interfaz.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Actualizaciones configurables y privilegios a demanda</b><br>Configura tu propio repositorio y clave pública Minisign en `resources/app.json` (totalmente sin conexión si está vacío); el servicio privilegiado opcional permite acciones del sistema sin elevar la interfaz principal.</td>
+<td width="50%" valign="top"><b>Detalles refinados</b><br>Reglas y cambios de prioridad con clic derecho, selección múltiple y acciones en lote, descripciones de subprocesos de navegador, confirmación antes de finalizar, Esc para minimizar, búsqueda por inicial pinyin en servicios, hasta 100 procesos destacados, mapa de árbol de procesos, ordenación Windows/pinyin, icono de bandeja oculto, columna de desencadenadores de tareas programadas y más.</td>
+</tr>
+</table>
+
+### 🪟 Capacidades básicas
+
+Procesos, Rendimiento, Historial, Bloqueos de archivos, Conexiones, Servicios, Inicio, Configuración y Acerca de cubren lo esencial, con búsqueda, ordenación, selección múltiple, acciones en lote, cierre de árboles de procesos, temas claro/oscuro/OLED negro puro y 9 idiomas de interfaz.
 
 ## 📦 Descarga
 

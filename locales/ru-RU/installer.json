@@ -1,6 +1,6 @@
 {
   "ArgusFace": "Segoe UI",
-  "ArgusTagline": "Быстрый, современный и информативный диспетчер задач Windows",
+  "ArgusTagline": "Быстрый и сосредоточенный диспетчер задач Windows со встроенными средствами планирования и памяти",
   "ArgusVersion": "Версия {version}",
   "ArgusUpgradeFrom": "Обновление с {oldVersion} до {version}",
   "ArgusSameVersion": "Установлена версия {oldVersion}. Повторная установка обновит или восстановит файлы программы.",

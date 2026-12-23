@@ -1,7 +1,7 @@
 {
   "ArgusFace": "Microsoft YaHei UI",
   "appRunning": "{product} 正在运行，请关闭后重试。",
-  "ArgusTagline": "快速、现代、信息丰富的 Windows 任务管理器",
+  "ArgusTagline": "快速、纯粹的 Windows 任务管理器，内置调度与内存治理",
   "ArgusVersion": "版本 {version}",
   "ArgusUpgradeFrom": "将从版本 {oldVersion} 升级到 {version}",
   "ArgusSameVersion": "已安装版本 {oldVersion}，重新安装可更新或修复程序文件",

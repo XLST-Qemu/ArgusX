@@ -1,6 +1,6 @@
 {
   "ArgusFace": "Yu Gothic UI",
-  "ArgusTagline": "高速でモダンな、情報豊富な Windows タスク マネージャー",
+  "ArgusTagline": "高速で無駄のない Windows タスク マネージャー。スケジューリングとメモリ管理を搭載",
   "ArgusVersion": "バージョン {version}",
   "ArgusUpgradeFrom": "{oldVersion} から {version} に更新します",
   "ArgusSameVersion": "バージョン {oldVersion} がインストールされています。再インストールすると、プログラムファイルを更新または修復できます。",

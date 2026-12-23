@@ -6,7 +6,7 @@
   "saveFailed": "Die Einstellung konnte nicht gespeichert werden: {error}",
   "welcome": {
     "title": "Willkommen bei ArgusX",
-    "body": "ArgusX ist ein moderner Task-Manager für Windows. Er zeigt Prozesse, Leistung, Dienste, Autostart-Apps und Netzwerkverbindungen an und zeichnet die Ressourcennutzung auf. Die folgenden Schritte richten die wichtigsten Optionen ein. Jeder Schritt kann übersprungen und jede Einstellung später geändert werden.",
+    "body": "ArgusX ist ein fortgeschrittener Task-Manager für Windows. Neben Prozessen, Leistung, Diensten, Autostart-Apps und Netzwerkverbindungen bietet er einen Scheduler, DPC-Latenzüberwachung, VRAM-Diagnose, Speicherbereinigung und Speicher-Timings und zeichnet die Ressourcennutzung auf. Die folgenden Schritte richten das Wichtigste ein. Jeder Schritt kann übersprungen und jede Einstellung später geändert werden.",
     "language": "Anzeigesprache"
   },
   "display": {
@@ -97,7 +97,8 @@
     "menu": "Ein Rechtsklick auf einen Prozess bietet Beenden, Priorität, Effizienzmodus und Regeln an",
     "drop": "Eine Datei oder einen Ordner auf das Fenster ziehen, um die verwendenden Prozesse zu finden",
     "history": "Der Verlauf enthält die Ressourcennutzung und die jeweils aktivsten Prozesse",
-    "reopen": "Diese Einführung lässt sich jederzeit auf der Seite Info erneut öffnen."
+    "reopen": "Diese Einführung lässt sich jederzeit auf der Seite Info erneut öffnen.",
+    "enhanced": "Scheduler, DPC-Latenz, VRAM, Speicherbereinigung und Speicher-Timings sind direkt über die Navigationsleiste erreichbar"
   },
   "administrator": "ArgusX automatisch als Administrator ausführen, um Prozesse und Autostart-Einträge anderer Benutzer zu verwalten. Standardmäßig deaktiviert; bei der ersten Aktivierung fordert Windows eine Freigabe an."
 }

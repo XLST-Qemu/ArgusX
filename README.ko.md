@@ -4,7 +4,7 @@
 
 # ArgusX
 
-**빠르고 현대적이며 다양한 정보를 한눈에 보여 주는 Windows 작업 관리자**
+**빠르고 군더더기 없이, 고급 사용자를 위한 네이티브 Windows 작업 관리자**
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [日本語](README.ja.md) · **한국어** · [Français](README.fr.md) · [Русский](README.ru.md)
 
@@ -17,56 +17,53 @@
 
 <br>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-en-dark.png">
-  <img src="docs/images/screenshot-en-light.png" alt="앱을 이름순으로 정렬한 ArgusX 프로세스 페이지. 각 프로세스의 리소스 사용량과 최근 1분간의 CPU, 메모리, 디스크, 네트워크, GPU 그래프를 표시합니다.">
-</picture>
-
-<sub>© 2026 ArgusX contributors · <a href="https://github.com/Ray-lea/Argus">Argus</a>(© 2026 Argus contributors, AGPL-3.0-or-later) 기반 파생 프로젝트</sub>
+<img src="docs/images/screenshot-en-black.png" width="1000" alt="OLED 순수 검정 테마의 ArgusX 프로세스 페이지. 앱별 그룹, 상단 리소스 개요, 프로세스 세부 정보 표시.">
 
 <br>
 
-ArgusX는 Rust에서 Windows 네이티브 API를 직접 호출하고 GPUI Kit 네이티브 구성 요소로 인터페이스를 그립니다. 그래프 곡선은 디스플레이 주사율에 맞춰 끊김 없이 흐릅니다. 프로젝트 이름은 그리스 신화에 등장하는 눈이 백 개 달린 거인 아르고스 판옵테스(Argus Panoptes)에서 따왔습니다.
-
-<a id="star-history"></a>
-
-<a id="features"></a>
+**ArgusX**는 순수하고 빠른 시스템 진단과 프로세스 관리에 집중한 네이티브 Windows 작업 관리자로, 오픈 소스 [Argus](https://github.com/Ray-lea/Argus)(`AGPL-3.0-or-later`)에서 파생·발전했습니다. Rust로 Windows 네이티브 API를 직접 호출하고 GPUI Kit 네이티브 컴포넌트로 구축했으며, 낮은 오버헤드와 높은 프레임률을 유지하면서 스케줄러 제어, DPC/ISR 지연 분석, VRAM 진단, 메모리 정리와 메모리 가드, 메모리 타이밍, XLST-ACE 연동, 4-in-1 프로세스 인스펙터, 3단계 시작 프로그램 관리를 제공합니다.
 
 ## ✨ 주요 기능
 
-<table>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/processes-ko-dark.svg"><img src="docs/images/features/processes-ko-light.svg" width="390" alt="프로세스 페이지에서 앱별 보기를 프로세스 트리로 전환한 뒤 code를 검색해 Visual Studio Code와 자식 프로세스만 남깁니다"></picture><br><b>프로세스</b>: 앱별, 프로세스 트리 또는 목록으로 보기, 검색·정렬 및 프로세스 트리 전체 끝내기 지원</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/performance-ko-dark.svg"><img src="docs/images/features/performance-ko-light.svg" width="390" alt="성능 페이지에서 CPU 사용률, 속도, 온도, 소비 전력과 각 P 코어 및 E 코어별 그래프를 표시합니다"></picture><br><b>성능</b>: CPU 코어별 부하, 클럭, 온도, 소비 전력과 메모리, 디스크, 네트워크, GPU 모니터링</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/history-ko-dark.svg"><img src="docs/images/features/history-ko-light.svg" width="390" alt="기록 페이지의 시간 범위 목록에서 3일을 선택한 뒤 그래프 위의 두 구간을 차례로 클릭해 각 구간에서 가장 바빴던 프로세스를 아래에 표시합니다"></picture><br><b>기록 조회</b>: 시간 범위를 고른 뒤 그래프의 원하는 시점을 클릭해 당시 리소스를 가장 많이 사용한 프로세스 확인</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/files-ko-dark.svg"><img src="docs/images/features/files-ko-light.svg" width="390" alt="스프레드시트 파일을 창에 끌어다 놓으면 Excel과 Windows 탐색기가 사용 중임을 대화 상자에 표시하고 그중 하나를 끝냅니다"></picture><br><b>파일 사용 확인</b>: 파일이나 폴더를 창에 끌어다 놓아 해당 경로를 사용 중인 프로세스 조회</td>
-</tr>
-<tr>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/rules-ko-dark.svg"><img src="docs/images/features/rules-ko-light.svg" width="390" alt="HandBrake를 오른쪽 클릭해 우선 순위를 낮음으로 설정한 뒤 효율성 모드를 켭니다"></picture><br><b>바로 가기 메뉴</b>: 우선 순위 설정, 효율성 모드 켜기, 시작할 때마다 자동 적용되는 규칙 추가</td>
-<td width="50%" valign="top"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/features/ports-ko-dark.svg"><img src="docs/images/features/ports-ko-light.svg" width="390" alt="연결 페이지에서 8080을 검색해 포트를 수신 대기 중인 프로세스와 연결된 프로세스를 찾고 연결을 끊습니다"></picture><br><b>연결 및 포트</b>: 포트 번호로 연결과 소유 프로세스를 찾고 바로 연결 끊기</td>
-</tr>
-</table>
+### 🚀 ArgusX만의 강화 기능
+
+> 아래 기능은 Argus 대비 ArgusX의 추가·강화 기능입니다. 모든 스크린샷은 내장 OLED 순수 검정 테마로 촬영했으며, UI는 영어입니다.
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>서비스 및 시작 프로그램</b><br>서비스 시작·중지·삭제 및 시작 유형 변경, 시작 프로그램 사용·사용 안 함·삭제</td>
-<td width="50%" valign="top"><b>시스템 트레이 및 모니터</b><br>트레이 아이콘에 실시간 CPU 사용률을 표시하고 데스크톱·작업 표시줄 모니터에 측정값을 상시 표시. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Esc</kbd>로 언제든 창 표시·숨기기</td>
+<td width="50%" valign="top"><img src="docs/images/features/governor-en.png" width="390" alt="스케줄러 페이지: XLST-ACE 연동, 프로필 슬롯, 프로세스별 규칙 및 거버넌스 로그"><br><b>스케줄러 및 게임 모드</b>: 4개의 프로필 슬롯과 프로세스별 규칙(우선순위, 선호도, CPU Sets, 효율 모드, I/O·메모리 우선순위, Job Object 하드 CPU/메모리 상한, 조건부 지연 트리거, 코어 격리와 선호도 마스크). 3단계 ProBalance, 게임 모드 무손실 롤백, 드라이런, 거버넌스 로그를 제공하며 XLST-ACE를 감지해 충돌 시 양보하거나 원클릭으로 연동합니다.</td>
+<td width="50%" valign="top"><img src="docs/images/features/dpc-en.gif" width="390" alt="DPC 지연 페이지: 실시간 ISR, DPC, Timer DPC, Threaded DPC 및 스케줄러 웨이크 지연"><br><b>DPC / ISR 지연</b>: 페이지가 보이는 동안 ETW 추적을 자동 예열하고 ISR, DPC, Timer DPC, Threaded DPC, 스케줄러 웨이크 지연을 실시간 표시합니다. 드라이버·루틴별 원인 귀속, 경고/심각 임계값, 이벤트 통계, 기록, DPC/Timer Fix 바로가기를 제공하며 페이지를 떠나면 수집을 중지합니다.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>작업 관리자 대체</b><br><a href="docs/architecture/task-manager.md">Windows 작업 관리자 대체</a>(문서는 중국어) 후 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd>로 열기, 새 작업 실행 및 Windows 탐색기 다시 시작</td>
-<td width="50%" valign="top"><b>모양 및 언어</b><br>Mica 배경, 시스템 강조색과 밝은·어두운 테마 연동, 9개 인터페이스 언어 지원</td>
+<td width="50%" valign="top"><img src="docs/images/features/vram-en.gif" width="390" alt="VRAM 페이지: 구성 분석, 추세 그래프, 프로세스별 추세 및 피크"><br><b>VRAM 진단</b>: 외장 GPU와 통합 GPU 공유 예산을 자동으로 파악하고 VRAM 구성 분석, 페이지 내 추세와 피크 표시, 프로세스별 추세·피크(기본 접힘), 안전한 VRAM 해제, 압박 알림, 관심 프로세스 연동을 제공합니다.</td>
+<td width="50%" valign="top"><img src="docs/images/features/memory-en.gif" width="390" alt="메모리 정리 페이지: 메모리 구성, 정리 프리셋, 정리 항목 및 메모리 가드"><br><b>메모리 정리 및 메모리 가드</b>: 물리 메모리 구성과 회수 가능 캐시 개요, 완만/심층/작업 집합만/사용자 지정 프리셋, 항목별 정리 대상과 위험 표시. 메모리 가드는 지속적인 고사용 시 백그라운드 작업 집합을 자동으로 트림하며, 수위/타이머 자동 정리, 단축키 원키 해제, XLST-ACE 양보를 지원합니다.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><b>앱 내 업데이트</b><br>안정 버전과 베타 채널, 백그라운드 다운로드, 앱 내 업데이트 내역 확인</td>
-<td width="50%" valign="top"><b>권한</b><br>표준 사용자 권한으로 모든 프로세스 확인 가능, 특권 서비스와 관리자 권한 실행은 선택 사항</td>
+<td width="50%" valign="top"><img src="docs/images/features/memory-timing-en.png" width="390" alt="메모리 타이밍 페이지: 주파수, 타이밍, PMIC 및 모듈 정보"><br><b>메모리 타이밍</b>: DDR5 SPD/PMIC와 AMD UMC 정보를 읽어 메모리 주파수, FCLK/UCLK, 기본·보조 타이밍, 리프레시·3차 타이밍, PMIC 전압/전류/전력, DRAM·모듈 정보, 온도 상태를 표시하며 원클릭 새로고침과 원시 데이터 보기를 제공합니다.</td>
+<td width="50%" valign="top"><img src="docs/images/features/processes-en.gif" width="390" alt="프로세스 페이지: 앱, 프로세스 트리, 목록 보기 전환 및 검색"><br><b>프로세스 관리 및 4-in-1 인스펙터</b>: 앱/프로세스 트리/목록 보기, Windows/병음 이름 정렬, 브라우저 자식 프로세스 설명, 다중 선택과 일괄 작업, 종료 전 확인, Esc 최소화, 최대 100개 관심 프로세스, 프로세스 트리맵. 4-in-1 인스펙터에서 스레드, DLL 모듈, 가상 메모리 매핑, 대기 체인(교착/멈춘 창 감지)을 확인하고 작업 집합 트림과 IFEO 무오버헤드 프로그램 차단을 지원합니다.</td>
 </tr>
 </table>
 
-<sub>README의 공간과 이미지 형식 제약으로 인해 위 데모는 프로그램 화면을 바탕으로 단순화해 다시 그린 예시이며, 표시된 프로세스와 데이터는 참고용 가상 값입니다. 실제 화면과 기능은 프로그램을 기준으로 합니다.</sub>
+### 🧩 더 많은 독점·강화 기능
 
-<a id="download"></a>
+<table>
+<tr>
+<td width="50%" valign="top"><b>3단계 시작 프로그램 관리</b><br>로그인 항목·서비스·예약 작업을 한곳에서 관리. 32/64비트 레지스트리, 시작 폴더, 앱 패키지, 자동 시작 서비스(재부팅 후 원래 시작 유형 기억), 트리거 열이 있는 예약 작업을 지원하며 누락 파일 감지와 원클릭 복구를 제공합니다.</td>
+<td width="50%" valign="top"><b>서비스·연결·USB 장치</b><br>서비스 페이지 병음 머리글 점프, 연결 페이지 포트 검색·연결 끊기, 디스크 페이지 USB 연결 속도와 USB 브리지 NVMe 상태.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>작업 관리자 교체</b><br>시스템 작업 관리자를 교체하고 Ctrl+Shift+Esc에 응답하며 보호 디렉터리의 단일 파일 누락 감지와 원클릭 복구를 지원합니다.</td>
+<td width="50%" valign="top"><b>경량 네이티브 트레이 및 외관</b><br>CPU 사용량을 실시간 표시하는 네이티브 Win32 트레이 아이콘과 오른쪽 클릭 메뉴, 트레이 아이콘 숨기기, 라이트/다크/OLED 순수 검정, Mica 소재, 9개 UI 언어.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>구성 가능한 업데이트 및 선택적 권한</b><br>`resources/app.json`에서 자체 저장소와 Minisign 공개 키를 설정(미설정 시 완전 오프라인). 선택적 권한 서비스를 켜면 기본 UI를 승격하지 않고 시스템 작업을 수행합니다.</td>
+<td width="50%" valign="top"><b>세부 개선</b><br>오른쪽 클릭 규칙·우선순위 변경, 다중 선택과 일괄 작업, 브라우저 자식 프로세스 설명, 종료 전 확인, Esc 최소화, 서비스 병음 머리글 검색, 최대 100개 관심 프로세스, 프로세스 트리맵, Windows/병음 이름 정렬, 트레이 아이콘 숨기기, 예약 작업 트리거 열 등.</td>
+</tr>
+</table>
+
+### 🪟 기본 기능
+
+프로세스, 성능, 기록, 파일 잠금, 연결, 서비스, 시작 프로그램, 설정, 정보 페이지가 기본 기능을 제공하며 검색, 정렬, 다중 선택, 일괄 작업, 프로세스 트리 종료, 라이트/다크/OLED 순수 검정 테마, 9개 UI 언어를 지원합니다.
 
 ## 📦 다운로드
 
