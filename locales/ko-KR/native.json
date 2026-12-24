@@ -35,7 +35,11 @@
     "show": "ArgusX 표시",
     "quit": "종료",
     "update": "{version} 버전으로 업데이트…",
-    "tooltip": "CPU {cpu}%  메모리 {memory}%"
+    "tooltip": "CPU {cpu}%  메모리 {memory}%",
+    "menu": {
+      "top": "사용량 상위",
+      "cpuDetail": "커널 {kernel}%"
+    }
   },
   "startup": {
     "managed": "이 앱에서는 시작 작업을 직접 변경할 수 없습니다.",

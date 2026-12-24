@@ -126,14 +126,14 @@ fn programs_run_from_the_heaviest_down_and_areas_add_up() {
         process(13, 4, "asleep.exe", 0., 0),
     ]);
     let (programs, neutral) = drawn(&machine, Metric::Cpu, &View::default());
-    // Programs are grouped by image, heaviest first.
-    assert_eq!(programs.iter().map(|p| p.1).collect::<Vec<_>>(), [9., 5., 1.]);
+    // A program is one app row: its headless helper runs under the editor.
+    assert_eq!(programs.iter().map(|p| p.1).collect::<Vec<_>>(), [10., 5.]);
     assert_eq!(sum(&programs, &neutral), 100.);
 
     let (programs, neutral) = drawn(&machine, Metric::Memory, &View::default());
     assert_eq!(
         programs.iter().map(|p| p.1).collect::<Vec<_>>(),
-        [200., 100., 50.]
+        [200., 150.]
     );
     assert_eq!(weight(&neutral, Share::Unattributed), Some(250.));
     assert_eq!(weight(&neutral, Share::Idle), Some(400.));
@@ -144,15 +144,15 @@ fn programs_run_from_the_heaviest_down_and_areas_add_up() {
 fn each_block_is_a_row_of_the_apps_view() {
     let sessions = [session(1, "alice"), session(2, "bob")];
     let users = UserGroups::new(&sessions);
-    let packaged = |pid, session_id| ProcessRow {
+    let packaged = |pid, ppid, session_id| ProcessRow {
         session_id,
-        ..process(pid, 4, "app.exe", 5., 50)
+        ..process(pid, ppid, "app.exe", 5., 50)
     };
     let machine = snapshot(vec![
-        packaged(10, 1),
-        packaged(11, 1),
-        packaged(12, 2),
-        packaged(13, 2),
+        packaged(10, 4, 1),
+        packaged(11, 10, 1),
+        packaged(12, 4, 2),
+        packaged(13, 12, 2),
         process(20, 4, "tool.exe", 2., 20),
     ]);
     for view in [
@@ -208,9 +208,9 @@ fn a_search_leaves_the_rest_in_a_block_of_its_own() {
     };
     let (all, _) = drawn(&machine, Metric::Cpu, &View::default());
     let (programs, neutral) = drawn(&machine, Metric::Cpu, &view);
-    assert_eq!(programs, [all[2].clone()]);
-    assert_eq!(programs[0].1, 5.);
-    assert_eq!(weight(&neutral, Share::Filtered), Some(35.));
+    assert_eq!(programs, [all[1].clone()]);
+    assert_eq!(programs[0].1, 15.);
+    assert_eq!(weight(&neutral, Share::Filtered), Some(25.));
     assert_eq!(weight(&neutral, Share::Idle), Some(60.));
 }
 

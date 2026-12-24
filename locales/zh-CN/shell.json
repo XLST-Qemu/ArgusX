@@ -94,6 +94,9 @@
     },
     "list": {
       "label": "列表"
+    },
+    "map": {
+      "label": "分布"
     }
   },
   "status": {

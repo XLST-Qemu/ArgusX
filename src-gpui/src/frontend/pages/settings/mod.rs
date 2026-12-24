@@ -391,6 +391,7 @@ impl Desktop {
                     vec![close_to_tray],
                 ));
                 cards.push(self.tray_page_setting(cx));
+                cards.push(self.tray_menu_setting(cx));
                 cards.push(self.tray_visible_setting(settings, window, cx));
                 cards.push(self.tray_icon_setting(settings, cx));
             }

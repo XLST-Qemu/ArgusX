@@ -59,6 +59,8 @@ pub struct AppMeta {
     pub name: Option<Arc<str>>,
     /// The manifest's `Executable`, lowercase with backslashes, relative to the package.
     executable: Option<Box<str>>,
+    /// `VisualElements` does not set `AppListEntry="none"`: Start lists the app.
+    pub listed: bool,
 }
 
 impl AppMeta {
@@ -83,8 +85,10 @@ pub(crate) fn resolve(identity: &Identity) -> AppMeta {
         return AppMeta::default();
     };
     let app = identity.aumid.split_once('!').map_or("", |(_, app)| app);
+    let application = application(&identity.full_name, app).unwrap_or_default();
     AppMeta {
-        executable: executable(&identity.full_name, app),
+        executable: application.executable,
+        listed: application.listed,
         name: Some(name.into()),
     }
 }
@@ -111,7 +115,17 @@ fn attribute(node: &IXmlNode, name: &str) -> String {
 }
 
 /// `Executable` of the app `app` in the package's manifest.
-fn executable(full_name: &str, app: &str) -> Option<Box<str>> {
+/// What a package's manifest says of one of its apps.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Application {
+    /// `Executable`, lowercase with backslashes.
+    executable: Option<Box<str>>,
+    /// `VisualElements` does not set `AppListEntry="none"`.
+    listed: bool,
+}
+
+/// The app `app` in the package's manifest.
+fn application(full_name: &str, app: &str) -> Option<Application> {
     let name = wide(full_name);
     let mut path = vec![0u16; 512];
     let mut length = path.len() as u32;
@@ -147,12 +161,24 @@ fn executable(full_name: &str, app: &str) -> Option<Box<str>> {
             "/*[local-name()='Package']/*[local-name()='Applications']/*[local-name()='Application']",
         ))
         .ok()?;
-    let executable = apps
-        .into_iter()
-        .find(|node| attribute(node, "Id") == app)
-        .map(|node| attribute(&node, "Executable"))?;
-    let executable = executable.trim().replace('/', "\\").to_lowercase();
-    (!executable.is_empty()).then(|| executable.into())
+    let node = apps.into_iter().find(|node| attribute(node, "Id") == app)?;
+    let executable = attribute(&node, "Executable")
+        .trim()
+        .replace('/', "\\")
+        .to_lowercase();
+    // `uap:VisualElements` in today's manifests, `VisualElements` in older ones.
+    let listed = node
+        .SelectSingleNode(&HSTRING::from("*[local-name()='VisualElements']"))
+        .ok()
+        .is_some_and(|visual| {
+            !attribute(&visual, "AppListEntry")
+                .trim()
+                .eq_ignore_ascii_case("none")
+        });
+    Some(Application {
+        executable: (!executable.is_empty()).then(|| executable.into()),
+        listed,
+    })
 }
 
 #[cfg(test)]
@@ -164,6 +190,7 @@ mod tests {
         let app = AppMeta {
             name: Some("App".into()),
             executable: Some(r"app\main.exe".into()),
+            listed: true,
         };
         let root = r"C:\Program Files\WindowsApps\Example_1.0.0.0_x64__abc";
         let named = |path: &str| app.name_for(Some(path)).is_some();
@@ -176,6 +203,7 @@ mod tests {
         let unnamed = AppMeta {
             name: None,
             executable: Some("main.exe".into()),
+            listed: false,
         };
         assert!(unnamed.name_for(Some(r"C:\main.exe")).is_none());
     }

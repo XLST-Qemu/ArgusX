@@ -39,6 +39,7 @@ mod test_control;
 mod treemap;
 mod theme;
 mod tips;
+mod tray_menu;
 mod type_search;
 mod units;
 mod users;
@@ -486,7 +487,15 @@ impl Desktop {
             .get::<Vec<String>>(model::USER_FOLDS, vec![])
             .into_iter()
             .collect();
-        let view = prefs.get("view", "apps".into());
+        let view: String = prefs.get("view", "apps".into());
+        // This build offers the app and list views only: a view saved by
+        // another build falls back to apps.
+        #[cfg(feature = "taskmgr-special")]
+        let view: String = if matches!(view.as_str(), "apps" | "list") {
+            view
+        } else {
+            "apps".to_owned()
+        };
         let connection_view = prefs.get("connectionView", "list".into());
         let connection_folds: HashSet<String> = prefs
             .get::<Vec<String>>("openedConnectionApps", vec![])
@@ -625,7 +634,6 @@ impl Desktop {
                 memory_timing: Default::default(),
                 governor_scroll: ScrollHandle::new(),
                 governor_events_scroll: ScrollHandle::new(),
-                xlst_expanded: false,
                 hundred_place: Rc::default(),
             },
             charts: state::ChartRuntime {

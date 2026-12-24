@@ -11,12 +11,14 @@ use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+mod app_keys;
 mod core_grid;
 mod process_rows;
 mod process_tree;
 mod sensor_layout;
 mod timeline;
 mod user_groups;
+pub use app_keys::{AppKeys, lead_order};
 pub use core_grid::{CoreArrangement, CoreCaption, CoreGrid, core_grid_columns};
 pub use process_rows::{process_rows, scoped_key, split_scope, summarize_services};
 pub use process_tree::tree_parents;
@@ -281,6 +283,28 @@ pub enum SectionKind {
 }
 
 impl SectionKind {
+    /// The category a row of these processes goes under when the list is
+    /// sorted by name, as Task Manager files it: an app if any is one
+    /// (`ProcessRow::in_apps`); Windows if every process but the WebView2
+    /// an app started is one Task Manager lists as Windows'
+    /// (`ProcessRow::windows_core`); otherwise background.
+    pub fn of<'a>(members: impl IntoIterator<Item = &'a ProcessRow>) -> Self {
+        let mut windows = None;
+        for p in members {
+            if p.in_apps() {
+                return Self::Apps;
+            }
+            if p.web_view.is_none() {
+                windows = Some(windows.unwrap_or(true) && p.windows_core);
+            }
+        }
+        if windows == Some(true) {
+            Self::Windows
+        } else {
+            Self::Background
+        }
+    }
+
     pub const fn key(self) -> &'static str {
         match self {
             Self::Apps => "apps",
@@ -1007,21 +1031,21 @@ mod tests {
 
     #[test]
     fn power_sums_over_an_app_and_sorts_by_the_level_it_shows() {
-        let process = |pid: u64, name: &str, power: f64, trend: Value| {
+        let process = |pid: u64, ppid: u64, name: &str, power: f64, trend: Value| {
             proc_from(
-                json!({"pid":pid,"createTime":pid,"name":name,"path":format!("C:/{name}"),
+                json!({"pid":pid,"ppid":ppid,"createTime":pid,"name":name,"path":format!("C:/{name}"),
                 "power":power,"powerTrend":trend}),
             )
         };
         let processes = vec![
-            // Two "low" processes: together "moderate".
-            process(1, "app.exe", 0.2, json!(0.2)),
-            process(2, "app.exe", 0.2, Value::Null),
+            // Two "low" processes of one app: together "moderate".
+            process(1, 0, "app.exe", 0.2, json!(0.2)),
+            process(2, 1, "app.exe", 0.2, Value::Null),
             // The same level as the app sorts by name; a higher estimate
             // within that level does not come first.
-            process(3, "b.exe", 0.7, json!(0.05)),
-            process(4, "c.exe", 2.5, json!(3.0)),
-            process(5, "d.exe", 0.0, Value::Null),
+            process(3, 0, "b.exe", 0.7, json!(0.05)),
+            process(4, 0, "c.exe", 2.5, json!(3.0)),
+            process(5, 0, "d.exe", 0.0, Value::Null),
         ];
         let rows = rows_of(&processes, "list", "", "power", true, &HashMap::new());
         assert_eq!(pids(&rows), [4, 3, 1, 2, 5]);
@@ -1110,7 +1134,7 @@ mod tests {
     fn optional_process_columns_keep_instance_identity_and_group_resource_totals() {
         let processes = procs_from(&[
             json!({"pid":1,"ppid":9,"sessionId":1,"basePriority":8,"createTime":100,"name":"sample.exe","path":"C:/sample.exe","company":"Example","version":"1.0","architecture":"x64","elevated":false,"commandLine":"sample.exe --one","workingSet":1000,"cpuUserTime":200,"ioReadTotal":400,"virtualSize":2_199_023_255_552u64,"peakWorkingSet":3000,"gpuDedicated":0,"gpuShared":null}),
-            json!({"pid":2,"ppid":9,"sessionId":1,"basePriority":8,"createTime":200,"name":"sample.exe","path":"C:/sample.exe","company":"Example","version":"1.0","architecture":"x64","elevated":true,"commandLine":"sample.exe --two","workingSet":2000,"cpuUserTime":300,"ioReadTotal":600,"virtualSize":2_199_023_255_552u64,"peakWorkingSet":4000,"gpuDedicated":4096,"gpuShared":2048}),
+            json!({"pid":2,"ppid":1,"sessionId":1,"basePriority":8,"createTime":200,"name":"sample.exe","path":"C:/sample.exe","company":"Example","version":"1.0","architecture":"x64","elevated":true,"commandLine":"sample.exe --two","workingSet":2000,"cpuUserTime":300,"ioReadTotal":600,"virtualSize":2_199_023_255_552u64,"peakWorkingSet":4000,"gpuDedicated":4096,"gpuShared":2048}),
         ]);
         let rows = rows_of(&processes, "apps", "", "workingSet", true, &HashMap::new());
         assert_eq!(rows.len(), 1);
@@ -1507,10 +1531,10 @@ mod tests {
     fn expanded_members_sort_by_their_displayed_names() {
         let processes = procs_from(&[
             json!({"pid":1,"createTime":1,"name":"zeta.exe","description":"Product","path":"C:/App.exe"}),
-            json!({"pid":2,"createTime":2,"name":"alpha.exe","description":"Product","path":"C:/App.exe"}),
+            json!({"pid":2,"ppid":1,"createTime":2,"name":"alpha.exe","description":"Product","path":"C:/App.exe"}),
         ]);
         let empty = HashSet::new();
-        let expanded = HashSet::from([application_key(&processes[0])]);
+        let expanded = HashSet::from([AppKeys::of(&processes).get(0).to_owned()]);
         let rows = process_rows(
             &snap_of(processes),
             ProcessOptions {
@@ -1540,10 +1564,10 @@ mod tests {
     fn expanded_apps_distinguish_members_and_bound_gpu_totals() {
         let processes = procs_from(&[
             json!({"pid":1,"createTime":1,"name":"app.exe","description":"Product","path":"C:/app.exe","gpu":70,"gpuEngine":"GPU 0 - 3D","gpuEngines":[{"id":"1:0:0","name":"GPU 0 - 3D","util":70}]}),
-            json!({"pid":2,"createTime":2,"name":"app.exe","description":"Product","path":"C:/app.exe","gpu":50,"gpuEngine":"GPU 0 - 3D","gpuEngines":[{"id":"1:0:0","name":"GPU 0 - 3D","util":50}]}),
+            json!({"pid":2,"ppid":1,"createTime":2,"name":"app.exe","description":"Product","path":"C:/app.exe","gpu":50,"gpuEngine":"GPU 0 - 3D","gpuEngines":[{"id":"1:0:0","name":"GPU 0 - 3D","util":50}]}),
         ]);
         let empty = HashSet::new();
-        let expanded = HashSet::from([application_key(&processes[0])]);
+        let expanded = HashSet::from([AppKeys::of(&processes).get(0).to_owned()]);
         let rows = process_rows(
             &snap_of(processes),
             ProcessOptions {
@@ -1573,9 +1597,9 @@ mod tests {
     }
     #[test]
     fn app_groups_and_headings_take_the_busiest_physical_engine() {
-        let process = |pid: u64, path: &str, engines: Value| {
+        let process = |pid: u64, ppid: u64, path: &str, engines: Value| {
             proc_from(
-                json!({"pid":pid,"createTime":pid,"name":"app.exe","description":"Product","path":path,
+                json!({"pid":pid,"ppid":ppid,"createTime":pid,"name":"app.exe","description":"Product","path":path,
                 "gpu":values(&engines).iter().map(|e| number(e, "util")).fold(0., f64::max),
                 "gpuEngines":engines}),
             )
@@ -1583,16 +1607,19 @@ mod tests {
         let processes = vec![
             process(
                 1,
+                0,
                 "C:/a.exe",
                 json!([{"id":"1:0:0","name":"GPU 0 - 3D","util":40}]),
             ),
             process(
                 2,
+                1,
                 "C:/a.exe",
                 json!([{"id":"2:0:3","name":"GPU 1 - Video Decode","util":35}]),
             ),
             process(
                 3,
+                0,
                 "C:/b.exe",
                 json!([{"id":"1:0:0","name":"GPU 0 - 3D","util":30}]),
             ),
@@ -1650,7 +1677,7 @@ mod tests {
     fn searching_a_group_member_reveals_the_matching_instance() {
         let processes = procs_from(&[
             json!({"pid":10,"createTime":1,"name":"app.exe","path":"C:/app.exe"}),
-            json!({"pid":42,"createTime":2,"name":"app.exe","path":"C:/app.exe"}),
+            json!({"pid":42,"ppid":10,"createTime":2,"name":"app.exe","path":"C:/app.exe"}),
         ]);
         let empty = HashSet::new();
         let rows = process_rows(
@@ -1775,7 +1802,7 @@ mod tests {
     fn stale_process_readings_keep_identity_and_independent_counters() {
         let processes = procs_from(&[
             json!({"pid":1,"ppid":9,"createTime":1,"name":"app.exe","path":"C:/app.exe","cpu":30,"privateWs":1000,"ioRead":100,"gpu":20,"netReceived":1000,"stale":true}),
-            json!({"pid":2,"ppid":9,"createTime":2,"name":"app.exe","path":"C:/app.exe","cpu":10,"privateWs":500,"ioRead":200,"gpu":5,"netReceived":500}),
+            json!({"pid":2,"ppid":1,"createTime":2,"name":"app.exe","path":"C:/app.exe","cpu":10,"privateWs":500,"ioRead":200,"gpu":5,"netReceived":500}),
         ]);
         let row = Row::process_row(snap_of(processes.clone()), 0, 0);
         assert_eq!(row.metric(col("pid")), Some(1.));
@@ -1986,7 +2013,7 @@ mod tests {
     const MB: u64 = 1 << 20;
     fn user_processes() -> Vec<ProcessRow> {
         procs_from(&[
-            json!({"pid":4,"ppid":0,"sessionId":0,"createTime":1,"name":"System","windowsProcess":true,"cpu":1,"privateWs":100 * MB}),
+            json!({"pid":4,"ppid":0,"sessionId":0,"createTime":1,"name":"System","windowsProcess":true,"windowsCore":true,"cpu":1,"privateWs":100 * MB}),
             json!({"pid":10,"ppid":4,"sessionId":0,"createTime":2,"name":"service.exe","path":"C:/svc/service.exe","cpu":2,"privateWs":200 * MB}),
             json!({"pid":20,"ppid":10,"sessionId":1,"createTime":3,"name":"editor.exe","path":"C:/app/editor.exe","appWindow":true,"cpu":30,"privateWs":3000 * MB}),
             json!({"pid":21,"ppid":20,"sessionId":1,"createTime":4,"name":"editor.exe","path":"C:/app/editor.exe","cpu":5,"privateWs":500 * MB}),
@@ -2311,21 +2338,19 @@ mod tests {
             .iter()
             .filter(|row| row.section.is_none() && row.member_count() == 2)
             .collect();
-        let app = application_key(&processes[2]);
+        // Each user's app is that user's own tree, so the rows keep their own keys.
+        let (alice, bob) = ("g:tree:20:3", "g:tree:30:6");
         assert_eq!(
             apps.iter().map(|row| row.key.clone()).collect::<Vec<_>>(),
             [
-                scoped_key(&app, "user:pc\\alice"),
-                scoped_key(&app, "user:pc\\bob")
+                scoped_key(alice, "user:pc\\alice"),
+                scoped_key(bob, "user:pc\\bob")
             ]
         );
         assert_eq!(apps[0].metric(col("cpu")), Some(35.));
         assert_eq!(apps[1].metric(col("cpu")), Some(15.));
-        assert_eq!(
-            split_scope(&apps[1].key),
-            (app.as_str(), Some("user:pc\\bob"))
-        );
-        assert_eq!(split_scope(&app), (app.as_str(), None));
+        assert_eq!(split_scope(&apps[1].key), (bob, Some("user:pc\\bob")));
+        assert_eq!(split_scope(alice), (alice, None));
         let mut keys: Vec<&str> = rows.iter().map(|row| row.key.as_str()).collect();
         keys.sort_unstable();
         keys.dedup();

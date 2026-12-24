@@ -76,6 +76,12 @@
       "desc": "Lorsqu’il est masqué, ArgusX continue d’enregistrer l’historique et d’appliquer les règles.",
       "error": "Impossible d’enregistrer le paramètre : {error}"
     },
+    "trayMenu": {
+      "title": "Menu de la zone de notification",
+      "desc": "Ce qu'ouvre un clic droit sur l'icône de la zone de notification. Complet affiche les relevés, les processus les plus actifs et les actions ; Compact n'affiche que les relevés et les actions.",
+      "full": "Complet",
+      "compact": "Compact"
+    },
     "trayIcon": {
       "title": "Icône de la zone de notification",
       "desc": "Tendance affiche les dernières mesures du CPU en colonnes, Part allume une grille de points selon l’utilisation actuelle et Chiffre affiche le pourcentage ; les trois passent à l’ambre à partir de 80 %.",
@@ -589,6 +595,9 @@
     "quit": "Quitter ArgusX",
     "support": "Projet et support",
     "links": {
+      "author": {
+        "title": "Page de l’auteur"
+      },
       "repository": {
         "title": "Dépôt GitHub",
         "issues": "Signalements",

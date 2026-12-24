@@ -186,8 +186,10 @@ impl Desktop {
                 .iter()
                 .enumerate()
                 .filter(|(_, (page, _))| {
+                    // Settings stays in the rail's bottom corner, outside the fold.
                     self.nav.more_expanded
                         || *page == self.nav.page
+                        || *page == "settings"
                         || matches!(
                             *page,
                             "processes" | "performance" | "services" | "startup" | "history"
@@ -1068,23 +1070,28 @@ impl Desktop {
         // (`NativeTable::header_filter`).
         let row = match self.nav.page.as_str() {
             "processes" => {
-                // Icons only: the names are in the tooltips.
-                let views = [
+                // Icons only: the names are in the tooltips. This build
+                // leaves out the tree and the distribution view.
+                let mut modes = vec![
                     ("apps", "AppsIcon"),
                     ("tree", "TreeIcon"),
                     ("list", "ListIcon"),
                     ("map", "ColumnsIcon"),
-                ]
-                .into_iter()
-                .map(|(mode, glyph)| {
-                    (
-                        String::new(),
-                        Some(glyph),
-                        FrontendAction::View(mode.into()),
-                        self.process.view == mode,
-                    )
-                })
-                .collect();
+                ];
+                if cfg!(feature = "taskmgr-special") {
+                    modes.retain(|(mode, _)| !matches!(*mode, "tree" | "map"));
+                }
+                let views = modes
+                    .into_iter()
+                    .map(|(mode, glyph)| {
+                        (
+                            String::new(),
+                            Some(glyph),
+                            FrontendAction::View(mode.into()),
+                            self.process.view == mode,
+                        )
+                    })
+                    .collect();
                 let memory = self.process.treemap_metric == "memory";
                 let metrics = vec![
                     (

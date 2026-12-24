@@ -59,6 +59,14 @@ pub fn upstream_repository() -> &'static str {
         .trim_end_matches('/')
 }
 
+/// Where the maintainer's own work is published.
+pub fn author_page() -> &'static str {
+    manifest()["authorPage"]
+        .as_str()
+        .unwrap_or("https://space.bilibili.com/663117668")
+        .trim_end_matches('/')
+}
+
 pub fn updater_feeds() -> Vec<&'static str> {
     manifest()["updater"]["feeds"]
         .as_array()

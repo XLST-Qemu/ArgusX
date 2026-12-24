@@ -681,6 +681,7 @@ pub enum AppCommand {
     OpenSensorDriverPage,
     OpenRepository,
     OpenUpstreamRepository,
+    OpenAuthorPage,
     OpenProjectPage {
         page: String,
     },
@@ -1441,6 +1442,7 @@ impl AppCommand {
             Self::OpenSensorDriverPage => "open_sensor_driver_page",
             Self::OpenRepository => "open_repository",
             Self::OpenUpstreamRepository => "open_upstream_repository",
+            Self::OpenAuthorPage => "open_author_page",
             Self::OpenProjectPage { .. } => "open_project_page",
             Self::OpenLatestRelease => "open_latest_release",
             Self::OpenLogDir => "open_log_dir",
@@ -2398,6 +2400,7 @@ impl AppCommand {
             "open_sensor_driver_page" => Self::OpenSensorDriverPage,
             "open_repository" => Self::OpenRepository,
             "open_upstream_repository" => Self::OpenUpstreamRepository,
+            "open_author_page" => Self::OpenAuthorPage,
             "open_project_page" => Self::OpenProjectPage {
                 page: arg(args, "page")?,
             },
@@ -2905,6 +2908,10 @@ pub fn execute(host: &Host, command: AppCommand) -> Result<AppReply, HostActionE
         }
         AppCommand::OpenUpstreamRepository => {
             commands::open_upstream_repository()?;
+            Ok(AppReply::Unit)
+        }
+        AppCommand::OpenAuthorPage => {
+            commands::open_author_page()?;
             Ok(AppReply::Unit)
         }
         AppCommand::OpenProjectPage { page } => {

@@ -1978,6 +1978,12 @@ pub fn open_upstream_repository(shell: &dyn ShellPort) -> Result<(), String> {
     shell.open_url(crate::config::upstream_repository())
 }
 
+/// Opens the maintainer's own page, the one the About page links beside the
+/// repository.
+pub fn open_author_page(shell: &dyn ShellPort) -> Result<(), String> {
+    shell.open_url(crate::config::author_page())
+}
+
 pub fn open_project_page(
     shell: &dyn ShellPort,
     repository: &str,

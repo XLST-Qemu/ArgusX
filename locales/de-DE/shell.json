@@ -97,6 +97,9 @@
     },
     "list": {
       "label": "Liste"
+    },
+    "map": {
+      "label": "Verteilung"
     }
   },
   "status": {

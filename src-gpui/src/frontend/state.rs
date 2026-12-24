@@ -112,7 +112,6 @@ pub(in crate::frontend) struct PerformanceState {
     pub memory_timing: pages::memory_timing::MemoryTimingPage,
     pub governor_scroll: ScrollHandle,
     pub governor_events_scroll: ScrollHandle,
-    pub xlst_expanded: bool,
     /// Where the About page left room for the hundred dots (`hundred`).
     pub hundred_place: Rc<RefCell<hundred::Place>>,
 }

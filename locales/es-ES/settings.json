@@ -76,6 +76,12 @@
       "desc": "Mientras está oculto, sigue registrando el historial y aplicando las reglas.",
       "error": "No se pudo guardar la configuración: {error}"
     },
+    "trayMenu": {
+      "title": "Menú del área de notificación",
+      "desc": "Lo que se abre al hacer clic derecho en el icono del área de notificación. Completo muestra las lecturas, los procesos con mayor uso y las acciones; Compacto muestra solo las lecturas y las acciones.",
+      "full": "Completo",
+      "compact": "Compacto"
+    },
     "trayIcon": {
       "title": "Icono de la bandeja",
       "desc": "Tendencia muestra las últimas muestras de CPU en columnas, Proporción ilumina una cuadrícula de puntos según el uso actual y Cifra muestra el porcentaje; las tres se vuelven ámbar a partir del 80 %.",
@@ -589,6 +595,9 @@
     "quit": "Salir de ArgusX",
     "support": "Proyecto y soporte",
     "links": {
+      "author": {
+        "title": "Página del autor"
+      },
       "repository": {
         "title": "Repositorio de GitHub",
         "issues": "Incidencias",

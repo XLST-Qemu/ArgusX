@@ -101,6 +101,8 @@ pub enum HostEvent {
         errors: Vec<String>,
     },
     ShowUpdate,
+    /// A right click on the tray icon: open its menu window.
+    TrayMenu,
     FilesDropped(Vec<String>),
     TaskManagerReady,
     WindowPicked(WindowPickOutcome),
@@ -120,6 +122,7 @@ impl HostEvent {
             Self::HotkeyChanged => "argus-hotkey-changed",
             Self::GamemodeToggled { .. } => "argus-gamemode-toggled",
             Self::ShowUpdate => "argus-show-update",
+            Self::TrayMenu => "argus-tray-menu",
             Self::FilesDropped(_) => "argus-files-dropped",
             Self::TaskManagerReady => "argus-taskmgr-ready",
             Self::WindowPicked(_) => "argus-window-picked",

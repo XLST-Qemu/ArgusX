@@ -67,6 +67,11 @@ pub fn open_upstream_repository() -> Result<(), String> {
     app_commands::open_upstream_repository(&HostShellPort(None))
 }
 
+/// Opens the maintainer's own page, linked beside the repository.
+pub fn open_author_page() -> Result<(), String> {
+    app_commands::open_author_page(&HostShellPort(None))
+}
+
 /// Opens one of the project's pages named by `argus_app::commands::project_page`.
 pub fn open_project_page(page: String) -> Result<(), String> {
     app_commands::open_project_page(&HostShellPort(None), argus_app::config::repository(), page)

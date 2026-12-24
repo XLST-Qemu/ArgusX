@@ -76,6 +76,12 @@
       "desc": "While hidden, history and rules keep working.",
       "error": "Couldn't save the setting: {error}"
     },
+    "trayMenu": {
+      "title": "Tray right-click menu",
+      "desc": "What a right click on the tray icon opens. Full shows the readings, the busiest processes and the actions; Compact shows only the readings and the actions.",
+      "full": "Full",
+      "compact": "Compact"
+    },
     "trayIcon": {
       "title": "Tray icon",
       "desc": "Trend shows the latest CPU samples as columns, Share lights a grid of dots for the current usage, and Number shows the percentage; all three turn amber from 80%.",
@@ -583,6 +589,9 @@
     "quit": "Exit ArgusX",
     "support": "Project and support",
     "links": {
+      "author": {
+        "title": "Author's page"
+      },
       "repository": {
         "title": "GitHub repository",
         "issues": "Issues",

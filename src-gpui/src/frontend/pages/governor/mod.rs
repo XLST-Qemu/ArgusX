@@ -386,7 +386,7 @@ impl Desktop {
             .gap(px(18.))
             .child(toolbar)
             .children(dry_run_banner)
-            .child(xlst_card)
+            .children(xlst_card)
             .child(profile_bar)
             .child(ordinary_rules)
             .child(gamemode_rules)
@@ -634,86 +634,22 @@ impl Desktop {
             .into_any_element()
     }
 
-    fn governor_xlst_card(&self, xlst: &Value, cx: &mut Context<Self>) -> AnyElement {
+    fn governor_xlst_card(&self, xlst: &Value, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = self.nav.palette;
-        let installed = boolean(xlst, "installed");
         let running = boolean(xlst, "running");
         let deluxe = boolean(xlst, "deluxe");
         let has_exe = !text(xlst, "exePath").trim().is_empty();
 
-        if !installed && !running {
-            let expanded = self.perf.xlst_expanded;
-            let toggle_btn = self
-                .btn_small(
-                    "governor-xlst-collapse-toggle",
-                    label(if expanded {
-                        "governor.xlst.collapse"
-                    } else {
-                        "governor.xlst.expand"
-                    }),
-                    Some(if expanded { "ChevronUp" } else { "ChevronDown" }),
-                    Tone::Ghost,
-                )
-                .on_click(cx.listener(|this, _, _window, cx| {
-                    this.perf.xlst_expanded = !this.perf.xlst_expanded;
-                    cx.notify();
-                }));
-
-            return div()
-                .px(px(14.))
-                .py(px(10.))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(p.stroke)
-                .bg(p.layer)
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(10.))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .child(icon("ShieldCheckIcon", p.muted).size(px(16.)))
-                                .child(
-                                    div()
-                                        .text_size(theme::font(13.))
-                                        .font_weight(theme::LABEL_WEIGHT)
-                                        .text_color(p.ink)
-                                        .child(label("governor.xlst.title")),
-                                )
-                                .child(
-                                    self.state_pill(
-                                        label("governor.xlst.stateNotInstalled"),
-                                        "muted",
-                                    ),
-                                ),
-                        )
-                        .child(toggle_btn),
-                )
-                .when(expanded, |d| {
-                    d.child(
-                        div()
-                            .text_size(theme::font(12.))
-                            .text_color(p.muted)
-                            .child(label("governor.xlst.notInstalledDesc")),
-                    )
-                })
-                .into_any_element();
+        // XLST-ACE running nowhere: the page leaves the card out rather than
+        // offering what is not there.
+        if !running {
+            return None;
         }
 
-        let state_pill = if running && deluxe {
+        let state_pill = if deluxe {
             self.state_pill(label("governor.xlst.stateRunningDeluxe"), "ok")
-        } else if running {
-            self.state_pill(label("governor.xlst.stateRunningStd"), "ok")
         } else {
-            self.state_pill(label("governor.xlst.stateInstalledIdle"), "muted")
+            self.state_pill(label("governor.xlst.stateRunningStd"), "ok")
         };
 
         let rules = values(&xlst["affinityRules"]);
@@ -889,7 +825,7 @@ impl Desktop {
             details = details.child(actions);
         }
 
-        self.setting_card(
+        Some(self.setting_card(
             "governor-xlst-synergy",
             self.glyph("ShieldCheckIcon"),
             label("governor.xlst.title"),
@@ -897,7 +833,7 @@ impl Desktop {
             None,
             pills,
             Some(details.into_any_element()),
-        )
+        ))
     }
 
     fn governor_profile_tabs(

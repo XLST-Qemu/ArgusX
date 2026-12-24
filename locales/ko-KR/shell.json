@@ -94,6 +94,9 @@
     },
     "list": {
       "label": "목록"
+    },
+    "map": {
+      "label": "분포"
     }
   },
   "status": {

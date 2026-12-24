@@ -37,6 +37,10 @@
   "tray": {
     "show": "ArgusX anzeigen",
     "quit": "Beenden",
+    "menu": {
+      "top": "Höchste Auslastung",
+      "cpuDetail": "Kernel {kernel} %"
+    },
     "update": "Update auf {version}…",
     "tooltip": "CPU {cpu} % Speicher {memory} %"
   },

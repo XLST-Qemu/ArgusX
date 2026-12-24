@@ -75,9 +75,9 @@ pub use settings::{
     set_whats_new, suspend_hotkey,
 };
 pub use updates::{
-    check_update, install_update, open_latest_release, open_project_page, open_release_page,
-    open_repository, open_sensor_driver_page, open_upstream_repository, set_update_settings,
-    update_status,
+    check_update, install_update, open_author_page, open_latest_release, open_project_page,
+    open_release_page, open_repository, open_sensor_driver_page, open_upstream_repository,
+    set_update_settings, update_status,
 };
 
 use crate::shell;

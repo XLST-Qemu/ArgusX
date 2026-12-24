@@ -105,23 +105,25 @@ impl Desktop {
         } else {
             label("settings.about.standard")
         };
-        cards.push(self.setting(
-            "about",
-            self.glyph("InfoIcon"),
-            argus_app::config::product_name().to_owned(),
-            Some(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(format!("{} · {}", self.shown_version(), self.build_label()))
-                    .child(label("settings.about.tagline"))
-                    .child(status)
-                    .child(copyright)
-                    .into_any_element(),
+        cards.push(
+            self.setting(
+                "about",
+                self.glyph("InfoIcon"),
+                argus_app::config::product_name().to_owned(),
+                Some(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(format!("{} · {}", self.shown_version(), self.build_label()))
+                        .child(label("settings.about.tagline"))
+                        .child(status)
+                        .child(copyright)
+                        .into_any_element(),
+                ),
+                None,
+                vec![],
             ),
-            None,
-            vec![],
-        ));
+        );
         let repository = self
             .btn(
                 "about-repository",
@@ -146,9 +148,11 @@ impl Desktop {
                 None,
                 Tone::Plain,
             )
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.open_dialog("license", json!({}), window, cx)
-            }))
+            .on_click(
+                cx.listener(|this, _, window, cx| {
+                    this.open_dialog("license", json!({}), window, cx)
+                }),
+            )
             .into_any_element();
         let notices = self
             .btn(
@@ -157,9 +161,11 @@ impl Desktop {
                 None,
                 Tone::Plain,
             )
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.open_dialog("notices", json!({}), window, cx)
-            }))
+            .on_click(
+                cx.listener(|this, _, window, cx| {
+                    this.open_dialog("notices", json!({}), window, cx)
+                }),
+            )
             .into_any_element();
         cards.push(self.setting(
             "about-project",
@@ -457,7 +463,8 @@ impl Desktop {
             .into_any_element()
     }
 
-    /// The project's source repository card under GitHub's mark in ink.
+    /// The project's places on the web, side by side: the maintainer's own
+    /// page under a video mark, the repository under GitHub's mark in ink.
     /// A whole card opens its address; the row along its foot opens the pages
     /// most visits are for.
     fn project_links(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -467,6 +474,16 @@ impl Desktop {
                 .trim_end_matches('/')
                 .to_owned()
         };
+        let author_tone = Hsla::from(rgb(0xfb7299));
+        let author_mark = div()
+            .size(px(MARK))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(9.))
+            .bg(author_tone)
+            .child(icon("PlayIcon", theme::token("window-bg", p.dark)).size(px(22.)))
+            .into_any_element();
         let repository_mark = div()
             .size(px(MARK))
             .flex()
@@ -485,6 +502,18 @@ impl Desktop {
             .into_any_element();
         div()
             .mt(px(8.))
+            .grid()
+            .grid_cols(2)
+            .gap(px(8.))
+            .child(self.project_link(
+                "author",
+                author_mark,
+                address(argus_app::config::author_page()),
+                author_tone,
+                || crate::app_command::AppCommand::OpenAuthorPage,
+                &[],
+                cx,
+            ))
             .child(self.project_link(
                 "repository",
                 repository_mark,
@@ -591,36 +620,38 @@ impl Desktop {
             );
         // The pages there: quiet buttons on a strip under a hairline. Their
         // press stays theirs (`btn` stops it), so the card neither sinks nor
-        // opens its own address.
-        let foot = div()
-            .flex()
-            .flex_wrap()
-            .gap(px(2.))
-            .px(px(INSET - 8.))
-            .py(px(6.))
-            .border_t_1()
-            .border_color(tone.opacity(0.16))
-            .children(pages.iter().map(|&(page, glyph)| {
-                self.btn_small(
-                    format!("about-link-{id}-{page}"),
-                    label(&format!("settings.about.links.{id}.{page}")),
-                    Some(glyph),
-                    Tone::Ghost,
-                )
-                .role(Role::Link)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.request(
-                        crate::app_command::AppCommand::OpenProjectPage {
-                            page: page.to_owned(),
-                        },
-                        None,
-                        crate::app_command::RequestMeta::default(),
-                        window,
-                        cx,
+        // opens its own address. A card without pages has no strip.
+        let foot = (!pages.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(2.))
+                .px(px(INSET - 8.))
+                .py(px(6.))
+                .border_t_1()
+                .border_color(tone.opacity(0.16))
+                .children(pages.iter().map(|&(page, glyph)| {
+                    self.btn_small(
+                        format!("about-link-{id}-{page}"),
+                        label(&format!("settings.about.links.{id}.{page}")),
+                        Some(glyph),
+                        Tone::Ghost,
                     )
+                    .role(Role::Link)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.request(
+                            crate::app_command::AppCommand::OpenProjectPage {
+                                page: page.to_owned(),
+                            },
+                            None,
+                            crate::app_command::RequestMeta::default(),
+                            window,
+                            cx,
+                        )
+                    }))
+                    .into_any_element()
                 }))
-                .into_any_element()
-            }));
+        });
         let card = gpui_kit::base::Button::new(SharedString::from(format!("about-link-{id}")))
             .relative()
             .w_full()
@@ -667,7 +698,7 @@ impl Desktop {
                 anchor(),
             ))
             .child(head)
-            .child(foot)
+            .children(foot)
             // Where tests take hold of it.
             .when(test, |d| {
                 d.child(

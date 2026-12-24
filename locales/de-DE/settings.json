@@ -76,6 +76,12 @@
       "desc": "Im ausgeblendeten Zustand bleiben Verlauf und Regeln aktiv.",
       "error": "Die Einstellung konnte nicht gespeichert werden: {error}"
     },
+    "trayMenu": {
+      "title": "Kontextmenü des Tray-Symbols",
+      "desc": "Was ein Rechtsklick auf das Tray-Symbol öffnet. Vollständig zeigt die Messwerte, die am stärksten ausgelasteten Prozesse und die Aktionen; Kompakt zeigt nur Messwerte und Aktionen.",
+      "full": "Vollständig",
+      "compact": "Kompakt"
+    },
     "trayIcon": {
       "title": "Symbol im Infobereich",
       "desc": "Verlauf zeigt die letzten CPU-Messwerte als Spalten, Anteil zeigt die aktuelle Auslastung als Punkteraster und Zahl als Prozentwert; alle drei werden ab 80 % bernsteinfarben.",
@@ -583,6 +589,9 @@
     "quit": "ArgusX beenden",
     "support": "Projekt und Support",
     "links": {
+      "author": {
+        "title": "Seite des Autors"
+      },
       "repository": {
         "title": "GitHub-Repository",
         "issues": "Probleme melden",

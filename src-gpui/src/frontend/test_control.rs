@@ -309,6 +309,13 @@ impl Desktop {
         {
             crate::shell::set_tray_update(&self.host, Some("test"));
         }
+        // The tray icon's menu, opened the way a right click opens it: "compact"
+        // or anything else for the full mode.
+        if let Some(mode) = control["trayMenu"].as_str() {
+            let bits = self.prefs.get::<String>("netUnit", "bytes".into()) == "bits";
+            super::tray_menu::open(self.host.clone(), mode != "compact", bits, window, cx);
+            return;
+        }
         if let Some(label) = control["inspectMenu"].as_str() {
             println!(
                 "{}",

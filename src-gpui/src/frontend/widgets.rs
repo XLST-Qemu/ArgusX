@@ -243,13 +243,37 @@ pub(in crate::frontend) fn service_connected(status: &Value) -> bool {
     text(status, "state") == "running" && boolean(status, "authorized") && status["error"].is_null()
 }
 
-/// The colour without its transparency (surfaces drawn without blur).
+/// This build's mark: the Windows Task Manager icon, in the app as on its
+/// executable, so no trace of the original mark is left.
+#[cfg(feature = "taskmgr-special")]
+pub(in crate::frontend) fn logo(size: f32) -> AnyElement {
+    thread_local! {
+        static ICON: RefCell<Option<Arc<gpui_kit::gpui::Image>>> = RefCell::default();
+    }
+    let image = ICON.with(|icon| {
+        icon.borrow_mut()
+            .get_or_insert_with(|| {
+                Arc::new(gpui_kit::gpui::Image::from_bytes(
+                    gpui_kit::gpui::ImageFormat::Png,
+                    include_bytes!("../../../resources/icons/32x32.png").to_vec(),
+                ))
+            })
+            .clone()
+    });
+    img(image)
+        .w(px(size))
+        .h(px(size))
+        .flex_shrink_0()
+        .into_any_element()
+}
+
 /// The app's mark, `size` across. `img` would rasterize the SVG at twice its
 /// own size and sample that texture down without mipmaps, breaking its edges
 /// into steps; this draws a raster made for the window's scale, on whole
 /// device pixels, from the source made for that size (`logo_source`), as the
 /// app's icons do (`scripts/icons.mjs`).
-pub(in crate::frontend) fn logo(size: f32) -> impl IntoElement {
+#[cfg(not(feature = "taskmgr-special"))]
+pub(in crate::frontend) fn logo(size: f32) -> AnyElement {
     thread_local! {
         static RASTERS: RefCell<HashMap<i32, Arc<RenderImage>>> = RefCell::default();
     }
@@ -290,9 +314,11 @@ pub(in crate::frontend) fn logo(size: f32) -> impl IntoElement {
     )
     .size(px(size))
     .flex_shrink_0()
+    .into_any_element()
 }
 
 /// The pixel masters of the logo, by size (`scripts/icons.mjs`).
+#[cfg(not(feature = "taskmgr-special"))]
 const LOGO_MASTERS: [(i32, &[u8]); 9] = [
     (16, include_bytes!("../../../resources/icons/logo-16.svg")),
     (20, include_bytes!("../../../resources/icons/logo-20.svg")),
@@ -308,6 +334,7 @@ const LOGO_MASTERS: [(i32, &[u8]); 9] = [
 /// The logo for a raster `pixels` across, and the size to draw it: below
 /// 64 px the largest pixel master that fits (scaled, its dots would blur),
 /// centred in the rest; from 64 px the vector logo at full size.
+#[cfg(not(feature = "taskmgr-special"))]
 fn logo_source(pixels: i32) -> (&'static [u8], i32) {
     if pixels >= 64 {
         return (include_bytes!("../../../resources/logo.svg"), pixels);

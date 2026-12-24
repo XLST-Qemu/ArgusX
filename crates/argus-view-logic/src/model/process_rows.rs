@@ -7,7 +7,7 @@ use argus_core::{ProcessRow, Snapshot};
 use super::process_tree::tree_rows;
 use super::user_groups::{USER_SECTION, UserGroup, UserGroups};
 use super::{
-    GroupKind, ProcessOptions, Row, RowKind, SectionKind, application_key, process_detail,
+    AppKeys, GroupKind, ProcessOptions, Row, RowKind, SectionKind, lead_order, process_detail,
     service_title, title, web_role,
 };
 use crate::collation::{self, SortKey};
@@ -274,13 +274,21 @@ pub(super) fn group_rows(
     let mut top = Vec::new();
     match options.mode {
         "apps" => {
+            // Task Manager's row for each app: a process folds into its live
+            // parent's row unless it is a core system host or owns an app
+            // window of its own (`AppKeys`).
+            let keys = AppKeys::of_shown(processes, |p| {
+                options
+                    .visibility
+                    .is_none_or(|rules| !rules.hides_process(p))
+            });
             let mut order = Vec::new();
             let mut groups: HashMap<String, Vec<u32>> = HashMap::new();
             for &idx in indices {
                 if !visible(idx) {
                     continue;
                 }
-                let key = application_key(&processes[idx as usize]);
+                let key = keys.get(idx as usize).to_owned();
                 groups
                     .entry(key)
                     .or_insert_with_key(|key| {
@@ -291,9 +299,9 @@ pub(super) fn group_rows(
             }
             for key in order {
                 let mut members = groups.remove(&key).unwrap_or_default();
-                // The earliest-started member stands for the app (the details panel
-                // reads the first member too).
-                members.sort_by_key(|&idx| processes[idx as usize].create_time);
+                // The member that stands for the app names the row (the details
+                // panel reads the first member too).
+                members.sort_by_key(|&idx| lead_order(&processes[idx as usize]));
                 let Some(&first_idx) = members.first() else {
                     continue;
                 };
@@ -414,13 +422,11 @@ pub(super) fn group_rows(
     if options.sort == ProcessColumn::Name {
         let mut buckets: [Vec<Row>; 3] = Default::default();
         for row in top {
-            let app = row.members().any(|p| p.app_window);
-            let slot = if app {
-                0
-            } else if row.members().all(|p| p.windows_process) {
-                2
-            } else {
-                1
+            let slot = match SectionKind::of(row.members()) {
+                SectionKind::Apps => 0,
+                SectionKind::Background => 1,
+                SectionKind::Windows => 2,
+                SectionKind::User => unreachable!("no user heading is filed by name"),
             };
             buckets[slot].push(row);
         }

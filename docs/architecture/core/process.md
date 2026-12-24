@@ -171,7 +171,7 @@
 
 ### 应用窗口
 
-`app_windows.rs` 用 `EnumWindows` 找出拥有任务栏窗口的进程，界面据此判断是否归入**应用**分组，每次约 0.3–0.7 ms。任务栏窗口按以下规则判断：
+`app_windows.rs` 用 `EnumWindows` 找出拥有任务栏窗口的进程，每次约 0.3–0.7 ms，结果作为 `ProcessRow::app_window`。任务栏窗口按以下规则判断：
 
 - 窗口可见、无所有者，排除工具窗口、桌面与任务栏。
 - 排除被 DWM 隐藏的窗口，计入其他虚拟桌面上的窗口。
@@ -180,6 +180,27 @@
 进程右键菜单的**窗口**子菜单复用同一规则定位该进程位于最前的任务栏窗口。`app_windows::state` 用 `GetWindowPlacement` 读取普通、最小化与最大化状态。`app_windows::control` 先校验 PID 与创建时间，再经 `ShowWindowAsync`、`SetForegroundWindow` 或 `PostMessageW(WM_CLOSE)` 执行操作。
 
 准星拾取使用的 `app_windows::pick_at` 同样按 Z 序枚举顶层窗口，跳过不可见、最小化、被 DWM 隐藏以及鼠标穿透的分层叠层窗口。命中范围优先取 `DWMWA_EXTENDED_FRAME_BOUNDS` 与窗口自定义裁剪区，并将停止响应的替代窗口（`HungWindowFromGhostWindow`）及 `ApplicationFrameWindow` 解析到实际所属进程实例。
+
+### 分组
+
+按名称排序时，进程列表分为**应用**、**后台进程**与**Windows 进程**三步，规则与 Windows 11 任务管理器一致。
+
+`ProcessRow::windows_core` 标出任务管理器列在 Windows 进程下的进程：`IsProcessCritical` 判定的关键进程、内核进程，以及清单里的系统可执行文件（`explorer.exe`、`svchost.exe`、`services.exe`、`csrss.exe`、`conhost.exe`、`WerFault.exe`、`dwm.exe` 等，见 `process/category.rs`）。判定只看映像路径所在的系统目录与文件名，因此同名程序装在别处仍算后台进程。关键进程的查询在每个实例的前若干次采样中重试，服务宿主在启动服务后才会把自己标为关键进程。
+
+`ProcessRow::in_apps` 判定是否属于应用：拥有任务栏窗口，或是由开始菜单列出（清单未设 `AppListEntry="none"`）的打包应用被系统挂起在后台，例如最小化后的设置。`package.rs` 在读取应用包标识时一并读取清单的这一项。
+
+`argus-view-logic` 的 `SectionKind::of` 按行内成员归组：任一成员属于应用则整行归应用；除应用启动的 WebView2 外全部是 `windows_core` 则归 Windows 进程；其余归后台进程。
+
+### 归并
+
+`model/app_keys.rs` 的 `AppKeys` 决定每个进程落在哪一行，规则同样来自任务管理器。
+
+- 打包应用按应用标识归并，控制台宿主与 WebView2 一并计入；包的 Runtime Broker 与包内服务在包只有一个应用时并入该应用，否则按包单列。
+- 其余进程沿存活的父进程链上溯，父进程更早创建、不是 `windows_core`，且与子进程同名或子进程自身不是应用时并入父进程的行，直至遇到已有标识的祖先（例如打包应用）或树的根。无窗口的辅助进程、渲染进程与内嵌的 WebView2 因此并入宿主应用，而由其他程序启动、自身拥有任务栏窗口的应用单独成行。
+- 成为孤儿的 WebView2 进程，或由 `windows_core` 宿主（如 `explorer.exe`）直接启动的，按 WebView2 运行时实例归组。
+- 行内成员的排序（`lead_order`）决定用哪个成员命名该行与显示读数：开始菜单列出的打包应用主程序、拥有窗口的成员、非 WebView2 优先，其次才会轮到仅属于包的服务或 Broker。
+
+`critical` 与路径判定在每个实例内只做一次或前若干次采样内重试，不随每帧采样重复查询。
 
 ## 每进程资源
 

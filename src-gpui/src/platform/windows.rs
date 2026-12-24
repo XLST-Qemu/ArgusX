@@ -125,6 +125,55 @@ pub(crate) fn double_click_time() -> std::time::Duration {
     let ms = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() };
     std::time::Duration::from_millis(u64::from(ms))
 }
+
+/// Where a popup of `size` opened at the pointer belongs: up and left of the
+/// pointer, kept inside the work area of the display under it. `WindowBounds`
+/// are logical pixels of that display, which is how the pointer and the work
+/// area are reported here too. GPUI's `PlatformDisplay` cannot be asked which
+/// display holds the pointer, so both come from Win32.
+pub(crate) fn popup_origin_at_pointer(
+    size: gpui_kit::Size<gpui_kit::Pixels>,
+) -> Option<gpui_kit::Point<gpui_kit::Pixels>> {
+    use windows::Win32::{
+        Foundation::POINT,
+        Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW,
+            MonitorFromPoint,
+        },
+        UI::{
+            HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
+            WindowsAndMessaging::{GetCursorPos, USER_DEFAULT_SCREEN_DPI},
+        },
+    };
+    let mut cursor = POINT::default();
+    unsafe { GetCursorPos(&mut cursor) }.ok()?;
+    let monitor = unsafe { MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST) };
+    let mut info: MONITORINFOEXW = unsafe { std::mem::zeroed() };
+    info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+    if !unsafe {
+        GetMonitorInfoW(
+            monitor,
+            &mut info as *mut MONITORINFOEXW as *mut MONITORINFO,
+        )
+    }
+    .as_bool()
+    {
+        return None;
+    }
+    let (mut dpi_x, mut dpi_y) = (0, 0);
+    unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) }.ok()?;
+    let scale = dpi_x as f32 / USER_DEFAULT_SCREEN_DPI as f32;
+    let logical = |value: i32| value as f32 / scale;
+    let work = info.monitorInfo.rcWork;
+    let (left, top) = (logical(work.left), logical(work.top));
+    let (right, bottom) = (logical(work.right), logical(work.bottom));
+    let (width, height) = (f32::from(size.width), f32::from(size.height));
+    // Two pixels off the work area's edge, so the surface does not touch it.
+    let inside = |low: f32, high: f32, value: f32| value.clamp(low, low.max(high));
+    let x = inside(left + 2., right - width - 2., logical(cursor.x) - width);
+    let y = inside(top + 2., bottom - height - 2., logical(cursor.y) - height);
+    Some(gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)))
+}
 pub(crate) const KERNEL_SENSORS_SUPPORTED: bool = argus_service::driver::SUPPORTED;
 pub(crate) const INSTALLER_ARCH: &str = if cfg!(target_arch = "aarch64") {
     "arm64"

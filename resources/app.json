@@ -5,6 +5,7 @@
   "publisher": "ArgusX contributors",
   "copyright": "© 2026 ArgusX contributors · Based on Argus (© 2026 Argus contributors, AGPL-3.0-or-later)",
   "repository": "https://github.com/XLST-Qemu/ArgusX",
+  "authorPage": "https://space.bilibili.com/663117668",
   "upstreamRepository": "https://github.com/Ray-lea/Argus",
   "window": {
     "width": 1000,

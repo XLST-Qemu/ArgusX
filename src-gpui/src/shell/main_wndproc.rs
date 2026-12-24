@@ -1,17 +1,16 @@
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
-use argus_core::tr;
 use windows::{
     Win32::{
         Foundation::*,
         UI::{Shell::*, WindowsAndMessaging::*},
     },
-    core::{PCWSTR, w},
+    core::w,
 };
 
 use super::foreground::{hide_main, resync_visibility, show_main, toggle_main_by_click};
-use super::{RUNTIME, TRAY_MESSAGE, sync_system_theme, taskbar_light, wide};
+use super::{RUNTIME, TRAY_MESSAGE, sync_system_theme, taskbar_light};
 use crate::{
     native_runtime::{Host, HostEvent},
     sampler::Control,
@@ -21,46 +20,6 @@ pub(super) fn taskbar_created_message() -> u32 {
     *RUNTIME
         .taskbar_created_msg
         .get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) })
-}
-
-fn tray_menu(app: &Host, hwnd: HWND) {
-    unsafe {
-        let Ok(menu) = CreatePopupMenu() else {
-            return;
-        };
-        let show = wide(&tr!("tray.show"));
-        let quit = wide(&tr!("tray.quit"));
-        let _ = AppendMenuW(menu, MF_STRING, 1, PCWSTR(show.as_ptr()));
-        if let Some(version) = RUNTIME.update.lock().unwrap().as_deref() {
-            let text = wide(&tr!("tray.update", version = version));
-            let _ = AppendMenuW(menu, MF_STRING, 2, PCWSTR(text.as_ptr()));
-        }
-        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        let _ = AppendMenuW(menu, MF_STRING, 3, PCWSTR(quit.as_ptr()));
-        let mut point = POINT::default();
-        let _ = GetCursorPos(&mut point);
-        let _ = SetForegroundWindow(hwnd);
-        let selected = TrackPopupMenu(
-            menu,
-            TPM_RETURNCMD | TPM_RIGHTBUTTON,
-            point.x,
-            point.y,
-            None,
-            hwnd,
-            None,
-        )
-        .0;
-        let _ = DestroyMenu(menu);
-        match selected {
-            1 => show_main(app),
-            2 => {
-                show_main(app);
-                app.emit(HostEvent::ShowUpdate);
-            }
-            3 => app.exit(0),
-            _ => {}
-        }
-    }
 }
 
 /// `NIN_SELECT | NINF_KEY`, which the `windows` crate does not export.
@@ -73,7 +32,7 @@ enum TrayAction {
     Toggle,
     /// Enter or Space on the icon.
     KeyToggle,
-    /// A right click or the menu key: opens the native popup menu.
+    /// A right click or the menu key: opens the menu window (`HostEvent::TrayMenu`).
     Context,
     /// A click on the icon's notification (`notify_update`), on screen or
     /// in the notification center.
@@ -93,7 +52,7 @@ fn tray_action(event: u32, version_4: bool) -> Option<TrayAction> {
     }
 }
 
-fn tray_callback(app: &Host, hwnd: HWND, _w: WPARAM, l: LPARAM) {
+fn tray_callback(app: &Host, _w: WPARAM, l: LPARAM) {
     let version_4 = RUNTIME.version_4.load(Ordering::Relaxed);
     let Some(action) = tray_action((l.0 as u32) & 0xffff, version_4) else {
         return;
@@ -112,7 +71,7 @@ fn tray_callback(app: &Host, hwnd: HWND, _w: WPARAM, l: LPARAM) {
             toggle_main_by_click(app);
         }
         TrayAction::Context => {
-            tray_menu(app, hwnd);
+            app.emit(HostEvent::TrayMenu);
         }
         TrayAction::Notification => {
             // The dialog first: the window coming back then finds it open
@@ -143,7 +102,7 @@ pub(super) unsafe extern "system" fn procedure(
             worker.recreate();
         }
         if message == TRAY_MESSAGE {
-            tray_callback(app, hwnd, w, l);
+            tray_callback(app, w, l);
             return LRESULT(0);
         }
         if message == WM_CLOSE {

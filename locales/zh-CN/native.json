@@ -35,7 +35,11 @@
     "show": "显示 ArgusX",
     "quit": "退出",
     "update": "更新到 {version}…",
-    "tooltip": "CPU {cpu}%  内存 {memory}%"
+    "tooltip": "CPU {cpu}%  内存 {memory}%",
+    "menu": {
+      "top": "占用最高",
+      "cpuDetail": "内核 {kernel}%"
+    }
   },
   "startup": {
     "managed": "此应用不允许手动更改该启动任务。",

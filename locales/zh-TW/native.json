@@ -35,7 +35,11 @@
     "show": "顯示 ArgusX",
     "quit": "結束",
     "update": "更新至 {version}…",
-    "tooltip": "CPU {cpu}%  記憶體 {memory}%"
+    "tooltip": "CPU {cpu}%  記憶體 {memory}%",
+    "menu": {
+      "top": "佔用最高",
+      "cpuDetail": "核心 {kernel}%"
+    }
   },
   "startup": {
     "managed": "此應用程式不允許手動變更該啟動工作。",

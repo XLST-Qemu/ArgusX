@@ -97,6 +97,34 @@ impl Desktop {
         )
     }
 
+    /// What a right click on the tray icon opens (`trayMenu`): the readings,
+    /// the busiest processes and the actions, or compact readings and actions.
+    pub(in crate::frontend) fn tray_menu_setting(&self, cx: &mut Context<Self>) -> AnyElement {
+        let modes = ["full", "compact"];
+        let current = self.prefs.get::<String>("trayMenu", "full".into());
+        let select = self.select(
+            "settings-tray-menu",
+            label("settings.startup.trayMenu.title"),
+            modes
+                .iter()
+                .map(|mode| label(&format!("settings.startup.trayMenu.{mode}")))
+                .collect(),
+            Some(modes.iter().position(|mode| *mode == current).unwrap_or(0)),
+            false,
+            move |this, index, window, cx| {
+                this.preference("trayMenu", json!(modes[index]), window, cx);
+            },
+            cx,
+        );
+        self.setting_text(
+            "trayMenu",
+            "TrayIcon",
+            "settings.startup.trayMenu.title",
+            "settings.startup.trayMenu.desc",
+            vec![select],
+        )
+    }
+
     pub(super) fn tray_icon_setting(&self, settings: &Value, cx: &mut Context<Self>) -> AnyElement {
         use crate::settings::TrayIcon;
         let choices = [

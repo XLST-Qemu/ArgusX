@@ -338,6 +338,12 @@ impl Desktop {
                     self.notify_gamemode_transition(enabled, launched, &errors);
                 }
                 HostEvent::ShowUpdate => self.open_dialog("update", json!({}), window, cx),
+                HostEvent::TrayMenu => {
+                    let full = self.prefs.get::<String>("trayMenu", "full".into()) != "compact";
+                    let bits =
+                        self.prefs.get::<String>("netUnit", "bytes".into()) == "bits";
+                    super::tray_menu::open(self.host.clone(), full, bits, window, cx);
+                }
                 HostEvent::FilesDropped(paths) => {
                     changed = true;
                     self.accept_file_paths(paths, window, cx);
@@ -1129,6 +1135,15 @@ impl Desktop {
                 self.poll_page(window, cx);
             }
             FrontendAction::View(view) => {
+                // This build offers the app and list views only.
+                #[cfg(feature = "taskmgr-special")]
+                let allowed = matches!(view.as_str(), "apps" | "list");
+                #[cfg(not(feature = "taskmgr-special"))]
+                let allowed = true;
+                if !allowed {
+                    cx.notify();
+                    return;
+                }
                 self.process.view = view;
                 self.prefs.set("view", &self.process.view);
                 self.rebuild_rows(false, cx);

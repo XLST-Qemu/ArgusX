@@ -39,6 +39,10 @@
   "tray": {
     "show": "Показать ArgusX",
     "quit": "Выход",
+    "menu": {
+      "top": "Наибольшая нагрузка",
+      "cpuDetail": "Ядро {kernel} %"
+    },
     "update": "Обновление до {version}…",
     "tooltip": "CPU {cpu} % Память {memory} %"
   },

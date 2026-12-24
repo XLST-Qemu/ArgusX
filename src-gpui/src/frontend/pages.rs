@@ -793,9 +793,9 @@ impl Desktop {
                 child = next;
             }
         }
-        let section = if process.app_window {
+        let section = if process.in_apps() {
             "apps"
-        } else if process.windows_process {
+        } else if process.windows_core {
             "windows"
         } else {
             "background"

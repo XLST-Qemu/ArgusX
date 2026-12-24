@@ -38,6 +38,10 @@
   "tray": {
     "show": "Mostrar ArgusX",
     "quit": "Salir",
+    "menu": {
+      "top": "Mayor uso",
+      "cpuDetail": "Núcleo {kernel} %"
+    },
     "update": "Actualizar a {version}…",
     "tooltip": "CPU {cpu} % Memoria {memory} %"
   },
